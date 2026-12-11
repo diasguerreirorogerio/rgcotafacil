@@ -8,6 +8,12 @@ const PRAZOS = ['Mesmo dia', '1 dia', '2 dias', '3 dias', '5 dias', '7 dias'];
 const CONDICOES = ['À vista no Pix', 'Boleto 7 dias', 'Boleto 14 dias', 'Boleto 28 dias', 'Boleto 28/56 dias', 'Cartão'];
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+// Datas do banco estão em UTC ("AAAA-MM-DD HH:MM:SS"); mostra no fuso de São Paulo.
+const asDate = (sql) => new Date(`${String(sql).replace(' ', 'T')}Z`);
+const fmtDate = (sql) => (sql ? asDate(sql).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '');
+const fmtDateTime = (sql) => (sql ? asDate(sql).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }) : '');
+const signed = (n) => `${n > 0 ? '+' : ''}${n}%`;
+const histLink = (key) => `/historico/produto?k=${encodeURIComponent(key)}`;
 const options = (list, value) => list.map((o) => html`<option${o === value ? html` selected` : ''}>${o}</option>`);
 
 // ---------- Entrar e cadastro ----------
@@ -37,7 +43,22 @@ function authPage({ mode, error, values = {}, allowSignup }) {
 
 // ---------- Lista de cotações ----------
 
-function quotesList({ quotes }) {
+function planBanner(account) {
+  if (!account || !account.plansEnabled) return '';
+  if (account.renew) {
+    return html`<p class="flash" role="status">Seu plano Pro vence em ${plural(Math.max(account.daysLeft, 0), 'dia', 'dias')}.
+      <a href="/planos">Renovar com Pix</a></p>`;
+  }
+  const l = account.limits;
+  if (l.quotesPerMonth == null) return '';
+  const left = Math.max(l.quotesPerMonth - account.used, 0);
+  return html`<p class="${left ? 'hint' : 'error'}">${left
+    ? `Plano Grátis: ${account.used} de ${l.quotesPerMonth} cotações usadas este mês.`
+    : `Você usou as ${l.quotesPerMonth} cotações do plano Grátis deste mês.`}
+    <a href="/planos">${left ? 'Ver o plano Pro' : 'Assinar o Pro para continuar'}</a></p>`;
+}
+
+function quotesList({ quotes, account }) {
   const rows = quotes.map((q) => html`<li class="qrow">
     <a href="/cotacoes/${q.id}"><b>${q.title}</b></a>
     <span class="mute">${plural(q.item_count, 'item', 'itens')} · ${q.responded} de ${q.invited} fornecedores responderam</span>
@@ -51,10 +72,11 @@ function quotesList({ quotes }) {
     </div>
     <aside class="card">
       <h2>Nova cotação</h2>
-      <form method="post" action="/cotacoes" class="stackform">
+      ${planBanner(account)}
+      ${!account || account.canCreate ? html`<form method="post" action="/cotacoes" class="stackform">
         <label>Nome da cotação<input name="title" required maxlength="100" placeholder="Ex.: Reposição da semana"></label>
         <button class="pri" type="submit">Criar cotação</button>
-      </form>
+      </form>` : ''}
     </aside>
   </div>`;
 }
@@ -138,9 +160,11 @@ function quoteEdit(data, { baseUrl, book, shop }) {
     </form>
     <div class="status-box">
       ${open
-        ? html`<p class="mute">Enquanto a cotação estiver aberta, os fornecedores podem responder e mudar os preços.</p>
+        ? html`<p class="mute">Enquanto a cotação estiver aberta, os fornecedores podem responder e mudar os preços.
+            Ao encerrar, os preços escolhidos entram no histórico como o que você pagou.</p>
           <form method="post" action="/cotacoes/${quote.id}/status"><input type="hidden" name="status" value="encerrada"><button class="ghost" type="submit">Encerrar cotação</button></form>`
-        : html`<p class="mute">Cotação encerrada: os links dos fornecedores não aceitam mais respostas.</p>
+        : html`<p class="mute">Cotação encerrada: os links dos fornecedores não aceitam mais respostas, e os preços escolhidos estão no <a href="/historico">histórico</a>.
+            Reabrir tira esta cotação do histórico até encerrar de novo.</p>
           <form method="post" action="/cotacoes/${quote.id}/status"><input type="hidden" name="status" value="aberta"><button class="ghost" type="submit">Reabrir cotação</button></form>`}
       <form method="post" action="/cotacoes/${quote.id}/excluir" data-confirm="Excluir a cotação “${quote.title}” e todas as respostas?">
         <button class="ghost danger" type="submit">Excluir cotação</button></form>
@@ -164,8 +188,20 @@ function quoteEdit(data, { baseUrl, book, shop }) {
 
 // ---------- Comparação ----------
 
-function comparison(data, cmp) {
+function alertsCard(alerts, pct) {
+  if (!alerts.length) return '';
+  return html`<div class="card alerts" role="status">
+    <h2>${alerts.length === 1 ? 'Um preço subiu' : `${alerts.length} preços subiram`} mais de ${pct}% desde a última compra</h2>
+    <ul>${alerts.map((a) => html`<li><b>${a.item.name}</b>: ${a.offer.name} cotou ${R(a.price)}, <span class="up">${signed(a.change)}</span>
+      sobre os ${R(a.last.price_cents)} pagos em ${fmtDate(a.last.recorded_at)} (${a.last.supplier_name}).
+      <a href="${histLink(a.last.item_key)}">Ver histórico</a></li>`)}</ul>
+    <p class="hint">O limite do alerta fica em <a href="/conta">Conta</a>.</p>
+  </div>`;
+}
+
+function comparison(data, cmp, { alerts = [], pct = 0 } = {}) {
   const { quote, items, invites, offers } = data;
+  const alertAt = new Map(alerts.map((a) => [`${a.item.id}:${a.offer.id}`, a]));
   if (!offers.length) {
     return html`<div class="card empty"><h2>Nenhuma resposta ainda</h2><p class="mute">Quando um fornecedor responder, os preços aparecem aqui lado a lado.</p>
       <a class="btn" href="/cotacoes/${quote.id}">Ver fornecedores e links</a></div>`;
@@ -181,10 +217,11 @@ function comparison(data, cmp) {
       if (p == null) return html`<td><span class="na">sem preço</span></td>`;
       const isBest = row.best && row.best.price === p;
       const on = row.choice && row.choice.offerId === o.id;
+      const al = alertAt.get(`${row.item.id}:${o.id}`);
       return html`<td><form method="post" action="/cotacoes/${quote.id}/escolha">
         <input type="hidden" name="item_id" value="${row.item.id}"><input type="hidden" name="invite_id" value="${o.id}">
         <button type="submit" class="pc${isBest ? ' best' : ''}" aria-pressed="${on ? 'true' : 'false'}"
-          aria-label="${row.item.name}: ${o.name}, ${R(p)}${isBest ? ', menor preço' : ''}"><span>${R(p)}</span><small>${R(lineTotal(p, row.item.qty))}</small></button>
+          aria-label="${row.item.name}: ${o.name}, ${R(p)}${isBest ? ', menor preço' : ''}${al ? `, ${al.change}% acima do último preço pago` : ''}"><span>${R(p)}</span><small>${R(lineTotal(p, row.item.qty))}</small>${al ? html`<em class="up">▲ ${signed(al.change)}</em>` : ''}</button>
       </form></td>`;
     })}
   </tr>`);
@@ -209,7 +246,7 @@ function comparison(data, cmp) {
   ];
   const pending = invites.filter((i) => !i.responded_at);
 
-  return html`<div class="card"><div class="scroll"><table class="cmp"><thead><tr><th>Produto</th>${head}</tr></thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>
+  return html`${alertsCard(alerts, pct)}<div class="card"><div class="scroll"><table class="cmp"><thead><tr><th>Produto</th>${head}</tr></thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>
     <p class="hint">O menor preço de cada item vem marcado. Toque em outro preço para comprar aquele item de outro fornecedor.${cmp.missing ? ` ${cmp.missing === 1 ? '1 item está' : `${cmp.missing} itens estão`} sem nenhuma oferta.` : ''}</p>
     ${pending.length ? html`<p class="hint">${pending.map((p) => p.name).join(', ')} ainda não ${pending.length === 1 ? 'respondeu' : 'responderam'}.</p>` : ''}
     ${Object.keys(data.picks).length ? html`<form method="post" action="/cotacoes/${quote.id}/escolha/limpar"><button class="sm ghost" type="submit">Voltar para os menores preços</button></form>` : ''}
@@ -317,10 +354,210 @@ function suppliersBook({ suppliers }) {
   </div>`;
 }
 
+// ---------- Histórico de preços ----------
+
+function historyIndex({ products }) {
+  const head = html`<div class="top"><div><h1>Histórico de preços</h1>
+    <p class="mute">O que você pagou por cada produto, cotação a cotação. Um produto entra aqui quando você encerra uma cotação.</p></div></div>`;
+  if (!products.length) {
+    return html`${head}<div class="card empty"><h2>Nada no histórico ainda</h2>
+      <p class="mute">Encerre uma cotação para guardar os preços escolhidos.</p><a class="btn" href="/cotacoes">Ir para as cotações</a></div>`;
+  }
+  return html`${head}<div class="card"><div class="scroll"><table class="stack hist">
+    <thead><tr><th>Produto</th><th class="n">Último preço pago</th><th>Fornecedor</th><th>Data</th><th class="n">Variação</th></tr></thead>
+    <tbody>${products.map((p) => html`<tr>
+      <td data-l="Produto"><a href="${histLink(p.key)}"><b>${p.name}</b></a><br><span class="mute small">por ${p.unit} · ${plural(p.purchases, 'compra', 'compras')}</span></td>
+      <td class="n" data-l="Último pago">${p.last ? R(p.last.price_cents) : html`<span class="mute">só cotado</span>`}</td>
+      <td data-l="Fornecedor">${p.last ? p.last.supplier_name : ''}</td>
+      <td data-l="Data">${p.last ? fmtDate(p.last.recorded_at) : ''}</td>
+      <td class="n" data-l="Variação">${p.change == null ? html`<span class="mute">primeira compra</span>`
+        : html`<span class="${p.change > 0 ? 'up' : p.change < 0 ? 'down' : ''}">${signed(p.change)}</span>`}</td>
+    </tr>`)}</tbody></table></div>
+    <p class="hint">A variação compara a última compra com a anterior. Produtos com o mesmo nome e a mesma unidade são tratados como um só.</p></div>`;
+}
+
+// Gráfico simples em SVG: uma linha por fornecedor, com os preços em ordem de data.
+function priceChart(rows) {
+  const W = 640; const H = 220; const P = { l: 64, r: 12, t: 12, b: 28 };
+  const dates = [...new Set(rows.map((r) => r.recorded_at.slice(0, 10)))].sort();
+  if (dates.length < 2) return '';
+  const prices = rows.map((r) => r.price_cents);
+  let lo = Math.min(...prices); let hi = Math.max(...prices);
+  if (lo === hi) { lo = Math.floor(lo * 0.9); hi = Math.ceil(hi * 1.1); }
+  const x = (d) => P.l + (dates.indexOf(d) / (dates.length - 1)) * (W - P.l - P.r);
+  const y = (c) => P.t + (1 - (c - lo) / (hi - lo)) * (H - P.t - P.b);
+  const sups = [...new Set(rows.map((r) => r.supplier_name))].slice(0, 6);
+  const lines = sups.map((name, i) => {
+    // Um ponto por dia por fornecedor (o último do dia).
+    const byDay = new Map();
+    for (const r of rows) if (r.supplier_name === name) byDay.set(r.recorded_at.slice(0, 10), r);
+    const pts = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b));
+    const d = pts.map(([day, r]) => `${x(day).toFixed(1)},${y(r.price_cents).toFixed(1)}`).join(' ');
+    return html`<g class="l${i}"><polyline points="${d}" fill="none" stroke-width="2.5"/>
+      ${pts.map(([day, r]) => html`<circle cx="${x(day).toFixed(1)}" cy="${y(r.price_cents).toFixed(1)}" r="${r.bought ? 5 : 3.5}"${r.bought ? html` class="paid"` : ''}><title>${name}: ${R(r.price_cents)} em ${fmtDate(r.recorded_at)}${r.bought ? ' (comprado)' : ''}</title></circle>`)}</g>`;
+  });
+  return html`<figure class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Preço por fornecedor ao longo do tempo">
+    <line class="axis" x1="${P.l}" y1="${H - P.b}" x2="${W - P.r}" y2="${H - P.b}"/>
+    <text class="tick" x="${P.l - 8}" y="${y(hi) + 4}" text-anchor="end">${R(hi)}</text>
+    <text class="tick" x="${P.l - 8}" y="${y(lo) + 4}" text-anchor="end">${R(lo)}</text>
+    <text class="tick" x="${P.l}" y="${H - 8}">${fmtDate(rows[0].recorded_at)}</text>
+    <text class="tick" x="${W - P.r}" y="${H - 8}" text-anchor="end">${fmtDate(rows[rows.length - 1].recorded_at)}</text>
+    ${lines}</svg>
+    <figcaption>${sups.map((n, i) => html`<span class="lg l${i}"><i></i>${n}</span>`)} <span class="mute small">Ponto maior: comprado.</span></figcaption></figure>`;
+}
+
+function historyItem({ rows, stats }) {
+  const last = rows[rows.length - 1];
+  return html`<div class="top"><div><a class="lab" href="/historico">← Histórico</a><h1>${last.item_name}</h1>
+    <p class="mute">Preço por ${last.unit}, em ${plural(new Set(rows.map((r) => r.quote_id ?? r.quote_title)).size, 'cotação', 'cotações')}.</p></div></div>
+  <div class="card">${priceChart(rows)}
+    <h2>Por fornecedor</h2>
+    <div class="scroll"><table class="stack"><thead><tr><th>Fornecedor</th><th class="n">Último preço</th><th class="n">Menor</th><th class="n">Maior</th><th class="n">Comprado</th></tr></thead>
+      <tbody>${stats.map((s) => html`<tr><td data-l="Fornecedor"><b>${s.supplier}</b><br><span class="mute small">em ${fmtDate(s.last.recorded_at)}</span></td>
+        <td class="n" data-l="Último">${R(s.last.price_cents)}</td><td class="n" data-l="Menor">${R(s.min)}</td><td class="n" data-l="Maior">${R(s.max)}</td>
+        <td class="n" data-l="Comprado">${plural(s.bought, 'vez', 'vezes')}</td></tr>`)}</tbody></table></div>
+  </div>
+  <div class="card"><h2>Todas as cotações</h2>
+    <div class="scroll"><table class="stack"><thead><tr><th>Data</th><th>Cotação</th><th>Fornecedor</th><th class="n">Preço</th><th></th></tr></thead>
+      <tbody>${[...rows].reverse().map((r) => html`<tr${r.bought ? html` class="paid"` : ''}>
+        <td data-l="Data">${fmtDate(r.recorded_at)}</td>
+        <td data-l="Cotação">${r.quote_id ? html`<a href="/cotacoes/${r.quote_id}/comparacao">${r.quote_title}</a>` : r.quote_title}</td>
+        <td data-l="Fornecedor">${r.supplier_name}</td><td class="n" data-l="Preço">${R(r.price_cents)}</td>
+        <td data-l="">${r.bought ? html`<span class="badge ok">Comprado</span>` : html`<span class="mute small">cotado</span>`}</td></tr>`)}</tbody></table></div>
+  </div>`;
+}
+
+// ---------- Conta, planos e equipe ----------
+
+function planName(account) {
+  if (!account.plansEnabled) return 'Sem limites';
+  return account.planId === 'pro' ? 'Pro' : 'Grátis';
+}
+
+function accountPage({ user, account, saved }) {
+  const owner = !user.owner_id;
+  return html`<div class="top"><div><h1>Conta</h1><p class="mute">${user.shop_name} · ${user.name} (${user.email})</p></div></div>
+  ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}
+  <div class="grid2">
+    <div class="card"><h2>Alerta de aumento de preço</h2>
+      <p class="mute">Na comparação, um preço fica marcado quando passa do último valor que você pagou pelo produto mais esta porcentagem.</p>
+      <form method="post" action="/conta/alerta" class="inline">
+        <label class="grow">Avisar quando subir mais de (%)<input name="pct" inputmode="numeric" value="${user.price_alert_pct}" required pattern="[0-9]{1,3}"></label>
+        <button class="ghost" type="submit">Salvar</button>
+      </form>
+      <p class="hint">Use 0 para desligar o alerta. O padrão é 10%.</p>
+    </div>
+    <aside class="card"><h2>Plano: ${planName(account)}</h2>
+      ${account.planId === 'pro' && account.daysLeft != null ? html`<p class="mute">Vale até ${fmtDate(account.sub.current_period_end)} (${plural(Math.max(account.daysLeft, 0), 'dia', 'dias')}).</p>` : ''}
+      ${account.limits.quotesPerMonth != null ? html`<p class="mute">${account.used} de ${account.limits.quotesPerMonth} cotações usadas este mês.</p>` : ''}
+      <div class="acts"><a class="btn" href="/planos">Ver planos</a>${owner ? html`<a class="btn ghost" href="/equipe">Equipe</a>` : ''}</div>
+    </aside>
+  </div>`;
+}
+
+function plansPage({ account, plans, isOwner, billing, payments, limitHit, error }) {
+  const free = plans.gratis; const pro = plans.pro;
+  const isPro = account.planId === 'pro';
+  const users = (n) => (n === 1 ? 'Só o seu acesso' : `Até ${n} acessos, contando o seu`);
+  const pending = payments.find((p) => p.status === 'pendente');
+  let action;
+  if (!account.plansEnabled) action = html`<p class="mute">Os limites dos planos estão desligados neste servidor.</p>`;
+  else if (!isOwner) action = html`<p class="mute">Só o dono da conta pode assinar ou renovar.</p>`;
+  else {
+    action = html`<form method="post" action="/planos/assinar"><button class="pri wide" type="submit">${isPro ? 'Renovar' : 'Assinar'} com Pix: ${R(pro.priceCents)}</button></form>
+      <p class="hint">${isPro ? `Renovar soma mais ${pro.days} dias ao vencimento atual.` : `Cada pagamento libera ${pro.days} dias. Não há cobrança automática: perto do vencimento, aparece o aviso para renovar.`}</p>`;
+  }
+  return html`<div class="top"><div><h1>Planos</h1><p class="mute">Seu plano agora: <b>${planName(account)}</b>${isPro && account.daysLeft != null ? `, até ${fmtDate(account.sub.current_period_end)}` : ''}.</p></div></div>
+  ${limitHit ? html`<p class="error" role="alert">Você usou as ${free.quotesPerMonth} cotações do plano Grátis deste mês. Assine o Pro para criar mais, ou espere o mês que vem.</p>` : ''}
+  ${error ? html`<p class="error" role="alert">${error}</p>` : ''}
+  ${pending ? html`<p class="flash" role="status">Há um Pix gerado e ainda não pago. <a href="/planos/pagamento/${pending.id}">Ver o Pix</a></p>` : ''}
+  <div class="plans">
+    <div class="card plan${isPro ? '' : ' on'}"><h2>${free.label}</h2><p class="price">${R(0)}</p>
+      <ul><li>${free.quotesPerMonth} cotações por mês</li><li>${users(free.users)}</li><li>Histórico de preços e alerta de aumento</li></ul>
+      ${!isPro && account.plansEnabled ? html`<p class="mute">${account.used} de ${free.quotesPerMonth} usadas este mês.</p>` : ''}</div>
+    <div class="card plan${isPro ? ' on' : ''}"><h2>${pro.label}</h2><p class="price">${R(pro.priceCents)} <small>por ${pro.days} dias</small></p>
+      <ul><li>Cotações sem limite</li><li>${users(pro.users)}</li><li>Histórico de preços e alerta de aumento</li></ul>
+      ${action}
+      ${billing ? html`<p class="hint">Pagamento por Pix (${billing}).</p>` : ''}</div>
+  </div>
+  ${payments.length ? html`<div class="card"><h2>Pagamentos</h2><div class="scroll"><table class="stack"><thead><tr><th>Data</th><th class="n">Valor</th><th>Situação</th></tr></thead>
+    <tbody>${payments.map((p) => html`<tr><td data-l="Data"><a href="/planos/pagamento/${p.id}">${fmtDateTime(p.created_at)}</a></td><td class="n" data-l="Valor">${R(p.amount_cents)}</td>
+      <td data-l="Situação">${{ pendente: 'Aguardando pagamento', paga: `Pago em ${fmtDateTime(p.paid_at)}`, expirada: 'Venceu sem pagamento' }[p.status]}</td></tr>`)}</tbody></table></div></div>` : ''}`;
+}
+
+function paymentPage({ payment: p, plan, account, checked }) {
+  const head = html`<div class="top"><div><a class="lab" href="/planos">← Planos</a><h1>Pagar com Pix</h1>
+    <p class="mute">Plano ${plan ? plan.label : p.plan} por ${p.days} dias: <b>${R(p.amount_cents)}</b></p></div></div>`;
+  if (p.status === 'paga') {
+    return html`${head}<div class="card empty"><h2>Pagamento recebido</h2>
+      <p class="mute">Seu plano Pro vale até ${account.sub ? fmtDate(account.sub.current_period_end) : ''}.</p><a class="btn pri" href="/cotacoes">Voltar às cotações</a></div>`;
+  }
+  if (p.status === 'expirada') {
+    return html`${head}<div class="card empty"><h2>Este Pix venceu</h2><p class="mute">Gere um novo para assinar.</p>
+      <form method="post" action="/planos/assinar"><button class="pri" type="submit">Gerar novo Pix</button></form></div>`;
+  }
+  return html`${head}<div class="card pix">
+    ${p.qr_image ? html`<img class="qr" src="${p.qr_image}" alt="QR Code do Pix" width="240" height="240">` : ''}
+    <div>
+      <p>Abra o app do seu banco, escolha pagar com Pix e leia o QR Code, ou copie o código abaixo.</p>
+      <pre class="code">${p.copia_e_cola}</pre>
+      <div class="acts"><button class="sm" type="button" data-copy="${p.copia_e_cola}">Copiar código Pix</button></div>
+      <p class="hint">Vale até ${fmtDateTime(p.expires_at)}. O plano libera sozinho assim que o banco confirma o pagamento.</p>
+      ${checked ? html`<p class="mute">Ainda não recebemos a confirmação. Se você acabou de pagar, espere alguns segundos.</p>` : ''}
+      <form method="post" action="/planos/pagamento/${p.id}/verificar"><button class="ghost" type="submit">Já paguei, verificar</button></form>
+    </div></div>`;
+}
+
+function teamPage({ account, members, invites, baseUrl, shop, error, values = {} }) {
+  const seats = account.limits.users;
+  return html`<div class="top"><div><a class="lab" href="/conta">← Conta</a><h1>Equipe</h1>
+    <p class="mute">Outras pessoas da loja entram com o próprio e-mail e senha e veem as mesmas cotações.
+    ${Number.isFinite(seats) ? `O plano ${planName(account)} permite ${plural(seats, 'acesso', 'acessos')}, contando o seu.` : ''}</p></div></div>
+  <div class="grid2">
+    <div class="card"><h2>Pessoas com acesso</h2>
+      ${members.length ? members.map((m) => html`<div class="sup"><div class="t"><div><b>${m.name}</b><div class="mute small">${m.email}</div></div>
+        <form method="post" action="/equipe/${m.id}/remover" data-confirm="Tirar o acesso de ${m.name}?"><button class="sm ghost" type="submit">Remover</button></form></div></div>`)
+        : html`<p class="mute">Só você por enquanto.</p>`}
+      ${invites.length ? html`<h3>Convites esperando resposta</h3>${invites.map((i) => {
+        const link = `${baseUrl}/convite/${i.token}`;
+        const text = `Oi, ${i.name}! Criei um acesso para você no Cota Fácil da ${shop}. Entre por este link e crie sua senha: ${link}`;
+        return html`<div class="sup"><div class="t"><div><b>${i.name}</b><div class="mute small">${i.email}</div></div></div>
+          <div class="link">${link}</div>
+          <div class="acts"><button class="sm ghost" type="button" data-copy="${text}">Copiar convite</button>
+            <form method="post" action="/equipe/convites/${i.id}/cancelar"><button class="sm ghost" type="submit">Cancelar</button></form></div></div>`;
+      })}` : ''}
+    </div>
+    <aside class="card"><h2>Chamar alguém</h2>
+      ${error ? html`<p class="error" role="alert">${error}</p>` : ''}
+      <form method="post" action="/equipe/convites" class="stackform">
+        <label>Nome<input name="name" required maxlength="80" value="${values.name || ''}"></label>
+        <label>E-mail<input name="email" type="email" required maxlength="120" value="${values.email || ''}"></label>
+        <button class="pri" type="submit">Gerar convite</button>
+      </form>
+      <p class="hint">O sistema gera um link para você mandar. Nada é enviado por aqui. O link vale 7 dias.</p>
+      ${account.planId !== 'pro' && account.plansEnabled ? html`<p class="hint"><a href="/planos">Ver o plano Pro</a> para ter mais acessos.</p>` : ''}
+    </aside>
+  </div>`;
+}
+
+function joinPage({ invite, error, name }) {
+  return html`<div class="auth card"><h1>Entrar na equipe</h1>
+    <p class="mute">${invite.shop_name} chamou você para usar o Cota Fácil. Crie sua senha para entrar.</p>
+    ${error ? html`<p class="error" role="alert">${error}</p>` : ''}
+    <form method="post" class="stackform">
+      <label>Seu nome<input name="name" required maxlength="80" value="${name || invite.name}" autocomplete="name"></label>
+      <label>E-mail<input value="${invite.email}" disabled></label>
+      <label>Senha<input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+      <p class="hint">Pelo menos 8 caracteres.</p>
+      <button class="pri" type="submit">Criar acesso</button>
+    </form></div>`;
+}
+
 function notFound() {
   return html`<div class="card empty"><h1>Página não encontrada</h1><p class="mute">O link pode estar errado ou a cotação foi excluída.</p></div>`;
 }
 
 module.exports = {
   authPage, quotesList, quoteHeader, quoteEdit, comparison, orders, printOrder, supplierForm, suppliersBook, notFound,
+  historyIndex, historyItem, accountPage, plansPage, paymentPage, teamPage, joinPage,
 };

@@ -2,6 +2,7 @@
 
 const { openDb } = require('./db');
 const { createApp } = require('./app');
+const { billingConfigFromEnv } = require('./config');
 
 const env = process.env;
 const db = openDb(env.DATABASE_PATH || 'data/cotafacil.db');
@@ -11,6 +12,7 @@ const app = createApp(db, {
   cookieSecure: env.COOKIE_SECURE === 'true',
   sessionDays: Number(env.SESSION_DAYS) || 30,
   trustProxy: env.TRUST_PROXY === 'true' ? 1 : false,
+  ...billingConfigFromEnv(env),
 });
 
 const port = Number(env.PORT) || 3000;

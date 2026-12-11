@@ -4,3 +4,6 @@ data/
 *.db-wal
 *.db-shm
 .env
+certificados/
+*.p12
+*.pem

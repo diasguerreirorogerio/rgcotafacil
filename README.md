@@ -4,7 +4,7 @@ O lojista monta a lista de compras, manda um link para cada fornecedor e compara
 O fornecedor responde pelo celular, sem criar conta. No fim, o sistema monta o pedido de cada fornecedor
 pronto para mandar no WhatsApp ou imprimir.
 
-## O que tem nesta primeira versão
+## O que o sistema faz
 
 - **Conta do lojista:** cadastro e login com e-mail e senha.
 - **Lista de compras:** produto, quantidade e unidade. Dá para editar e remover itens.
@@ -18,7 +18,22 @@ pronto para mandar no WhatsApp ou imprimir.
 - **Pedidos:** um pedido por fornecedor, com texto para copiar, link para abrir no WhatsApp e versão para imprimir (ou salvar em PDF pelo navegador).
 - **Encerrar cotação:** depois de encerrada, os links dos fornecedores não aceitam mais respostas.
 
-Ficam para depois: histórico de preços com alerta de aumento e cobrança por assinatura.
+- **Histórico de preços:** ao encerrar uma cotação, o preço escolhido de cada item fica guardado como
+  o que foi pago, junto com o que os outros fornecedores cotaram. A tela Histórico mostra, por produto,
+  o último preço pago, a variação sobre a compra anterior, um gráfico por fornecedor e todas as cotações.
+  Produtos com o mesmo nome (sem contar acento, maiúscula e pontuação) e a mesma unidade contam como um só.
+  Reabrir a cotação tira os preços dela do histórico até encerrar de novo.
+- **Alerta de aumento:** na comparação, o preço que passa do último valor pago pelo produto mais um
+  limite fica marcado, com um resumo no topo. O limite padrão é **10%** e cada loja muda em Conta (0 desliga).
+- **Planos:** Grátis com **5 cotações por mês** e só o acesso do dono; Pro com cotações sem limite e
+  **até 5 acessos** (contando o dono), por **R$ 39,90 a cada 30 dias**. Tudo isso é configurável (veja abaixo).
+  Ao passar do limite, o sistema leva para a tela de planos.
+- **Assinatura por Pix (Efí):** o dono gera um Pix (QR Code e copia e cola). Quando o banco confirma,
+  a Efí avisa o sistema e o Pro é liberado na hora. Cada pagamento soma 30 dias ao vencimento. Não há
+  cobrança automática: 5 dias antes de vencer aparece o aviso para renovar, e depois de vencer a loja
+  volta sozinha para o Grátis (os acessos extras ficam bloqueados até renovar; nada é apagado).
+- **Equipe:** no Pro, o dono gera um convite com link para outra pessoa da loja criar a própria senha.
+  Todos veem as mesmas cotações. Só o dono mexe em plano e equipe.
 
 Nada é enviado pelo sistema. O WhatsApp abre com o texto pronto e quem manda é o lojista.
 
@@ -71,6 +86,52 @@ Todas as opções estão em `.env.example`. As principais:
 | `COOKIE_SECURE` | `true` quando o sistema estiver em https |
 | `TRUST_PROXY` | `true` quando houver Nginx, Caddy ou Traefik na frente |
 | `ALLOW_SIGNUP` | `false` para fechar o cadastro de novas contas |
+| `PLANS_ENABLED` | `false` desliga os limites dos planos |
+| `FREE_QUOTES_PER_MONTH`, `FREE_USERS` | Limites do Grátis (padrão 5 cotações por mês e 1 acesso) |
+| `PRO_PRICE`, `PRO_DAYS`, `PRO_USERS` | Preço do Pro, quantos dias cada pagamento libera e quantos acessos (padrão R$ 39,90, 30 dias, 5 acessos) |
+| `BILLING_PROVIDER` | `efi` para cobrar por Pix na Efí; `nenhum` (padrão) deixa o botão de assinar avisando que não está ligado |
+
+Para dar ou tirar o Pro de uma loja na mão (cortesia, teste, acerto), sem pagamento:
+
+```bash
+npm run plano -- email@loja.com pro 30   # 30 dias de Pro, somados ao que já tiver
+npm run plano -- email@loja.com gratis   # volta para o Grátis
+npm run plano -- email@loja.com          # mostra o plano atual
+```
+
+No Docker: `docker compose run --rm app node src/plano.js email@loja.com pro 30`.
+
+## Cobrança por Pix na Efí
+
+O sistema usa a API Pix da Efí: cria uma cobrança imediata (`PUT /v2/cob/:txid`), mostra o QR Code
+(`GET /v2/loc/:id/qrcode`) e recebe o aviso de pagamento pelo webhook. O aviso só diz qual cobrança olhar:
+o sistema confirma consultando a própria Efí (`GET /v2/cob/:txid`) antes de liberar o plano, então um aviso
+falso não ativa nada. O botão "Já paguei, verificar" faz a mesma consulta, caso o aviso atrase.
+Documentação da Efí: https://dev.efipay.com.br/docs/api-pix
+
+O que fazer na sua conta Efí (comece pela **homologação**, que não mexe com dinheiro):
+
+1. Em **API > Aplicações**, crie uma aplicação com a **API Pix** ligada e marque os escopos
+   `cob.write`, `cob.read`, `payloadlocation.read`, `webhook.write` e `webhook.read`.
+   Anote o Client_Id e o Client_Secret do ambiente de homologação.
+2. Em **API > Meus Certificados**, gere o certificado de homologação e baixe o `.p12`
+   (a Efí só deixa baixar uma vez). Coloque em `./certificados/` no servidor, com permissão de leitura
+   (`chmod 644`), e aponte `EFI_CERT_PATH` para ele (`/app/certificados/arquivo.p12` no Docker).
+3. Tenha uma chave Pix cadastrada na conta e coloque em `EFI_PIX_KEY`.
+4. No `.env`: `BILLING_PROVIDER=efi`, `EFI_SANDBOX=true`, `EFI_CLIENT_ID`, `EFI_CLIENT_SECRET`,
+   `EFI_CERT_PATH`, `EFI_PIX_KEY` e `EFI_WEBHOOK_HMAC` (gere com o comando que está no `.env.example`).
+5. Com o sistema no ar em https e `PUBLIC_URL` preenchido, cadastre o aviso de pagamento uma vez:
+   `npm run efi:webhook` (no Docker: `docker compose run --rm app node src/efi-webhook.js`).
+   Ele registra `PUBLIC_URL/cobranca/efi?hmac=...&ignorar=` sem exigir mTLS no seu servidor; a proteção
+   é a senha `EFI_WEBHOOK_HMAC` na URL. Para restringir também por IP, use `EFI_WEBHOOK_IPS=34.193.116.226`
+   com `TRUST_PROXY=true`.
+6. Para testar na homologação, use `PRO_PRICE=1,00`: lá, cobranças de até R$ 10,00 são confirmadas
+   sozinhas e o aviso chega em seguida. Acima disso, ficam pendentes.
+7. Para valer de verdade: crie a aplicação e o certificado de **produção**, troque as credenciais e o
+   certificado no `.env`, ponha `EFI_SANDBOX=false`, volte o `PRO_PRICE` e rode `npm run efi:webhook` de novo.
+
+Client_Secret, certificado e `EFI_WEBHOOK_HMAC` são segredos: ficam só no `.env` e na pasta
+`certificados/` do servidor, que estão fora do Git.
 
 ## O que falta para colocar no ar
 
@@ -79,6 +140,7 @@ Todas as opções estão em `.env.example`. As principais:
 3. Um proxy reverso com https na frente (Caddy faz o certificado sozinho; Nginx com Certbot também serve).
 4. No `.env`: `PUBLIC_URL` com o domínio, `COOKIE_SECURE=true` e `TRUST_PROXY=true`.
 5. Backup do arquivo do banco (por exemplo, uma cópia diária do volume `cotafacil-dados`).
+6. Para cobrar o Pro: os passos da Efí acima.
 
 Exemplo de Caddyfile:
 
@@ -92,12 +154,17 @@ cotafacil.seudominio.com.br {
 
 ```
 src/
-  core/         regras de negócio sem banco nem tela (dinheiro, comparação, WhatsApp)
+  core/         regras de negócio sem banco nem tela (dinheiro, comparação, WhatsApp, histórico, planos)
+  billing/      assinatura: serviço de pagamentos e a integração com o Pix da Efí
   views/        páginas HTML
   app.js        rotas
   db.js         banco e migrações
   auth.js       senha, sessão e limite de tentativas de login
   repo.js       leitura de uma cotação
+  history.js    grava e lê o histórico de preços
+  config.js     planos e cobrança a partir das variáveis de ambiente
+  plano.js      script para mudar o plano de uma loja na mão
+  efi-webhook.js  script para cadastrar o aviso de pagamento na Efí
   seed.js       conta de exemplo
   server.js     início do servidor
 public/         CSS e JavaScript da tela
