@@ -140,6 +140,14 @@ const MIGRATIONS = [
     const closed = db.prepare("SELECT id, user_id FROM quotes WHERE status = 'encerrada'").all();
     for (const q of closed) recordQuoteHistory(db, q.id, q.user_id);
   },
+  // 4: configurações feitas na área de administração (planos e cobrança).
+  `
+  CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  `,
 ];
 
 function openDb(file) {

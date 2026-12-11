@@ -76,6 +76,29 @@ docker compose run --rm app node src/seed.js   # opcional: conta de exemplo
 
 O banco fica no volume `cotafacil-dados`.
 
+## Área de administração
+
+Quem administra o sistema vê o link **Admin** no menu (`/admin`). Por padrão é o primeiro dono de conta
+cadastrado; para escolher, ponha os e-mails em `ADMIN_EMAILS`. Para os outros, a área não aparece.
+
+- **Início**: quantas lojas, quantas no plano pago, cotações e pagamentos do mês, e se a cobrança está ligada.
+- **Lojas**: muda o plano de uma loja na mão (dar dias do plano pago, plano pago sem vencimento, voltar ao grátis).
+- **Configurações**:
+  - **Planos**: nome, preço, quantos dias cada pagamento libera, cotações por mês (em branco é sem limite)
+    e acessos de cada plano, quantos dias antes avisar para renovar, validade do Pix e se os limites valem.
+    Vale na hora, sem reiniciar. Enquanto nada for salvo aqui, valem os valores do `.env`.
+  - **Cobrança por Pix (Efí)**: ambiente, Client ID, Client Secret, certificado `.p12` (enviado pela tela),
+    senha do certificado, chave Pix e IPs do aviso. A senha do aviso de pagamento é gerada sozinha. O botão
+    **Testar na Efí e cadastrar o aviso** confere as credenciais e cadastra o aviso de pagamento na Efí.
+
+Os segredos salvos pela tela ficam cifrados no banco (AES-256-GCM) e nunca aparecem de volta: a tela só
+diz se estão gravados. A chave vem de `CONFIG_SECRET` ou, sem ela, do arquivo `.chave-config` criado na pasta
+do banco (no Docker, dentro do volume). Um backup só do arquivo do banco não leva a chave; se a chave se perder,
+basta cadastrar as credenciais de novo.
+
+O que for salvo na tela vale mais que o `.env`. Para voltar a usar o `.env`, use **Voltar aos valores do .env**
+(planos) ou **Apagar credenciais** (cobrança).
+
 ## Configuração
 
 Todas as opções estão em `.env.example`. As principais:
@@ -90,8 +113,13 @@ Todas as opções estão em `.env.example`. As principais:
 | `FREE_QUOTES_PER_MONTH`, `FREE_USERS` | Limites do Grátis (padrão 5 cotações por mês e 1 acesso) |
 | `PRO_PRICE`, `PRO_DAYS`, `PRO_USERS` | Preço do Pro, quantos dias cada pagamento libera e quantos acessos (padrão R$ 39,90, 30 dias, 5 acessos) |
 | `BILLING_PROVIDER` | `efi` para cobrar por Pix na Efí; `nenhum` (padrão) deixa o botão de assinar avisando que não está ligado |
+| `ADMIN_EMAILS` | Quem entra na área de administração (vazio: o primeiro dono de conta) |
+| `CONFIG_SECRET` | Chave para cifrar as credenciais salvas pela tela (vazio: arquivo `.chave-config` ao lado do banco) |
 
-Para dar ou tirar o Pro de uma loja na mão (cortesia, teste, acerto), sem pagamento:
+Planos e cobrança também se configuram pela área de administração, e o que for salvo lá vale mais que o `.env`.
+
+Para dar ou tirar o Pro de uma loja na mão (cortesia, teste, acerto), sem pagamento, use **Admin > Lojas**
+ou a linha de comando:
 
 ```bash
 npm run plano -- email@loja.com pro 30   # 30 dias de Pro, somados ao que já tiver
@@ -108,6 +136,11 @@ O sistema usa a API Pix da Efí: cria uma cobrança imediata (`PUT /v2/cob/:txid
 o sistema confirma consultando a própria Efí (`GET /v2/cob/:txid`) antes de liberar o plano, então um aviso
 falso não ativa nada. O botão "Já paguei, verificar" faz a mesma consulta, caso o aviso atrase.
 Documentação da Efí: https://dev.efipay.com.br/docs/api-pix
+
+O jeito mais simples é pela tela: **Admin > Configurações > Cobrança por Pix (Efí)**. Preencha os dados
+dos passos 1 a 3 abaixo, escolha o arquivo `.p12` no próprio navegador, salve e clique em
+**Testar na Efí e cadastrar o aviso**. Não precisa copiar nada para o servidor nem mexer no `.env`.
+Os passos abaixo, com `.env`, continuam valendo para quem preferir.
 
 O que fazer na sua conta Efí (comece pela **homologação**, que não mexe com dinheiro):
 
@@ -131,7 +164,11 @@ O que fazer na sua conta Efí (comece pela **homologação**, que não mexe com 
    certificado no `.env`, ponha `EFI_SANDBOX=false`, volte o `PRO_PRICE` e rode `npm run efi:webhook` de novo.
 
 Client_Secret, certificado e `EFI_WEBHOOK_HMAC` são segredos: ficam só no `.env` e na pasta
-`certificados/` do servidor, que estão fora do Git.
+`certificados/` do servidor, que estão fora do Git (ou cifrados no banco, quando salvos pela tela).
+
+Certificados `.p12` em formato antigo só abrem no Node com `--openssl-legacy-provider`. A imagem Docker já
+liga essa opção (`NODE_OPTIONS`); fora do Docker, rode com `NODE_OPTIONS=--openssl-legacy-provider` se a tela
+avisar que o certificado usa um formato antigo.
 
 ## O que falta para colocar no ar
 
@@ -154,7 +191,7 @@ cotafacil.seudominio.com.br {
 
 ```
 src/
-  core/         regras de negócio sem banco nem tela (dinheiro, comparação, WhatsApp, histórico, planos)
+  core/         regras de negócio sem banco nem tela (dinheiro, comparação, WhatsApp, histórico, planos, segredos)
   billing/      assinatura: serviço de pagamentos e a integração com o Pix da Efí
   views/        páginas HTML
   app.js        rotas
@@ -163,6 +200,7 @@ src/
   repo.js       leitura de uma cotação
   history.js    grava e lê o histórico de preços
   config.js     planos e cobrança a partir das variáveis de ambiente
+  settings.js   planos e cobrança salvos na área de administração (valem mais que o .env)
   plano.js      script para mudar o plano de uma loja na mão
   efi-webhook.js  script para cadastrar o aviso de pagamento na Efí
   seed.js       conta de exemplo
