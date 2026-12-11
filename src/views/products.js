@@ -5,33 +5,38 @@
 const { html } = require('./html');
 const { formatBRL: R, formatQtyNumber, UNITS } = require('../core/money');
 const { monthName, shiftMonth } = require('../core/dates');
+const { groupByCategory } = require('../core/categories');
 const { plural, fmtDate, options } = require('./helpers');
 
-function productsPage({ products }) {
+function productsPage({ products, categories = [] }) {
+  const row = (p) => html`<form method="post" action="/produtos/${p.id}" class="row prodrow withcat">
+    <input class="nm" name="name" value="${p.name}" aria-label="Produto" required maxlength="120">
+    <input class="cat" name="category" value="${p.category || ''}" list="cats" maxlength="40" placeholder="Categoria" aria-label="Categoria de ${p.name}">
+    <input name="qty" inputmode="decimal" value="${formatQtyNumber(p.qty)}" aria-label="Quantidade de costume de ${p.name}">
+    <select name="unit" aria-label="Unidade de ${p.name}">${options(UNITS, p.unit)}</select>
+    <div class="acts"><button class="sm ghost" type="submit">Salvar</button>
+      <button class="sm ghost" type="submit" formaction="/produtos/${p.id}/excluir" formnovalidate aria-label="Tirar ${p.name} da lista">Tirar</button></div>
+  </form>`;
   return html`<div class="top"><div><h1>Produtos</h1>
     <p class="mute">Tudo o que você já pôs numa cotação fica aqui. Na lista de uma cotação, é só marcar os produtos em vez de digitar de novo.</p></div></div>
   <div class="grid2">
     <div class="card">
-      ${products.length ? html`<div class="rhd"><span>Produto</span><span>Qtd de costume</span><span>Unidade</span><span></span></div>
-        ${products.map((p) => html`<form method="post" action="/produtos/${p.id}" class="row prodrow">
-          <input class="nm" name="name" value="${p.name}" aria-label="Produto" required maxlength="120">
-          <input name="qty" inputmode="decimal" value="${formatQtyNumber(p.qty)}" aria-label="Quantidade de costume de ${p.name}">
-          <select name="unit" aria-label="Unidade de ${p.name}">${options(UNITS, p.unit)}</select>
-          <div class="acts"><button class="sm ghost" type="submit">Salvar</button>
-            <button class="sm ghost" type="submit" formaction="/produtos/${p.id}/excluir" formnovalidate aria-label="Tirar ${p.name} da lista">Tirar</button></div>
-        </form>`)}
-        <p class="hint">Tirar da lista não mexe nas cotações nem no histórico.</p>`
+      ${products.length ? html`<div class="rhd withcat prodhd"><span>Produto</span><span>Categoria</span><span>Qtd de costume</span><span>Unidade</span><span></span></div>
+        ${groupByCategory(products).map((g) => html`${g.label ? html`<p class="grp">${g.label}</p>` : ''}${g.rows.map(row)}`)}
+        <p class="hint">Tirar da lista não mexe nas cotações nem no histórico. A categoria agrupa a lista, a comparação e os relatórios.</p>`
         : html`<div class="empty"><h2>Nenhum produto ainda</h2><p class="mute">Os produtos entram aqui quando você monta uma cotação.</p></div>`}
     </div>
     <aside class="card"><h2>Novo produto</h2>
       <form method="post" action="/produtos" class="stackform">
         <label>Produto<input name="name" required maxlength="120" placeholder="Ex.: Café 500 g"></label>
+        <label>Categoria<input name="category" list="cats" maxlength="40" placeholder="Ex.: Mercearia"></label>
         <div class="two">
           <label>Qtd de costume<input name="qty" inputmode="decimal" value="1"></label>
           <label>Unidade<select name="unit">${options(UNITS, 'unidade')}</select></label>
         </div>
         <button class="pri" type="submit">Adicionar</button>
-      </form></aside>
+      </form>
+      <datalist id="cats">${categories.map((c) => html`<option value="${c}">`)}</datalist></aside>
   </div>`;
 }
 

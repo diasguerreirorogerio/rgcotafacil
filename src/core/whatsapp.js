@@ -49,4 +49,12 @@ function orderText({ shop, title, supplierName, lines, total, delivery, payment 
     + '\nPode confirmar, por favor?';
 }
 
-module.exports = { normalizePhoneBR, waLink, inviteText, reminderText, orderText };
+/** Pedido de desconto (contraproposta). total e target em centavos; target é opcional. */
+function discountText({ shop, title, supplierName, total, message, target, link }) {
+  return `Olá, ${supplierName}! Aqui é do ${shop}. Recebemos sua cotação para “${title}”, no total de ${formatBRL(total)}.`
+    + (target ? ` Para fechar com vocês, precisaríamos chegar em ${formatBRL(target)}.` : '')
+    + (message ? `\n${message}` : '')
+    + `\nSe der para melhorar, é só atualizar os preços pelo mesmo link: ${link}`;
+}
+
+module.exports = { normalizePhoneBR, waLink, inviteText, reminderText, orderText, discountText };

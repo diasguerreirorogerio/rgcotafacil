@@ -42,6 +42,8 @@ function parsePlanForm(body) {
       label: clean(g.label, 30),
       quotesPerMonth: intField(g.quotes, { min: 0, max: 100000, empty: null }),
       users: intField(g.users, { min: 1, max: 1000, empty: undefined }),
+      // Lojas: em branco = sem limite. Sem o campo no formulário, fica o que já vale.
+      ...('stores' in g ? { stores: intField(g.stores, { min: 1, max: 1000, empty: null }) } : {}),
     },
     pro: {
       label: clean(p.label, 30),
@@ -49,6 +51,7 @@ function parsePlanForm(body) {
       days: intField(p.days, { min: 1, max: 3660, empty: undefined }),
       quotesPerMonth: intField(p.quotes, { min: 0, max: 100000, empty: null }),
       users: intField(p.users, { min: 1, max: 1000, empty: undefined }),
+      ...('stores' in p ? { stores: intField(p.stores, { min: 1, max: 1000, empty: null }) } : {}),
     },
   };
   const { gratis: gv, pro: pv } = value;
@@ -57,6 +60,7 @@ function parsePlanForm(body) {
   else if (gv.label.toLowerCase() === pv.label.toLowerCase()) error = 'Os dois planos precisam de nomes diferentes.';
   else if (gv.quotesPerMonth === undefined || pv.quotesPerMonth === undefined) error = 'Cotações por mês: use um número inteiro, ou deixe em branco para sem limite.';
   else if (gv.users === undefined || pv.users === undefined) error = 'Acessos: use um número inteiro de 1 a 1000 (o dono conta como um).';
+  else if (('stores' in gv && gv.stores === undefined) || ('stores' in pv && pv.stores === undefined)) error = 'Lojas: use um número inteiro de 1 a 1000, ou deixe em branco para sem limite.';
   else if (!(pv.priceCents >= 1 && pv.priceCents <= 1000000)) error = `Preço do ${pv.label}: use um valor entre R$ 0,01 e R$ 10.000,00, como 39,90.`;
   else if (pv.days === undefined) error = `Dias do ${pv.label}: use um número inteiro de 1 a 3660.`;
   else if (value.renewWindowDays === undefined) error = 'Aviso de renovação: use um número de 0 a 60 dias.';

@@ -17,6 +17,8 @@ function plansFromEnv(env) {
   p.gratis.users = Math.max(1, int(env.FREE_USERS, p.gratis.users));
   p.pro.users = Math.max(1, int(env.PRO_USERS, p.pro.users));
   p.pro.days = Math.max(1, int(env.PRO_DAYS, p.pro.days));
+  p.gratis.stores = Math.max(1, int(env.FREE_STORES, p.gratis.stores));
+  p.pro.stores = Math.max(1, int(env.PRO_STORES, p.pro.stores));
   const price = parseMoney(env.PRO_PRICE);
   if (price) p.pro.priceCents = price;
   return p;

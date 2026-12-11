@@ -50,12 +50,47 @@ pronto para mandar no WhatsApp ou imprimir.
   a Efí avisa o sistema e o Pro é liberado na hora. Cada pagamento soma 30 dias ao vencimento. Não há
   cobrança automática: 5 dias antes de vencer aparece o aviso para renovar, e depois de vencer a loja
   volta sozinha para o Grátis (os acessos extras ficam bloqueados até renovar; nada é apagado).
-- **Equipe:** no Pro, o dono gera um convite com link para outra pessoa da loja criar a própria senha.
-  Todos veem as mesmas cotações. Só o dono mexe em plano e equipe.
+- **Equipe e papéis:** no Pro, o dono gera um convite com link para outra pessoa da loja criar a própria senha,
+  já com um papel: **comprador** (monta cotações, chama fornecedores e pede aprovação da compra),
+  **aprovador** (também aprova pedidos, encerra cotações e vê a atividade) ou **só leitura** (vê tudo e não muda nada).
+  O dono muda o papel e a loja de cada pessoa em Equipe. Só o dono mexe em plano, lojas e equipe.
+  Quem já estava na equipe antes dos papéis ficou como aprovador, que é o que podia fazer antes.
+- **Atividade:** dono e aprovadores veem quem fez o quê (criou, encerrou, aprovou pedido, pediu desconto,
+  importou nota, mudou papel) na tela Atividade e no fim de cada cotação.
+
+### Funções avançadas
+
+- **Situação do pedido:** cada pedido passa por rascunho, **enviado**, **entregue** e **conferido**. Marcar como
+  enviado é a aprovação da compra (só dono e aprovador). Na entrega, a conferência é item por item: quanto chegou,
+  uma observação e uma nota de 1 a 5 para o fornecedor. Enquanto não foi entregue, dá para desfazer.
+- **Avaliação do fornecedor:** a partir dos pedidos conferidos, cada fornecedor ganha a média das notas,
+  a parte das entregas que chegou no prazo que ele mesmo prometeu e quantos itens faltaram. Aparece na
+  comparação, ao lado do nome, e em Fornecedores.
+- **Pedido de desconto:** na comparação, "Pedir desconto" abre um texto pronto para o WhatsApp, com um valor-alvo
+  opcional. O fornecedor vê o pedido no mesmo link e responde baixando os preços ou mantendo, mesmo depois do
+  prazo da cotação. A comparação mostra a resposta e quanto o total baixou.
+- **Aviso de resposta:** o menu mostra quantas respostas novas chegaram em Cotações, e cada cotação mostra as suas.
+  Com o envio de e-mail configurado, quem deixou o aviso ligado em Conta recebe um e-mail quando um fornecedor
+  responde (no máximo um a cada 30 minutos por fornecedor).
+- **Relatórios:** gasto dos últimos 6 ou 12 meses, mês a mês em gráfico, por fornecedor, por categoria e por produto,
+  com a planilha em CSV. Conta o que foi comprado nas cotações encerradas e nas notas fiscais importadas.
+- **Categorias:** cada item e cada produto pode ter uma categoria (Mercearia, Bebidas, Limpeza...). A lista da cotação,
+  o link do fornecedor e a comparação aparecem agrupados. O produto lembra a categoria para as próximas cotações.
+- **Cotação recorrente:** numa cotação, "Repetir sozinha" escolhe toda semana (um dia da semana) ou todo mês (dia 1 a 28).
+  No dia, às 7h de São Paulo, uma cotação nova com a mesma lista aparece pronta, com links novos para os mesmos
+  fornecedores, se quiser. **Nada é mandado aos fornecedores sozinho:** o lojista confere e manda pelo WhatsApp.
+  Conta no limite de cotações do plano; quando o limite acaba, a cotação não é criada e o motivo aparece em Recorrentes.
+- **Várias lojas:** em Conta > Lojas o dono cria filiais. Cada loja tem as suas cotações, e a troca de loja fica no topo.
+  Uma pessoa da equipe pode ficar presa a uma loja só. Fornecedores, produtos e o limite de cotações do plano são da conta
+  toda. O Grátis tem 1 loja e o Pro, 3 (configurável). Ao voltar para o Grátis, as lojas extras ficam só para consulta.
+- **Importar NF-e:** em Histórico > Notas fiscais, o lojista envia o XML de uma nota de compra (até 2,5 MB). O sistema mostra
+  os itens para conferir, sugere o produto parecido da lista e o fornecedor pelo nome, e só grava depois de confirmar.
+  Os preços entram no histórico como compra, com a data da emissão, e nos relatórios (não entram na Economia, que compara
+  cotações). A mesma nota não entra duas vezes, e dá para desfazer a importação.
 
 O sistema não manda mensagens para fornecedores. O WhatsApp abre com o texto pronto e quem manda é o lojista.
-Os únicos e-mails que o sistema manda são o link de confirmação de e-mail e o de nova senha, e só depois
-que o envio de e-mail é configurado (veja abaixo).
+Os únicos e-mails que o sistema manda são o link de confirmação de e-mail, o de nova senha e o aviso de resposta
+de fornecedor (para quem deixou ligado), e só depois que o envio de e-mail é configurado (veja abaixo).
 
 ## Tecnologia escolhida e por quê
 
@@ -151,6 +186,7 @@ Todas as opções estão em `.env.example`. As principais:
 | `PLANS_ENABLED` | `false` desliga os limites dos planos |
 | `FREE_QUOTES_PER_MONTH`, `FREE_USERS` | Limites do Grátis (padrão 5 cotações por mês e 1 acesso) |
 | `PRO_PRICE`, `PRO_DAYS`, `PRO_USERS` | Preço do Pro, quantos dias cada pagamento libera e quantos acessos (padrão R$ 39,90, 30 dias, 5 acessos) |
+| `FREE_STORES`, `PRO_STORES` | Quantas lojas cada plano permite (padrão 1 no Grátis e 3 no Pro) |
 | `BILLING_PROVIDER` | `efi` para cobrar por Pix na Efí; `nenhum` (padrão) deixa o botão de assinar avisando que não está ligado |
 | `ADMIN_EMAILS` | Quem entra na área de administração (vazio: o primeiro dono de conta) |
 | `CONFIG_SECRET` | Chave para cifrar as credenciais salvas pela tela (vazio: arquivo `.chave-config` ao lado do banco) |
@@ -235,7 +271,8 @@ cotafacil.seudominio.com.br {
 ```
 src/
   core/         regras de negócio sem banco nem tela (dinheiro, comparação, WhatsApp, histórico, planos,
-                segredos, datas, lista colada, planilha, economia)
+                segredos, datas, lista colada, planilha, economia, categorias, papéis, recorrência,
+                avaliação, relatórios, leitura da NF-e)
   billing/      assinatura: serviço de pagamentos e a integração com o Pix da Efí
   mail/         envio de e-mail por SMTP e os textos dos e-mails
   views/        páginas HTML
@@ -245,6 +282,10 @@ src/
   repo.js       leitura de uma cotação
   history.js    grava e lê o histórico de preços
   products.js   lista de produtos de cada loja
+  orders.js     situação e conferência dos pedidos
+  stores.js     lojas (filiais) da conta
+  activity.js   registro de atividade
+  nfe-import.js conferência e gravação da NF-e importada
   config.js     planos e cobrança a partir das variáveis de ambiente
   settings.js   planos, cobrança e e-mail salvos na área de administração (valem mais que o .env)
   plano.js      script para mudar o plano de uma loja na mão

@@ -31,7 +31,7 @@
     if (msg && !window.confirm(msg)) e.preventDefault();
   });
 
-  // Certificado da Efí: o navegador lê o arquivo e manda o conteúdo num campo escondido.
+  // Arquivos (certificado da Efí, XML da nota fiscal): o navegador lê o arquivo e manda o conteúdo num campo escondido.
   document.querySelectorAll('input[type=file][data-b64]').forEach((input) => {
     const form = input.form;
     input.addEventListener('change', () => {
@@ -40,7 +40,8 @@
       target.value = '';
       const file = input.files && input.files[0];
       if (!file) return;
-      if (file.size > 64 * 1024) { window.alert('Este arquivo é grande demais para ser o certificado .p12 da Efí.'); input.value = ''; return; }
+      const max = Number(input.dataset.max) || 64 * 1024;
+      if (file.size > max) { window.alert(input.dataset.tooBig || 'Este arquivo é grande demais para ser o certificado .p12 da Efí.'); input.value = ''; return; }
       const reader = new FileReader();
       reader.onload = () => {
         target.value = String(reader.result).replace(/^data:[^,]*,/, '');
@@ -48,6 +49,13 @@
       };
       reader.readAsDataURL(file);
     });
+  });
+
+  // Troca de loja no topo: muda ao escolher, sem precisar do botão.
+  document.querySelectorAll('select[data-autosubmit]').forEach((sel) => {
+    const btn = sel.form.querySelector('button');
+    if (btn) btn.hidden = true;
+    sel.addEventListener('change', () => sel.form.submit());
   });
 
   // Tela do Pix: contagem regressiva e consulta sozinha do pagamento; quando muda, recarrega.
