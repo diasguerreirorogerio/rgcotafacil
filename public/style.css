@@ -386,6 +386,56 @@ input.days { width: 72px; min-height: 36px; }
 section.card { scroll-margin-top: 120px; }
 .top nav.acts { align-self: end; }
 
+/* ---------- funções avançadas ---------- */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* aviso de respostas novas no menu e na lista */
+.mainnav a .dot { font-style: normal; font-size: 11px; font-weight: 700; line-height: 1; min-width: 18px; padding: 3px 5px; border-radius: 99px; background: var(--danger); color: #fff; text-align: center; margin-left: 2px; }
+.badge.new { background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); color: var(--danger); }
+.badge.new::before { background: var(--danger); }
+.qrow .badge.new { grid-row: auto; grid-column: 1; justify-self: start; }
+/* troca de loja no topo */
+.storepick { display: flex; gap: 6px; align-items: center; margin: 0; }
+.storepick select { min-height: 34px; padding-block: 4px; max-width: 18ch; font-size: 13px; }
+/* só leitura: os botões que mudam algo somem (o servidor recusa de qualquer jeito) */
+body.ro main form button:not(.keep), body.ro main form .btn:not(.keep) { display: none; }
+body.ro main form button[data-copy], body.ro main form button[data-print] { display: inline-flex; }
+.ro-note { margin: 10px 0 0; }
+/* categorias */
+p.grp { margin: 14px 0 2px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.fi + p.grp, form > p.grp:first-child { margin-top: 10px; }
+tr.grp th { background: var(--bg); color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; padding: 6px; }
+.row.withcat .cat { grid-column: 1 / -1; }
+@media (min-width: 560px) {
+  .rhd.withcat, .row.withcat { grid-template-columns: minmax(0, 1fr) 140px 92px 124px 44px; }
+  .row.withcat .cat { grid-column: auto; }
+  .row.add.withcat { grid-template-columns: minmax(0, 1fr) 140px 92px 124px auto; }
+  .rhd.prodhd, .row.prodrow.withcat { grid-template-columns: minmax(0, 1fr) 140px 92px 124px auto; }
+}
+/* avaliação do fornecedor */
+.rate { display: block; font-size: 12px; font-weight: 500; color: var(--muted); margin-top: 2px; }
+.row.suprow .rate { grid-column: 1 / -1; }
+/* pedidos: situação e conferência */
+.ostatus { border-top: 1px dashed var(--line); margin-top: 12px; padding-top: 12px; }
+.ostatus > .badge { margin-bottom: 6px; }
+.ostatus form { margin: 8px 0 0; }
+.check-form { padding: 6px 0 14px; display: grid; gap: 8px; }
+.ckrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 10px; align-items: end; padding: 6px 0; border-top: 1px solid var(--line); }
+.ckrow .nm { grid-column: 1 / -1; font-weight: 600; font-size: 14px; }
+.ckrow label { font-size: 12px; }
+@media (min-width: 640px) { .ckrow { grid-template-columns: minmax(0, 1fr) 110px minmax(0, 1fr); } .ckrow .nm { grid-column: auto; } }
+/* contraproposta na tela do fornecedor */
+.counter { border: 1px solid var(--warn-line); background: color-mix(in srgb, var(--warn-bg) 55%, var(--card)); border-radius: 8px; padding: 12px 14px; margin: 12px 0; }
+.counter .h3 { margin: 0 0 6px; font-size: 16px; }
+.counter form { margin-top: 8px; }
+/* registro de atividade */
+ul.log li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+@media (min-width: 640px) { ul.log li { grid-template-columns: 130px minmax(0, 1fr); gap: 12px; } }
+/* nota fiscal */
+fieldset.nfl { margin: 10px 0; }
+fieldset.nfl legend { font-weight: 600; font-size: 14px; padding: 0 6px; }
+fieldset.nfl .two { margin: 8px 0 0; }
+.kpis .big { display: block; }
+
 @media print {
   header.site, .top, .tabs, footer, .noprint, .note, .done { display: none !important; }
   body { background: #fff; color: #000; display: block; }

@@ -186,6 +186,149 @@ const MIGRATIONS = [
     }
     for (const [accountId, items] of byAccount) rememberProducts(db, accountId, items);
   },
+  // 7: lojas (filiais), papéis na equipe, registro de atividade, pedidos com status e conferência,
+  // contraproposta, aviso de resposta, categorias, cotação recorrente e notas fiscais de compra.
+  // Tudo o que já existe fica na loja principal de cada conta, e quem já era da equipe vira aprovador
+  // (continua podendo fazer tudo o que fazia).
+  `
+  CREATE TABLE stores (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_stores_account ON stores(account_id, id);
+  INSERT INTO stores (account_id, name, created_at) SELECT id, shop_name, created_at FROM users WHERE owner_id IS NULL ORDER BY id;
+
+  ALTER TABLE quotes ADD COLUMN store_id INTEGER REFERENCES stores(id) ON DELETE CASCADE;
+  UPDATE quotes SET store_id = (SELECT MIN(s.id) FROM stores s WHERE s.account_id = quotes.user_id);
+  CREATE INDEX idx_quotes_store ON quotes(store_id);
+  ALTER TABLE quotes ADD COLUMN approval_requested_at TEXT;
+  ALTER TABLE quotes ADD COLUMN approval_requested_by TEXT NOT NULL DEFAULT '';
+
+  ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'dono';
+  UPDATE users SET role = 'aprovador' WHERE owner_id IS NOT NULL;
+  ALTER TABLE users ADD COLUMN store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL;
+  ALTER TABLE users ADD COLUMN current_store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL;
+  ALTER TABLE users ADD COLUMN notify_email INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE team_invites ADD COLUMN role TEXT NOT NULL DEFAULT 'comprador';
+  ALTER TABLE team_invites ADD COLUMN store_id INTEGER REFERENCES stores(id) ON DELETE CASCADE;
+
+  CREATE TABLE activity (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    user_name TEXT NOT NULL DEFAULT '',
+    quote_id INTEGER REFERENCES quotes(id) ON DELETE SET NULL,
+    action TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_activity_account ON activity(account_id, id);
+  CREATE INDEX idx_activity_quote ON activity(quote_id, id);
+
+  CREATE TABLE orders (
+    id INTEGER PRIMARY KEY,
+    quote_id INTEGER NOT NULL REFERENCES quotes(id) ON DELETE CASCADE,
+    invite_id INTEGER NOT NULL REFERENCES invites(id) ON DELETE CASCADE,
+    supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
+    status TEXT NOT NULL DEFAULT 'enviado' CHECK (status IN ('enviado', 'entregue', 'conferido')),
+    delivery TEXT NOT NULL DEFAULT '',
+    due_on TEXT,
+    total_cents INTEGER NOT NULL DEFAULT 0,
+    sent_at TEXT NOT NULL DEFAULT (datetime('now')),
+    sent_by TEXT NOT NULL DEFAULT '',
+    delivered_at TEXT,
+    checked_at TEXT,
+    checked_by TEXT NOT NULL DEFAULT '',
+    score INTEGER CHECK (score BETWEEN 1 AND 5),
+    note TEXT NOT NULL DEFAULT '',
+    UNIQUE (quote_id, invite_id)
+  );
+  CREATE INDEX idx_orders_supplier ON orders(supplier_id);
+  CREATE TABLE order_lines (
+    id INTEGER PRIMARY KEY,
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    item_id INTEGER REFERENCES items(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    qty REAL NOT NULL,
+    unit TEXT NOT NULL,
+    price_cents INTEGER NOT NULL,
+    qty_received REAL,
+    note TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX idx_order_lines_order ON order_lines(order_id);
+
+  CREATE TABLE counteroffers (
+    id INTEGER PRIMARY KEY,
+    invite_id INTEGER NOT NULL REFERENCES invites(id) ON DELETE CASCADE,
+    message TEXT NOT NULL DEFAULT '',
+    target_cents INTEGER,
+    prev_total_cents INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    created_by TEXT NOT NULL DEFAULT '',
+    answer TEXT CHECK (answer IN ('novo_preco', 'mantido')),
+    answered_at TEXT,
+    new_total_cents INTEGER,
+    answer_note TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX idx_counteroffers_invite ON counteroffers(invite_id, id);
+
+  ALTER TABLE invites ADD COLUMN seen_at TEXT;
+  UPDATE invites SET seen_at = responded_at;
+  ALTER TABLE invites ADD COLUMN notified_at TEXT;
+
+  ALTER TABLE items ADD COLUMN category TEXT NOT NULL DEFAULT '';
+  ALTER TABLE products ADD COLUMN category TEXT NOT NULL DEFAULT '';
+
+  CREATE TABLE recurrences (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE CASCADE,
+    source_quote_id INTEGER REFERENCES quotes(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    frequency TEXT NOT NULL CHECK (frequency IN ('semanal', 'mensal')),
+    day INTEGER NOT NULL,
+    with_suppliers INTEGER NOT NULL DEFAULT 1,
+    items_json TEXT NOT NULL DEFAULT '[]',
+    suppliers_json TEXT NOT NULL DEFAULT '[]',
+    next_run_at TEXT NOT NULL,
+    last_run_at TEXT,
+    last_quote_id INTEGER REFERENCES quotes(id) ON DELETE SET NULL,
+    last_error TEXT NOT NULL DEFAULT '',
+    active INTEGER NOT NULL DEFAULT 1,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_recurrences_due ON recurrences(active, next_run_at);
+  ALTER TABLE quotes ADD COLUMN recurrence_id INTEGER REFERENCES recurrences(id) ON DELETE SET NULL;
+
+  CREATE TABLE nfe_imports (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    access_key TEXT NOT NULL DEFAULT '',
+    number TEXT NOT NULL DEFAULT '',
+    supplier_name TEXT NOT NULL DEFAULT '',
+    supplier_doc TEXT NOT NULL DEFAULT '',
+    supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
+    issued_at TEXT NOT NULL,
+    total_cents INTEGER NOT NULL DEFAULT 0,
+    items_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'rascunho' CHECK (status IN ('rascunho', 'importada')),
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    imported_at TEXT
+  );
+  CREATE INDEX idx_nfe_account ON nfe_imports(account_id, id);
+
+  ALTER TABLE price_history ADD COLUMN store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL;
+  UPDATE price_history SET store_id = (SELECT q.store_id FROM quotes q WHERE q.id = price_history.quote_id);
+  UPDATE price_history SET store_id = (SELECT MIN(s.id) FROM stores s WHERE s.account_id = price_history.account_id) WHERE store_id IS NULL;
+  ALTER TABLE price_history ADD COLUMN source TEXT NOT NULL DEFAULT 'cotacao';
+  ALTER TABLE price_history ADD COLUMN nfe_id INTEGER REFERENCES nfe_imports(id) ON DELETE CASCADE;
+  `,
 ];
 
 function openDb(file) {
@@ -208,4 +351,4 @@ function migrate(db) {
   }
 }
 
-module.exports = { openDb };
+module.exports = { openDb, MIGRATIONS };

@@ -34,6 +34,13 @@ const messages = {
     text: `Olá, ${name}!\n\nPara confirmar o e-mail da conta da ${shop} no Cota Fácil, abra este link:\n${link}\n\n`
       + `O link vale 3 dias. Se você não criou esta conta, ignore este e-mail.${SIGN}`,
   }),
+  supplierReplied: ({ name, supplier, title, link, kept = false }) => ({
+    subject: kept ? `${supplier} respondeu ao pedido de desconto` : `${supplier} respondeu a cotação “${title}”`,
+    text: `Olá, ${name}!\n\n${kept
+      ? `${supplier} respondeu ao pedido de desconto da cotação “${title}” e manteve os preços.`
+      : `${supplier} mandou os preços da cotação “${title}”.`}\n\nVeja a comparação:\n${link}\n\n`
+      + `Para não receber mais estes avisos, desligue em Conta, no Cota Fácil.${SIGN}`,
+  }),
   test: () => ({
     subject: 'Teste de e-mail do Cota Fácil',
     text: `Este é um teste do envio de e-mails do Cota Fácil. Se chegou, a configuração está certa.${SIGN}`,

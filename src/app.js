@@ -14,10 +14,20 @@ const {
 const { billingService, BillingUnavailable } = require('./billing/service');
 const { settingsStore } = require('./settings');
 const { keyFor } = require('./core/secret');
-const { parseMoney, parseQty, UNITS } = require('./core/money');
+const { parseMoney, parseQty, UNITS, formatBRL: R } = require('./core/money');
 const { mailer, messages } = require('./mail');
 const { isEmail } = require('./mail/smtp');
-const { rememberProducts, listProducts } = require('./products');
+const { rememberProducts, listProducts, categoryMap, usedCategories } = require('./products');
+const { perms, INVITE_ROLES, ROLE_LABEL, roleOf } = require('./core/roles');
+const { storesOf, storeLimit, storeAllowed } = require('./stores');
+const { logActivity, listActivity } = require('./activity');
+const { ordersOfQuote, sendOrder, saveCheck, ratingsFor } = require('./orders');
+const { parseNfe, NfeError } = require('./core/nfe');
+const nfeImport = require('./nfe-import');
+const { nextRun, validRule, describeRule } = require('./core/recurrence');
+const { cleanCategory, categoryChoices } = require('./core/categories');
+const reports = require('./core/reports');
+const { lineTotal } = require('./core/money');
 const { itemKey } = require('./core/history');
 const { parsePastedList } = require('./core/import');
 const { toCsv, csvMoney, csvNumber, fileName } = require('./core/csv');
@@ -26,7 +36,7 @@ const {
   spLocalToDate, toSqlUtc, sqlToDate, sqlToSpInput, spDeadlineText, spMonth, shiftMonth, spMonthRange, spDay, isMonth,
 } = require('./core/dates');
 const { page } = require('./views/layout');
-const v = require('./views/pages');
+const v = { ...require('./views/pages'), ...require('./views/advanced') };
 
 const clean = (s, max) => String(s ?? '').trim().slice(0, max);
 
@@ -73,7 +83,7 @@ function createApp(db, config = {}) {
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
   // Situação do plano da loja de quem está logado.
-  const UNLIMITED = { id: 'livre', label: 'Sem limites', quotesPerMonth: null, users: Infinity, priceCents: 0 };
+  const UNLIMITED = { id: 'livre', label: 'Sem limites', quotesPerMonth: null, users: Infinity, stores: null, priceCents: 0 };
   const accountInfo = (accountId) => {
     const conf = ps();
     const sub = billing.subOf(accountId);
@@ -115,7 +125,10 @@ function createApp(db, config = {}) {
   app.post(['/cobranca/efi', '/cobranca/efi/pix'], express.json({ limit: '100kb' }), webhook);
 
   app.use('/static', express.static(path.join(__dirname, '..', 'public'), { maxAge: '1h' }));
-  app.use(express.urlencoded({ extended: true, limit: '200kb', parameterLimit: 5000 }));
+  // A nota fiscal (XML) vem num formulário maior; o resto fica no limite pequeno.
+  const smallBody = express.urlencoded({ extended: true, limit: '200kb', parameterLimit: 5000 });
+  const bigBody = express.urlencoded({ extended: true, limit: '4mb', parameterLimit: 50 });
+  app.use((req, res, next) => (req.path === '/notas' ? bigBody : smallBody)(req, res, next));
 
   // Bloqueia envio de formulário vindo de outro site.
   app.use((req, res, next) => {
@@ -132,8 +145,27 @@ function createApp(db, config = {}) {
   // Acesso extra de uma loja que voltou ao plano Grátis fica bloqueado até a loja assinar de novo.
   app.use((req, res, next) => {
     if (req.user && !seatOk(req.user)) { req.user = null; req.seatBlocked = true; }
-    if (req.user) req.user.isAdmin = isAdmin(req.user);
+    if (req.user) {
+      const u = req.user;
+      u.isAdmin = isAdmin(u);
+      u.perms = perms(u.owner_id ? u.role : 'dono');
+      u.allStores = storesOf(db, u.account_id);
+      const mine = u.restrict_store_id ? u.allStores.filter((st) => st.id === u.restrict_store_id) : [];
+      u.stores = mine.length ? mine : u.allStores;
+      u.store = u.stores.find((st) => st.id === u.current_store_id) || u.stores[0] || null;
+      u.storeIds = u.stores.map((st) => st.id);
+      // Para filtrar o histórico: só quem está preso a uma loja vê menos.
+      u.storeFilter = u.stores.length < u.allStores.length ? u.storeIds : null;
+    }
     next();
+  });
+
+  // Quem tem acesso só de leitura não muda nada: só sai, troca de loja e liga ou desliga os próprios avisos.
+  const READ_ONLY_OK = ['/sair', '/loja', '/conta/avisos'];
+  app.use((req, res, next) => {
+    if (req.method !== 'POST' || !req.user || !req.user.perms.readOnly) return next();
+    if (READ_ONLY_OK.includes(req.path) || req.path.startsWith('/c/') || req.path.startsWith('/convite/')) return next();
+    forbidden(req, res, 'Seu acesso é só de leitura. Peça para o dono da conta mudar seu papel na equipe se precisar alterar algo.');
   });
 
   function isAdmin(user) {
@@ -143,7 +175,28 @@ function createApp(db, config = {}) {
     return !!first && first.id === user.id;
   }
 
-  const send = (res, opts, status = 200) => res.status(status).type('html').send(String(page({ path: res.req.originalUrl, ...opts })));
+  // Respostas de fornecedores que ninguém da loja viu ainda (nas lojas que a pessoa vê).
+  const unseenCount = (user) => {
+    if (!user.storeIds || !user.storeIds.length) return 0;
+    return db.prepare(`SELECT COUNT(*) AS c FROM invites i JOIN quotes q ON q.id = i.quote_id
+      WHERE q.user_id = ? AND q.store_id IN (${user.storeIds.map(() => '?').join(',')})
+        AND i.responded_at IS NOT NULL AND (i.seen_at IS NULL OR i.seen_at < i.responded_at)`).get(user.account_id, ...user.storeIds).c;
+  };
+  const send = (res, opts, status = 200) => {
+    const user = opts.user && opts.user.perms && !opts.bare ? { ...opts.user, unseen: unseenCount(opts.user) } : opts.user;
+    res.status(status).type('html').send(String(page({ path: res.req.originalUrl, ...opts, user })));
+  };
+  function forbidden(req, res, msg) {
+    send(res, { title: 'Sem permissão', user: req.user, body: v.forbiddenPage(msg) }, 403);
+  }
+  const needApprove = (req, res, next) => (req.user.perms.approve ? next()
+    : forbidden(req, res, 'Só o dono da conta ou quem aprova compras pode fazer isso. Use “Pedir aprovação” nos pedidos.'));
+  const needEdit = (req, res, next) => (req.user.perms.edit ? next() : forbidden(req, res, 'Seu acesso é só de leitura.'));
+  const needLog = (req, res, next) => (req.user.perms.seeLog ? next() : forbidden(req, res, 'Só o dono da conta e quem aprova compras veem o registro de atividade.'));
+  const log = (req, action, { quoteId = null, storeId, detail = '' } = {}) => logActivity(db, {
+    user: req.user, accountId: req.user.account_id, storeId: storeId === undefined ? (req.data ? req.data.quote.store_id : req.user.store && req.user.store.id) : storeId,
+    quoteId: quoteId ?? (req.data ? req.data.quote.id : null), action, detail,
+  });
   const ownerOnly = (req, res, next) => (req.user.owner_id ? res.redirect('/planos') : next());
   const SEAT_MSG = 'O plano da loja não inclui mais este acesso. Peça para o dono da conta assinar um plano com mais acessos.';
   const baseUrl = (req) => cfg.publicUrl || `${req.protocol}://${req.get('host')}`;
@@ -381,40 +434,64 @@ function createApp(db, config = {}) {
   // ---------- Cotações ----------
 
   app.get('/cotacoes', needLogin, (req, res) => {
-    const quotes = db.prepare(`SELECT q.*,
+    runRecurrences({ accountId: req.user.account_id });
+    const store = req.user.store;
+    const quotes = store ? db.prepare(`SELECT q.*,
         (SELECT COUNT(*) FROM items i WHERE i.quote_id = q.id) AS item_count,
         (SELECT COUNT(*) FROM invites i WHERE i.quote_id = q.id) AS invited,
-        (SELECT COUNT(*) FROM invites i WHERE i.quote_id = q.id AND i.responded_at IS NOT NULL) AS responded
-      FROM quotes q WHERE q.user_id = ? ORDER BY q.id DESC`).all(req.user.account_id);
+        (SELECT COUNT(*) FROM invites i WHERE i.quote_id = q.id AND i.responded_at IS NOT NULL) AS responded,
+        (SELECT COUNT(*) FROM invites i WHERE i.quote_id = q.id AND i.responded_at IS NOT NULL
+          AND (i.seen_at IS NULL OR i.seen_at < i.responded_at)) AS unseen,
+        (SELECT COUNT(*) FROM orders o WHERE o.quote_id = q.id AND o.status != 'conferido') AS open_orders
+      FROM quotes q WHERE q.user_id = ? AND q.store_id = ? ORDER BY q.id DESC`).all(req.user.account_id, store.id) : [];
+    const account = accountInfo(req.user.account_id);
+    const ok = { senha: 'Senha nova salva.', loja: store ? `Agora você está na loja ${store.name}.` : null }[req.query.ok] || null;
     send(res, {
-      title: 'Cotações', user: req.user, flash: req.query.ok === 'senha' ? 'Senha nova salva.' : null,
-      body: v.quotesList({ quotes, account: accountInfo(req.user.account_id) }),
+      title: 'Cotações', user: req.user, flash: ok,
+      body: v.quotesList({ quotes, account, user: req.user, storeBlocked: !storeOk(req.user, store) }),
     });
   });
 
+  // A loja pode criar cotações no plano atual? (Lojas além do limite do plano ficam só para consulta.)
+  const storeIndex = (accountId, storeId) => storesOf(db, accountId).findIndex((st) => st.id === storeId);
+  const storeOk = (user, store) => !!store && storeAllowed(accountInfo(user.account_id).limits, storeIndex(user.account_id, store.id));
+
   // Conta e cria na mesma transação, para duas abas não passarem do limite juntas.
-  // fill(id) roda dentro da transação, para copiar itens e fornecedores. Devolve o id, ou null no limite do plano.
-  const createQuote = (accountId, title, fill) => db.transaction(() => {
-    if (!accountInfo(accountId).canCreate) return null;
-    const r = db.prepare('INSERT INTO quotes (user_id, title) VALUES (?, ?)').run(accountId, title);
+  // fill(id) roda dentro da transação, para copiar itens e fornecedores.
+  // Devolve { id }, ou { error: 'limite' } (cotações do mês) ou { error: 'loja' } (loja fora do plano).
+  const createQuote = (accountId, storeId, title, fill, extra = {}) => db.transaction(() => {
+    const info = accountInfo(accountId);
+    if (!storeAllowed(info.limits, storeIndex(accountId, storeId))) return { error: 'loja' };
+    if (!info.canCreate) return { error: 'limite' };
+    const r = db.prepare('INSERT INTO quotes (user_id, store_id, title, recurrence_id) VALUES (?, ?, ?, ?)')
+      .run(accountId, storeId, title, extra.recurrenceId ?? null);
     db.prepare(`INSERT INTO usage (account_id, month, quotes_created) VALUES (?, ?, 1)
       ON CONFLICT(account_id, month) DO UPDATE SET quotes_created = quotes_created + 1`).run(accountId, monthKey(cfg.now()));
     if (fill) fill(r.lastInsertRowid);
-    return r.lastInsertRowid;
+    return { id: r.lastInsertRowid };
   })();
+  const limitRedirect = (res, r) => res.redirect(r.error === 'loja' ? '/planos?motivo=lojas' : '/planos?motivo=limite');
 
   app.post('/cotacoes', needLogin, (req, res) => {
-    const id = createQuote(req.user.account_id, clean(req.body.title, 100) || 'Cotação sem nome');
-    if (!id) return res.redirect('/planos?motivo=limite');
-    res.redirect(`/cotacoes/${id}`);
+    if (!req.user.store) return res.redirect('/cotacoes');
+    const title = clean(req.body.title, 100) || 'Cotação sem nome';
+    const r = createQuote(req.user.account_id, req.user.store.id, title);
+    if (r.error) return limitRedirect(res, r);
+    logActivity(db, { user: req.user, accountId: req.user.account_id, storeId: req.user.store.id, quoteId: r.id, action: 'cotacao_criada' });
+    res.redirect(`/cotacoes/${r.id}`);
   });
 
-  // Carrega a cotação do usuário logado em req.data (ou 404).
+  // Carrega a cotação do usuário logado em req.data (ou 404). Só de lojas que a pessoa vê.
+  // Abrir a cotação marca as respostas como vistas (o aviso do menu some).
   const loadQuote = (req, res, next) => {
     const id = Number(req.params.id);
     const data = Number.isInteger(id) ? repo.load(id, req.user.account_id) : null;
-    if (!data) return notFound(req, res);
+    if (!data || !req.user.storeIds.includes(data.quote.store_id)) return notFound(req, res);
     req.data = data;
+    if (req.method === 'GET') {
+      db.prepare(`UPDATE invites SET seen_at = datetime('now') WHERE quote_id = ? AND responded_at IS NOT NULL
+        AND (seen_at IS NULL OR seen_at < responded_at)`).run(id);
+    }
     next();
   };
   const back = (req, res, suffix = '') => res.redirect(`/cotacoes/${req.data.quote.id}${suffix}`);
@@ -426,11 +503,22 @@ function createApp(db, config = {}) {
     adicionados: (n) => (n === 1 ? '1 produto adicionado da sua lista.' : `${n} produtos adicionados da sua lista.`),
     prazo: 'Prazo salvo. Ele aparece no convite e no link de cada fornecedor.',
     semprazo: 'Prazo tirado. Os links aceitam respostas enquanto a cotação estiver aberta.',
+    desconto: 'Pedido de desconto anotado. Copie o texto ou abra o WhatsApp para mandar ao fornecedor.',
+    aprovacao: 'Pedido de aprovação anotado. Quem aprova compras vê o aviso nos pedidos desta cotação.',
+    enviado: 'Pedido marcado como enviado.',
+    entregue: 'Pedido marcado como entregue. Confira os itens quando puder.',
+    conferido: 'Conferência salva. A avaliação do fornecedor já foi atualizada.',
+    desfeito: 'Envio desfeito. O pedido voltou a ser só um rascunho.',
+    recorrencia: 'Repetição automática ligada. A cotação nova aparece na lista no dia marcado, pronta para você mandar.',
+    recorrencia_off: 'Repetição automática desligada.',
   };
   const QUOTE_ERR = {
     prazo: 'Confira a data e a hora do prazo. Ela precisa ser no futuro.',
     lista: 'Não achamos nenhum produto no texto colado. Ponha um produto por linha.',
     nada: 'Marque pelo menos um produto da lista.',
+    recorrencia: 'Escolha a frequência e o dia da repetição.',
+    desconto: 'Escreva o que você quer pedir ao fornecedor, ou o total que você espera.',
+    desconto_dobrado: 'Já existe um pedido de desconto esperando resposta deste fornecedor.',
   };
   const quotePage = (req, res, tab, body) => {
     const cmp = cmpOf(req.data);
@@ -439,17 +527,24 @@ function createApp(db, config = {}) {
     const error = QUOTE_ERR[req.query.erro] || null;
     send(res, {
       title: req.data.quote.title, user: req.user, flash,
-      body: [v.quoteHeader(req.data, cmp, tab, { now: cfg.now() }), error ? v.errorBox(error) : '', body(cmp)],
+      body: [v.quoteHeader(req.data, cmp, tab, { now: cfg.now(), store: req.user.allStores.length > 1 ? storeName(req.data.quote.store_id) : null }),
+        error ? v.errorBox(error) : '', body(cmp)],
     });
   };
   const deadlinePassed = (quote) => !!quote.deadline_at && sqlToDate(quote.deadline_at) <= cfg.now();
+  const storeName = (id) => (db.prepare('SELECT name FROM stores WHERE id = ?').get(id) || {}).name || '';
+  const recurrenceOf = (quote) => db.prepare(`SELECT * FROM recurrences WHERE active = 1 AND (source_quote_id = ? OR id = ?)
+    ORDER BY id DESC LIMIT 1`).get(quote.id, quote.recurrence_id ?? -1) || null;
 
   app.get('/cotacoes/:id', needLogin, loadQuote, (req, res) => {
     const book = db.prepare('SELECT id, name FROM suppliers WHERE user_id = ? ORDER BY name').all(req.user.account_id);
     const inQuote = new Set(req.data.items.map((it) => itemKey(it.name, it.unit)));
     const products = listProducts(db, req.user.account_id).filter((p) => !inQuote.has(p.item_key));
     quotePage(req, res, 'lista', () => v.quoteEdit(req.data, {
-      baseUrl: baseUrl(req), book, shop: req.user.shop_name, products,
+      baseUrl: baseUrl(req), book, shop: shopName(req.user, req.data.quote), products,
+      categories: categoryChoices(usedCategories(db, req.user.account_id)), perms: req.user.perms,
+      recurrence: recurrenceOf(req.data.quote),
+      activity: req.user.perms.seeLog ? listActivity(db, req.user.account_id, { quoteId: req.data.quote.id, limit: 20 }) : null,
       deadline: { input: sqlToSpInput(req.data.quote.deadline_at), text: spDeadlineText(req.data.quote.deadline_at), passed: deadlinePassed(req.data.quote) },
     }));
   });
@@ -458,11 +553,13 @@ function createApp(db, config = {}) {
   app.post('/cotacoes/:id/prazo', needLogin, loadQuote, (req, res) => {
     if (req.body.acao === 'tirar') {
       db.prepare('UPDATE quotes SET deadline_at = NULL WHERE id = ?').run(req.data.quote.id);
+      log(req, 'prazo_alterado', { detail: 'sem prazo' });
       return back(req, res, '?ok=semprazo');
     }
     const when = spLocalToDate(req.body.deadline);
     if (!when || when <= cfg.now()) return back(req, res, '?erro=prazo#prazo');
     db.prepare('UPDATE quotes SET deadline_at = ? WHERE id = ?').run(toSqlUtc(when), req.data.quote.id);
+    log(req, 'prazo_alterado', { detail: spDeadlineText(toSqlUtc(when)) });
     back(req, res, '?ok=prazo');
   });
 
@@ -471,23 +568,33 @@ function createApp(db, config = {}) {
     const { quote, items, invites } = req.data;
     const withSuppliers = req.body.fornecedores === 'on';
     const title = clean(`${quote.title} (nova)`, 100);
-    const id = createQuote(req.user.account_id, title, (newId) => {
-      const ins = db.prepare('INSERT INTO items (quote_id, name, qty, unit, position) VALUES (?, ?, ?, ?, ?)');
-      items.forEach((it, i) => ins.run(newId, it.name, it.qty, it.unit, i + 1));
-      if (withSuppliers) {
-        const inv = db.prepare('INSERT OR IGNORE INTO invites (quote_id, supplier_id, token) VALUES (?, ?, ?)');
-        for (const i of invites) inv.run(newId, i.supplier_id, newToken());
-      }
+    const r = createQuote(req.user.account_id, quote.store_id, title, (newId) => {
+      copyItems(newId, items);
+      if (withSuppliers) copySuppliers(newId, invites.map((i) => i.supplier_id));
     });
-    if (!id) return res.redirect('/planos?motivo=limite');
-    res.redirect(`/cotacoes/${id}?ok=repetida`);
+    if (r.error) return limitRedirect(res, r);
+    logActivity(db, { user: req.user, accountId: req.user.account_id, storeId: quote.store_id, quoteId: r.id, action: 'cotacao_repetida', detail: quote.title });
+    res.redirect(`/cotacoes/${r.id}?ok=repetida`);
   });
 
+  const copyItems = (quoteId, items) => {
+    const ins = db.prepare('INSERT INTO items (quote_id, name, qty, unit, category, position) VALUES (?, ?, ?, ?, ?, ?)');
+    items.forEach((it, i) => ins.run(quoteId, it.name, it.qty, it.unit, cleanCategory(it.category), i + 1));
+  };
+  const copySuppliers = (quoteId, supplierIds) => {
+    const inv = db.prepare('INSERT OR IGNORE INTO invites (quote_id, supplier_id, token) VALUES (?, ?, ?)');
+    for (const sid of supplierIds) inv.run(quoteId, sid, newToken());
+  };
+  // Nome que vai nos textos para o fornecedor: o da conta, ou o da filial quando há mais de uma loja.
+  const shopName = (user, quote) => (user.allStores.length > 1 ? storeName(quote.store_id) || user.shop_name : user.shop_name);
+
   const addItems = (quoteId, accountId, list) => {
+    const cats = categoryMap(db, accountId);
+    const withCat = list.map((it) => ({ ...it, category: cleanCategory(it.category) || cats.get(itemKey(it.name, it.unit)) || '' }));
     const pos = db.prepare('SELECT COALESCE(MAX(position), 0) AS p FROM items WHERE quote_id = ?').get(quoteId).p;
-    const ins = db.prepare('INSERT INTO items (quote_id, name, qty, unit, position) VALUES (?, ?, ?, ?, ?)');
-    db.transaction(() => { list.forEach((it, i) => ins.run(quoteId, it.name, it.qty, it.unit, pos + i + 1)); })();
-    rememberProducts(db, accountId, list);
+    const ins = db.prepare('INSERT INTO items (quote_id, name, qty, unit, category, position) VALUES (?, ?, ?, ?, ?, ?)');
+    db.transaction(() => { withCat.forEach((it, i) => ins.run(quoteId, it.name, it.qty, it.unit, it.category, pos + i + 1)); })();
+    rememberProducts(db, accountId, withCat);
   };
 
   // Lista colada do bloco de notas, do WhatsApp ou de uma planilha.
@@ -506,7 +613,7 @@ function createApp(db, config = {}) {
     const list = [];
     for (const pid of new Set(picked)) {
       const p = get.get(pid, req.user.account_id);
-      if (p) list.push({ name: p.name, unit: p.unit, qty: parseQty(qtys[`p${pid}`]) ?? p.qty });
+      if (p) list.push({ name: p.name, unit: p.unit, qty: parseQty(qtys[`p${pid}`]) ?? p.qty, category: p.category });
     }
     if (!list.length) return back(req, res, '?erro=nada');
     addItems(req.data.quote.id, req.user.account_id, list);
@@ -515,11 +622,14 @@ function createApp(db, config = {}) {
 
   app.post('/cotacoes/:id/titulo', needLogin, loadQuote, (req, res) => {
     const title = clean(req.body.title, 100);
-    if (title) db.prepare('UPDATE quotes SET title = ? WHERE id = ?').run(title, req.data.quote.id);
+    if (title && title !== req.data.quote.title) {
+      db.prepare('UPDATE quotes SET title = ? WHERE id = ?').run(title, req.data.quote.id);
+      log(req, 'cotacao_renomeada', { detail: `${req.data.quote.title} → ${title}` });
+    }
     back(req, res);
   });
 
-  app.post('/cotacoes/:id/status', needLogin, loadQuote, (req, res) => {
+  app.post('/cotacoes/:id/status', needLogin, loadQuote, needApprove, (req, res) => {
     const status = req.body.status === 'encerrada' ? 'encerrada' : 'aberta';
     const id = req.data.quote.id;
     db.transaction(() => {
@@ -532,11 +642,13 @@ function createApp(db, config = {}) {
         clearQuoteHistory(db, id);
       }
     })();
+    if (status !== req.data.quote.status) log(req, status === 'encerrada' ? 'cotacao_encerrada' : 'cotacao_reaberta');
     back(req, res);
   });
 
-  app.post('/cotacoes/:id/excluir', needLogin, loadQuote, (req, res) => {
+  app.post('/cotacoes/:id/excluir', needLogin, loadQuote, needApprove, (req, res) => {
     db.prepare('DELETE FROM quotes WHERE id = ?').run(req.data.quote.id);
+    log(req, 'cotacao_excluida', { quoteId: null, detail: req.data.quote.title });
     res.redirect('/cotacoes');
   });
 
@@ -544,19 +656,14 @@ function createApp(db, config = {}) {
     const name = clean(req.body.name, 120);
     const qty = parseQty(req.body.qty) ?? 1;
     const unit = UNITS.includes(req.body.unit) ? req.body.unit : 'unidade';
-    if (name) {
-      const pos = db.prepare('SELECT COALESCE(MAX(position), 0) + 1 AS p FROM items WHERE quote_id = ?').get(req.data.quote.id).p;
-      db.prepare('INSERT INTO items (quote_id, name, qty, unit, position) VALUES (?, ?, ?, ?, ?)')
-        .run(req.data.quote.id, name, qty, unit, pos);
-      rememberProducts(db, req.user.account_id, [{ name, qty, unit }]);
-    }
+    if (name) addItems(req.data.quote.id, req.user.account_id, [{ name, qty, unit, category: req.body.category }]);
     back(req, res);
   });
 
   app.post('/cotacoes/:id/itens', needLogin, loadQuote, (req, res) => {
     // Os campos usam chaves como "i12" para o parser não transformar em lista.
     const input = req.body.items && typeof req.body.items === 'object' ? req.body.items : {};
-    const update = db.prepare('UPDATE items SET name = ?, qty = ?, unit = ? WHERE id = ? AND quote_id = ?');
+    const update = db.prepare('UPDATE items SET name = ?, qty = ?, unit = ?, category = ? WHERE id = ? AND quote_id = ?');
     const changed = [];
     db.transaction(() => {
       for (const it of req.data.items) {
@@ -565,11 +672,13 @@ function createApp(db, config = {}) {
         const name = clean(row.name, 120) || it.name;
         const qty = parseQty(row.qty) ?? it.qty;
         const unit = UNITS.includes(row.unit) ? row.unit : it.unit;
-        update.run(name, qty, unit, it.id, req.data.quote.id);
-        if (name !== it.name || qty !== it.qty || unit !== it.unit) changed.push({ name, qty, unit });
+        const category = row.category === undefined ? it.category : cleanCategory(row.category);
+        update.run(name, qty, unit, category, it.id, req.data.quote.id);
+        if (name !== it.name || qty !== it.qty || unit !== it.unit || category !== it.category) changed.push({ name, qty, unit, category });
       }
     })();
     rememberProducts(db, req.user.account_id, changed);
+    if (changed.length) log(req, 'itens_alterados', { detail: `${changed.length} ${changed.length === 1 ? 'item' : 'itens'}` });
     back(req, res);
   });
 
@@ -591,14 +700,19 @@ function createApp(db, config = {}) {
       }
     }
     if (supplierId) {
-      db.prepare('INSERT OR IGNORE INTO invites (quote_id, supplier_id, token) VALUES (?, ?, ?)')
+      const r = db.prepare('INSERT OR IGNORE INTO invites (quote_id, supplier_id, token) VALUES (?, ?, ?)')
         .run(req.data.quote.id, supplierId, newToken());
+      if (r.changes) log(req, 'fornecedor_chamado', { detail: db.prepare('SELECT name FROM suppliers WHERE id = ?').get(supplierId).name });
     }
     back(req, res);
   });
 
   app.post('/cotacoes/:id/convites/:inviteId/remover', needLogin, loadQuote, (req, res) => {
-    db.prepare('DELETE FROM invites WHERE id = ? AND quote_id = ?').run(Number(req.params.inviteId), req.data.quote.id);
+    const inv = req.data.invites.find((i) => i.id === Number(req.params.inviteId));
+    if (inv) {
+      db.prepare('DELETE FROM invites WHERE id = ? AND quote_id = ?').run(inv.id, req.data.quote.id);
+      log(req, 'fornecedor_removido', { detail: inv.name });
+    }
     back(req, res);
   });
 
@@ -607,7 +721,160 @@ function createApp(db, config = {}) {
     const pct = req.user.price_alert_pct;
     const lastPaid = lastPaidFor(db, req.user.account_id, { excludeQuoteId: quote.id, until: quote.closed_at });
     const alerts = priceAlerts(items, offers, lastPaid, pct);
-    quotePage(req, res, 'comparacao', (cmp) => v.comparison(req.data, cmp, { alerts, pct }));
+    quotePage(req, res, 'comparacao', (cmp) => v.comparison(req.data, cmp, {
+      alerts, pct, ratings: ratingsFor(db, req.user.account_id), counters: countersOf(quote.id),
+      baseUrl: baseUrl(req), shop: shopName(req.user, quote), canAsk: quote.status === 'aberta',
+    }));
+  });
+
+  // ---------- Contraproposta (pedir desconto) ----------
+
+  // Último pedido de desconto de cada fornecedor da cotação: Map(invite_id -> pedido).
+  const countersOf = (quoteId) => {
+    const map = new Map();
+    for (const c of db.prepare(`SELECT c.* FROM counteroffers c JOIN invites i ON i.id = c.invite_id WHERE i.quote_id = ? ORDER BY c.id`).all(quoteId)) {
+      map.set(c.invite_id, c);
+    }
+    return map;
+  };
+  const pendingCounter = (inviteId) => db.prepare('SELECT * FROM counteroffers WHERE invite_id = ? AND answer IS NULL ORDER BY id DESC LIMIT 1').get(inviteId) || null;
+  const offerTotal = (items, prices) => items.reduce((a, it) => a + (prices[it.id] != null ? lineTotal(prices[it.id], it.qty) : 0), 0);
+
+  app.post('/cotacoes/:id/convites/:inviteId/desconto', needLogin, loadQuote, (req, res) => {
+    const inv = req.data.offers.find((o) => o.id === Number(req.params.inviteId));
+    if (!inv || req.data.quote.status !== 'aberta') return back(req, res, '/comparacao');
+    const message = clean(req.body.message, 300);
+    const target = parseMoney(req.body.target);
+    if (!message && !target) return back(req, res, `/comparacao?erro=desconto#desconto-${inv.id}`);
+    if (pendingCounter(inv.id)) return back(req, res, `/comparacao?erro=desconto_dobrado#desconto-${inv.id}`);
+    db.prepare(`INSERT INTO counteroffers (invite_id, message, target_cents, prev_total_cents, created_by) VALUES (?, ?, ?, ?, ?)`)
+      .run(inv.id, message, target, offerTotal(req.data.items, inv.prices), req.user.name);
+    log(req, 'desconto_pedido', { detail: inv.name });
+    back(req, res, `/comparacao?ok=desconto#desconto-${inv.id}`);
+  });
+
+  app.post('/cotacoes/:id/convites/:inviteId/desconto/cancelar', needLogin, loadQuote, (req, res) => {
+    const inv = req.data.invites.find((o) => o.id === Number(req.params.inviteId));
+    if (inv) db.prepare('DELETE FROM counteroffers WHERE invite_id = ? AND answer IS NULL').run(inv.id);
+    back(req, res, '/comparacao');
+  });
+
+  // ---------- Repetição automática ----------
+
+  app.post('/cotacoes/:id/recorrencia', needLogin, loadQuote, (req, res) => {
+    const { quote, items, invites } = req.data;
+    const current = recurrenceOf(quote);
+    if (req.body.acao === 'desligar') {
+      if (current) {
+        db.prepare('UPDATE recurrences SET active = 0 WHERE id = ?').run(current.id);
+        log(req, 'recorrencia_pausada', { detail: current.title });
+      }
+      return back(req, res, '?ok=recorrencia_off');
+    }
+    const frequency = req.body.frequencia === 'mensal' ? 'mensal' : req.body.frequencia === 'semanal' ? 'semanal' : '';
+    const day = Number(frequency === 'mensal' ? req.body.dia_mes : req.body.dia_semana);
+    if (!validRule(frequency, day) || !items.length) return back(req, res, '?erro=recorrencia#repetir');
+    const rule = { frequency, day };
+    const next = toSqlUtc(nextRun(rule, cfg.now()));
+    const withSuppliers = req.body.fornecedores === 'on' ? 1 : 0;
+    const snap = JSON.stringify(items.map((it) => ({ name: it.name, qty: it.qty, unit: it.unit, category: it.category })));
+    const sups = JSON.stringify(invites.map((i) => i.supplier_id));
+    const title = quote.title.replace(/ \(\d{2}\/\d{2}\)$/, '').replace(/ \(nova\)$/, '');
+    if (current) {
+      db.prepare(`UPDATE recurrences SET frequency = ?, day = ?, with_suppliers = ?, next_run_at = ?, items_json = ?, suppliers_json = ?, last_error = ''
+        WHERE id = ?`).run(frequency, day, withSuppliers, next, snap, sups, current.id);
+    } else {
+      db.prepare(`INSERT INTO recurrences (account_id, store_id, source_quote_id, title, frequency, day, with_suppliers, items_json, suppliers_json,
+        next_run_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(req.user.account_id, quote.store_id, quote.id, title, frequency, day, withSuppliers, snap, sups, next, req.user.name);
+    }
+    log(req, 'recorrencia_criada', { detail: describeRule(rule) });
+    back(req, res, '?ok=recorrencia');
+  });
+
+  // Cria as cotações recorrentes que chegaram no dia. Nada é mandado para os fornecedores: a cotação fica pronta na lista.
+  function runRecurrences({ accountId = null } = {}) {
+    const now = cfg.now();
+    const nowSql = toSqlUtc(now);
+    const due = accountId
+      ? db.prepare('SELECT * FROM recurrences WHERE active = 1 AND next_run_at <= ? AND account_id = ?').all(nowSql, accountId)
+      : db.prepare('SELECT * FROM recurrences WHERE active = 1 AND next_run_at <= ?').all(nowSql);
+    let made = 0;
+    for (const rec of due) {
+      const next = nextRun({ frequency: rec.frequency, day: rec.day }, now);
+      // Marca a próxima data antes de criar, para duas execuções juntas não criarem duas cotações.
+      const claim = db.prepare('UPDATE recurrences SET next_run_at = ?, last_run_at = ? WHERE id = ? AND next_run_at = ? AND active = 1')
+        .run(next ? toSqlUtc(next) : '9999-12-31 00:00:00', nowSql, rec.id, rec.next_run_at);
+      if (!claim.changes) continue;
+      const base = [rec.last_quote_id, rec.source_quote_id].map((id) => id && db.prepare('SELECT id FROM quotes WHERE id = ?').get(id)).find(Boolean);
+      let items; let suppliers;
+      if (base) {
+        items = db.prepare('SELECT name, qty, unit, category FROM items WHERE quote_id = ? ORDER BY position, id').all(base.id);
+        suppliers = db.prepare('SELECT supplier_id FROM invites WHERE quote_id = ? ORDER BY id').all(base.id).map((r) => r.supplier_id);
+      } else {
+        try { items = JSON.parse(rec.items_json); } catch { items = []; }
+        try { suppliers = JSON.parse(rec.suppliers_json); } catch { suppliers = []; }
+        suppliers = suppliers.filter((sid) => db.prepare('SELECT 1 FROM suppliers WHERE id = ? AND user_id = ?').get(sid, rec.account_id));
+      }
+      if (!items.length) {
+        db.prepare('UPDATE recurrences SET last_error = ? WHERE id = ?').run('A lista de origem ficou vazia.', rec.id);
+        continue;
+      }
+      const day = now.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' });
+      const r = createQuote(rec.account_id, rec.store_id, clean(`${rec.title} (${day})`, 100), (id) => {
+        copyItems(id, items);
+        if (rec.with_suppliers) copySuppliers(id, suppliers);
+      }, { recurrenceId: rec.id });
+      if (r.error) {
+        const msg = r.error === 'loja' ? 'Esta loja passou do limite de lojas do plano.' : 'As cotações do mês do plano acabaram.';
+        db.prepare('UPDATE recurrences SET last_error = ? WHERE id = ?').run(msg, rec.id);
+        continue;
+      }
+      db.prepare("UPDATE recurrences SET last_quote_id = ?, last_error = '' WHERE id = ?").run(r.id, rec.id);
+      logActivity(db, { accountId: rec.account_id, storeId: rec.store_id, quoteId: r.id, action: 'cotacao_recorrente', detail: rec.title });
+      made++;
+    }
+    return made;
+  }
+  app.runRecurrences = () => runRecurrences();
+
+  const loadRecurrence = (req, res, next) => {
+    const rec = db.prepare('SELECT * FROM recurrences WHERE id = ? AND account_id = ?').get(Number(req.params.rid), req.user.account_id);
+    if (!rec || !req.user.storeIds.includes(rec.store_id)) return notFound(req, res);
+    req.rec = rec;
+    next();
+  };
+
+  app.get('/recorrencias', needLogin, (req, res) => {
+    runRecurrences({ accountId: req.user.account_id });
+    const list = db.prepare(`SELECT r.*, s.name AS store_name, q.title AS last_title FROM recurrences r
+      LEFT JOIN stores s ON s.id = r.store_id LEFT JOIN quotes q ON q.id = r.last_quote_id
+      WHERE r.account_id = ? ORDER BY r.active DESC, r.next_run_at`).all(req.user.account_id)
+      .filter((r) => req.user.storeIds.includes(r.store_id));
+    const ok = { pausada: 'Repetição pausada.', retomada: 'Repetição retomada.', apagada: 'Repetição apagada.' }[req.query.ok] || null;
+    send(res, { title: 'Cotações recorrentes', user: req.user, flash: ok, body: v.recurrencesPage({ list, multiStore: req.user.allStores.length > 1 }) });
+  });
+
+  app.post('/recorrencias/:rid/:acao', needLogin, loadRecurrence, (req, res) => {
+    const { rec } = req;
+    const action = req.params.acao;
+    if (action === 'pausar') {
+      db.prepare('UPDATE recurrences SET active = 0 WHERE id = ?').run(rec.id);
+      logActivity(db, { user: req.user, storeId: rec.store_id, action: 'recorrencia_pausada', detail: rec.title });
+      return res.redirect(303, '/recorrencias?ok=pausada');
+    }
+    if (action === 'retomar') {
+      const next = nextRun({ frequency: rec.frequency, day: rec.day }, cfg.now());
+      db.prepare("UPDATE recurrences SET active = 1, next_run_at = ?, last_error = '' WHERE id = ?").run(toSqlUtc(next), rec.id);
+      logActivity(db, { user: req.user, storeId: rec.store_id, action: 'recorrencia_retomada', detail: rec.title });
+      return res.redirect(303, '/recorrencias?ok=retomada');
+    }
+    if (action === 'apagar') {
+      db.prepare('DELETE FROM recurrences WHERE id = ?').run(rec.id);
+      logActivity(db, { user: req.user, storeId: rec.store_id, action: 'recorrencia_apagada', detail: rec.title });
+      return res.redirect(303, '/recorrencias?ok=apagada');
+    }
+    notFound(req, res);
   });
 
   const sendCsv = (res, name, rows) => {
@@ -659,7 +926,76 @@ function createApp(db, config = {}) {
   });
 
   app.get('/cotacoes/:id/pedidos', needLogin, loadQuote, (req, res) => {
-    quotePage(req, res, 'pedidos', (cmp) => v.orders(req.data, cmp, { shop: req.user.shop_name, today: today() }));
+    quotePage(req, res, 'pedidos', (cmp) => v.orders(req.data, cmp, {
+      shop: shopName(req.user, req.data.quote), today: today(), saved: ordersOfQuote(db, req.data.quote.id), perms: req.user.perms,
+    }));
+  });
+
+  // ---------- Situação dos pedidos ----------
+
+  // Quem compra pede; quem aprova marca o pedido como enviado (é a aprovação).
+  app.post('/cotacoes/:id/aprovacao', needLogin, loadQuote, (req, res) => {
+    db.prepare(`UPDATE quotes SET approval_requested_at = datetime('now'), approval_requested_by = ? WHERE id = ?`).run(req.user.name, req.data.quote.id);
+    log(req, 'aprovacao_pedida');
+    back(req, res, '/pedidos?ok=aprovacao');
+  });
+
+  app.post('/cotacoes/:id/pedidos/:inviteId/enviar', needLogin, loadQuote, needApprove, (req, res) => {
+    const cmp = cmpOf(req.data);
+    const g = cmp.orders.find((o) => o.offer.id === Number(req.params.inviteId));
+    if (!g) return back(req, res, '/pedidos');
+    const id = sendOrder(db, req.data.quote.id, g, { by: req.user.name, now: cfg.now() });
+    if (id) {
+      log(req, 'pedido_enviado', { detail: `${g.offer.name}, ${R(g.total)}` });
+      const sent = new Set(db.prepare('SELECT invite_id FROM orders WHERE quote_id = ?').all(req.data.quote.id).map((o) => o.invite_id));
+      if (cmp.orders.every((o) => sent.has(o.offer.id))) {
+        db.prepare(`UPDATE quotes SET approval_requested_at = NULL, approval_requested_by = '' WHERE id = ?`).run(req.data.quote.id);
+      }
+    }
+    back(req, res, `/pedidos?ok=enviado#pedido-${g.offer.id}`);
+  });
+
+  const loadOrder = (req, res, next) => {
+    const order = ordersOfQuote(db, req.data.quote.id).find((o) => o.id === Number(req.params.orderId));
+    if (!order) return notFound(req, res);
+    req.order = order;
+    next();
+  };
+  const supplierOf = (order) => (db.prepare('SELECT name FROM suppliers WHERE id = ?').get(order.supplier_id) || {}).name || '';
+
+  app.post('/cotacoes/:id/pedidos/:orderId/entregue', needLogin, loadQuote, loadOrder, (req, res) => {
+    if (req.order.status === 'enviado') {
+      db.prepare(`UPDATE orders SET status = 'entregue', delivered_at = ? WHERE id = ?`).run(toSqlUtc(cfg.now()), req.order.id);
+      log(req, 'pedido_entregue', { detail: supplierOf(req.order) });
+    }
+    back(req, res, `/pedidos?ok=entregue#pedido-${req.order.invite_id}`);
+  });
+
+  app.post('/cotacoes/:id/pedidos/:orderId/conferir', needLogin, loadQuote, loadOrder, (req, res) => {
+    const input = req.body.l && typeof req.body.l === 'object' ? req.body.l : {};
+    const received = {};
+    for (const l of req.order.lines) {
+      const row = input[`l${l.id}`];
+      if (!row || typeof row !== 'object') continue;
+      const q = String(row.qty ?? '').trim() === '' ? null : parseQty(row.qty) ?? (String(row.qty).trim() === '0' ? 0 : null);
+      received[l.id] = { qty: q, note: clean(row.note, 200) };
+    }
+    const score = Number(req.body.score);
+    saveCheck(db, req.order, {
+      received, score: Number.isInteger(score) && score >= 1 && score <= 5 ? score : null,
+      note: clean(req.body.note, 500), by: req.user.name, now: cfg.now(),
+    });
+    const missing = db.prepare('SELECT COUNT(*) AS c FROM order_lines WHERE order_id = ? AND qty_received < qty').get(req.order.id).c;
+    log(req, 'pedido_conferido', { detail: `${supplierOf(req.order)}${missing ? `, ${missing} ${missing === 1 ? 'item faltando' : 'itens faltando'}` : ', tudo certo'}` });
+    back(req, res, `/pedidos?ok=conferido#pedido-${req.order.invite_id}`);
+  });
+
+  app.post('/cotacoes/:id/pedidos/:orderId/desfazer', needLogin, loadQuote, needApprove, loadOrder, (req, res) => {
+    if (req.order.status === 'enviado') {
+      db.prepare('DELETE FROM orders WHERE id = ?').run(req.order.id);
+      log(req, 'pedido_desfeito', { detail: supplierOf(req.order) });
+    }
+    back(req, res, '/pedidos?ok=desfeito');
   });
 
   app.get('/cotacoes/:id/pedidos/:inviteId/imprimir', needLogin, loadQuote, (req, res) => {
@@ -667,7 +1003,7 @@ function createApp(db, config = {}) {
     if (!g) return notFound(req, res);
     send(res, {
       title: `Pedido ${g.offer.name}`, user: req.user, bare: true,
-      body: v.printOrder(req.data, g, { shop: req.user.shop_name, today: today() }),
+      body: v.printOrder(req.data, g, { shop: shopName(req.user, req.data.quote), today: today() }),
     });
   });
 
@@ -676,7 +1012,7 @@ function createApp(db, config = {}) {
   app.get('/fornecedores', needLogin, (req, res) => {
     const suppliers = db.prepare(`SELECT s.*, (SELECT COUNT(*) FROM invites i WHERE i.supplier_id = s.id) AS uses
       FROM suppliers s WHERE s.user_id = ? ORDER BY s.name`).all(req.user.account_id);
-    send(res, { title: 'Fornecedores', user: req.user, body: v.suppliersBook({ suppliers }) });
+    send(res, { title: 'Fornecedores', user: req.user, body: v.suppliersBook({ suppliers, ratings: ratingsFor(db, req.user.account_id) }) });
   });
 
   app.post('/fornecedores', needLogin, (req, res) => {
@@ -704,13 +1040,13 @@ function createApp(db, config = {}) {
   // ---------- Histórico de preços ----------
 
   app.get('/historico', needLogin, (req, res) => {
-    const products = productSummary(historyRows(db, req.user.account_id));
+    const products = productSummary(historyRows(db, req.user.account_id, null, req.user.storeFilter));
     send(res, { title: 'Histórico de preços', user: req.user, body: v.historyIndex({ products }) });
   });
 
   app.get('/historico.csv', needLogin, (req, res) => {
     const rows = [['Data', 'Cotação', 'Produto', 'Unidade', 'Quantidade', 'Fornecedor', 'Preço', 'Comprado']];
-    for (const r of historyRows(db, req.user.account_id)) {
+    for (const r of historyRows(db, req.user.account_id, null, req.user.storeFilter)) {
       const d = sqlToDate(r.recorded_at).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
       rows.push([d, r.quote_title, r.item_name, r.unit, csvNumber(r.qty), r.supplier_name, csvMoney(r.price_cents), r.bought ? 'sim' : 'não']);
     }
@@ -725,8 +1061,9 @@ function createApp(db, config = {}) {
     const first = shiftMonth(month, -5);
     const [from] = spMonthRange(first);
     const [, to] = spMonthRange(month);
-    const rows = db.prepare('SELECT * FROM price_history WHERE account_id = ? AND recorded_at >= ? AND recorded_at < ? ORDER BY recorded_at, id')
-      .all(req.user.account_id, from, to);
+    // Notas fiscais não entram: a economia compara preços cotados, e a nota tem um preço só.
+    const rows = historyRows(db, req.user.account_id, null, req.user.storeFilter)
+      .filter((r) => r.source !== 'nfe' && r.recorded_at >= from && r.recorded_at < to);
     const byMonth = new Map();
     for (const r of rows) {
       const m = spMonth(sqlToDate(r.recorded_at));
@@ -747,7 +1084,8 @@ function createApp(db, config = {}) {
   // ---------- Lista de produtos ----------
 
   const productsPage = (req, res, extra = {}, status = 200) => send(res, {
-    title: 'Produtos', user: req.user, body: v.productsPage({ products: listProducts(db, req.user.account_id), ...extra }),
+    title: 'Produtos', user: req.user,
+    body: v.productsPage({ products: listProducts(db, req.user.account_id), categories: categoryChoices(usedCategories(db, req.user.account_id)), ...extra }),
   }, status);
 
   app.get('/produtos', needLogin, (req, res) => productsPage(req, res));
@@ -755,7 +1093,7 @@ function createApp(db, config = {}) {
   app.post('/produtos', needLogin, (req, res) => {
     const name = clean(req.body.name, 120);
     const unit = UNITS.includes(req.body.unit) ? req.body.unit : 'unidade';
-    if (name) rememberProducts(db, req.user.account_id, [{ name, unit, qty: parseQty(req.body.qty) ?? 1 }]);
+    if (name) rememberProducts(db, req.user.account_id, [{ name, unit, qty: parseQty(req.body.qty) ?? 1, category: req.body.category }]);
     res.redirect('/produtos');
   });
 
@@ -765,11 +1103,17 @@ function createApp(db, config = {}) {
     const name = clean(req.body.name, 120) || p.name;
     const unit = UNITS.includes(req.body.unit) ? req.body.unit : p.unit;
     const qty = parseQty(req.body.qty) ?? p.qty;
+    const category = req.body.category === undefined ? p.category : cleanCategory(req.body.category);
     const key = itemKey(name, unit);
     db.transaction(() => {
       // Se o nome novo já existe na lista, os dois viram um só.
       db.prepare('DELETE FROM products WHERE account_id = ? AND item_key = ? AND id != ?').run(req.user.account_id, key, p.id);
-      db.prepare('UPDATE products SET name = ?, unit = ?, qty = ?, item_key = ? WHERE id = ?').run(name, unit, qty, key, p.id);
+      db.prepare('UPDATE products SET name = ?, unit = ?, qty = ?, item_key = ?, category = ? WHERE id = ?').run(name, unit, qty, key, category, p.id);
+      // Itens de cotações abertas com o mesmo produto ganham a categoria também.
+      if (category !== p.category) {
+        db.prepare(`UPDATE items SET category = ? WHERE quote_id IN (SELECT id FROM quotes WHERE user_id = ? AND status = 'aberta')
+          AND lower(name) = lower(?) AND unit = ?`).run(category, req.user.account_id, name, unit);
+      }
     })();
     res.redirect('/produtos');
   });
@@ -781,7 +1125,7 @@ function createApp(db, config = {}) {
 
   app.get('/historico/produto', needLogin, (req, res) => {
     const key = String(req.query.k || '').slice(0, 300);
-    const rows = historyRows(db, req.user.account_id, key);
+    const rows = historyRows(db, req.user.account_id, key, req.user.storeFilter);
     if (!rows.length) return notFound(req, res);
     send(res, { title: rows[rows.length - 1].item_name, user: req.user, body: v.historyItem({ rows, stats: supplierStats(rows) }) });
   });
@@ -791,8 +1135,219 @@ function createApp(db, config = {}) {
   app.get('/conta', needLogin, (req, res) => {
     send(res, {
       title: 'Conta', user: req.user,
-      body: v.accountPage({ user: req.user, account: accountInfo(req.user.account_id), saved: req.query.ok ? 'Alterações salvas.' : null }),
+      body: v.accountPage({
+        user: req.user, account: accountInfo(req.user.account_id), saved: req.query.ok ? 'Alterações salvas.' : null, mailOn: mail.enabled(),
+      }),
     });
+  });
+
+  // Aviso por e-mail quando um fornecedor responde (cada pessoa liga ou desliga o seu).
+  app.post('/conta/avisos', needLogin, (req, res) => {
+    db.prepare('UPDATE users SET notify_email = ? WHERE id = ?').run(req.body.notify === 'on' ? 1 : 0, req.user.id);
+    res.redirect('/conta?ok=1');
+  });
+
+  // ---------- Relatórios de gasto ----------
+
+  app.get('/relatorios', needLogin, (req, res) => {
+    const current = spMonth(cfg.now());
+    const span = req.query.meses === '12' ? 12 : 6;
+    const months = [];
+    for (let i = span - 1; i >= 0; i--) months.push(shiftMonth(current, -i));
+    const [from] = spMonthRange(months[0]);
+    const [, to] = spMonthRange(current);
+    const storeId = Number(req.query.loja);
+    const store = req.user.stores.find((st) => st.id === storeId) || null;
+    const ids = store ? [store.id] : req.user.storeFilter;
+    const rows = historyRows(db, req.user.account_id, null, ids).filter((r) => r.bought && r.recorded_at >= from && r.recorded_at < to);
+    const cats = categoryMap(db, req.user.account_id);
+    send(res, {
+      title: 'Relatórios', user: req.user,
+      body: v.reportsPage({
+        span, store, stores: req.user.stores, months: reports.byMonth(rows, months),
+        suppliers: reports.bySupplier(rows), products: reports.byProduct(rows).slice(0, 30),
+        categories: reports.byCategory(rows, (k) => cats.get(k)), total: rows.reduce((a, r) => a + lineTotal(r.price_cents, r.qty), 0),
+      }),
+    });
+  });
+
+  app.get('/relatorios.csv', needLogin, (req, res) => {
+    const current = spMonth(cfg.now());
+    const span = req.query.meses === '12' ? 12 : 6;
+    const [from] = spMonthRange(shiftMonth(current, -(span - 1)));
+    const [, to] = spMonthRange(current);
+    const rows = historyRows(db, req.user.account_id, null, req.user.storeFilter).filter((r) => r.bought && r.recorded_at >= from && r.recorded_at < to);
+    const storeNames = new Map(req.user.allStores.map((st) => [st.id, st.name]));
+    const cats = categoryMap(db, req.user.account_id);
+    const out = [['Data', 'Loja', 'Origem', 'Produto', 'Categoria', 'Unidade', 'Quantidade', 'Fornecedor', 'Preço', 'Total']];
+    for (const r of rows) {
+      const d = sqlToDate(r.recorded_at).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+      out.push([d, storeNames.get(r.store_id) || '', r.quote_title, r.item_name, cats.get(r.item_key) || '', r.unit, csvNumber(r.qty), r.supplier_name,
+        csvMoney(r.price_cents), csvMoney(lineTotal(r.price_cents, r.qty))]);
+    }
+    sendCsv(res, `gastos-${span}-meses.csv`, out);
+  });
+
+  // ---------- Lojas (filiais) ----------
+
+  app.post('/loja', needLogin, (req, res) => {
+    const st = req.user.stores.find((x) => x.id === Number(req.body.store_id));
+    if (st) db.prepare('UPDATE users SET current_store_id = ? WHERE id = ?').run(st.id, req.user.id);
+    res.redirect(303, '/cotacoes?ok=loja');
+  });
+
+  const storesPage = (req, res, extra = {}, status = 200) => {
+    const account = accountInfo(req.user.account_id);
+    const list = storesOf(db, req.user.account_id).map((st, i) => ({
+      ...st, allowed: storeAllowed(account.limits, i),
+      quotes: db.prepare('SELECT COUNT(*) AS c FROM quotes WHERE store_id = ?').get(st.id).c,
+      members: db.prepare('SELECT COUNT(*) AS c FROM users WHERE owner_id = ? AND store_id = ?').get(req.user.account_id, st.id).c,
+    }));
+    const ok = { criada: 'Loja criada. Troque de loja no alto da tela para montar as cotações dela.', salva: 'Nome salvo.', excluida: 'Loja excluída.' }[req.query.ok] || null;
+    send(res, {
+      title: 'Lojas', user: req.user, flash: ok,
+      body: v.storesPage({ stores: list, account, limit: storeLimit(account.limits), proLabel: ps().plans.pro.label, ...extra }),
+    }, status);
+  };
+
+  app.get('/lojas', needLogin, ownerOnly, (req, res) => storesPage(req, res));
+
+  app.post('/lojas', needLogin, ownerOnly, (req, res) => {
+    const name = clean(req.body.name, 80);
+    const account = accountInfo(req.user.account_id);
+    const limit = storeLimit(account.limits);
+    const count = storesOf(db, req.user.account_id).length;
+    let error = null;
+    if (!name) error = 'Dê um nome à loja.';
+    else if (limit != null && count >= limit) {
+      error = limit === 1 ? `O plano ${account.limits.label} tem uma loja só. Assine o ${ps().plans.pro.label} para cadastrar filiais.`
+        : `O plano ${account.limits.label} permite até ${limit} lojas.`;
+    }
+    if (error) return storesPage(req, res, { error, value: name }, 400);
+    const id = db.prepare('INSERT INTO stores (account_id, name) VALUES (?, ?)').run(req.user.account_id, name).lastInsertRowid;
+    logActivity(db, { user: req.user, storeId: id, action: 'loja_criada', detail: name });
+    res.redirect(303, '/lojas?ok=criada');
+  });
+
+  const loadStore = (req, res, next) => {
+    const st = db.prepare('SELECT * FROM stores WHERE id = ? AND account_id = ?').get(Number(req.params.sid), req.user.account_id);
+    if (!st) return notFound(req, res);
+    req.store = st;
+    next();
+  };
+
+  app.post('/lojas/:sid', needLogin, ownerOnly, loadStore, (req, res) => {
+    const name = clean(req.body.name, 80);
+    if (name && name !== req.store.name) {
+      db.prepare('UPDATE stores SET name = ? WHERE id = ?').run(name, req.store.id);
+      logActivity(db, { user: req.user, storeId: req.store.id, action: 'loja_renomeada', detail: `${req.store.name} → ${name}` });
+    }
+    res.redirect(303, '/lojas?ok=salva');
+  });
+
+  app.post('/lojas/:sid/excluir', needLogin, ownerOnly, loadStore, (req, res) => {
+    const all = storesOf(db, req.user.account_id);
+    const hasQuotes = db.prepare('SELECT 1 FROM quotes WHERE store_id = ? LIMIT 1').get(req.store.id);
+    if (all[0].id === req.store.id) return storesPage(req, res, { error: 'A loja principal não pode ser excluída.' }, 400);
+    if (hasQuotes) return storesPage(req, res, { error: `A loja ${req.store.name} tem cotações. Exclua as cotações dela antes.` }, 400);
+    const members = db.prepare('SELECT COUNT(*) AS c FROM users WHERE owner_id = ? AND store_id = ?').get(req.user.account_id, req.store.id).c;
+    if (members) return storesPage(req, res, { error: `Há pessoas da equipe só na loja ${req.store.name}. Mude a loja delas em Equipe antes de excluir.` }, 400);
+    db.transaction(() => {
+      db.prepare('DELETE FROM team_invites WHERE store_id = ?').run(req.store.id);
+      db.prepare('DELETE FROM stores WHERE id = ?').run(req.store.id);
+    })();
+    logActivity(db, { user: req.user, storeId: null, action: 'loja_excluida', detail: req.store.name });
+    res.redirect(303, '/lojas?ok=excluida');
+  });
+
+  // ---------- Registro de atividade ----------
+
+  app.get('/atividade', needLogin, needLog, (req, res) => {
+    const list = listActivity(db, req.user.account_id, { storeIds: req.user.storeFilter, limit: 300 });
+    send(res, { title: 'Atividade', user: req.user, body: v.activityPage({ list, multiStore: req.user.allStores.length > 1 }) });
+  });
+
+  // ---------- Notas fiscais de compra (XML da NF-e) ----------
+
+  const notesPage = (req, res, extra = {}, status = 200) => {
+    const list = db.prepare(`SELECT n.*, s.name AS store_name, (SELECT COUNT(*) FROM price_history h WHERE h.nfe_id = n.id) AS lines
+      FROM nfe_imports n LEFT JOIN stores s ON s.id = n.store_id WHERE n.account_id = ? AND n.status = 'importada' ORDER BY n.id DESC LIMIT 100`)
+      .all(req.user.account_id).filter((n) => !req.user.storeFilter || req.user.storeFilter.includes(n.store_id));
+    const ok = { importada: (n) => `Nota importada: ${n === 1 ? '1 preço entrou' : `${n} preços entraram`} no histórico.`, desfeita: () => 'Importação desfeita. Os preços da nota saíram do histórico.' }[req.query.ok];
+    send(res, {
+      title: 'Notas fiscais', user: req.user, flash: ok ? ok(Number(req.query.n) || 0) : null,
+      body: v.notesPage({ list, multiStore: req.user.allStores.length > 1, ...extra }),
+    }, status);
+  };
+
+  app.get('/notas', needLogin, (req, res) => notesPage(req, res));
+
+  app.post('/notas', needLogin, (req, res) => {
+    let xml = String(req.body.xml || '');
+    if (!xml.trim() && req.body.xml_b64) {
+      try { xml = Buffer.from(String(req.body.xml_b64), 'base64').toString('utf8'); } catch { xml = ''; }
+    }
+    if (!xml.trim()) return notesPage(req, res, { error: 'Escolha o arquivo XML da nota ou cole o conteúdo dele.' }, 400);
+    let parsed;
+    try {
+      parsed = parseNfe(xml);
+    } catch (err) {
+      if (!(err instanceof NfeError)) console.error(err);
+      return notesPage(req, res, { error: err instanceof NfeError ? err.message : 'Não deu para ler este arquivo como nota fiscal (NF-e).' }, 400);
+    }
+    if (!req.user.store) return res.redirect('/notas');
+    const r = nfeImport.savePreview(db, { accountId: req.user.account_id, storeId: req.user.store.id, parsed, by: req.user.name });
+    if (r.duplicate) return notesPage(req, res, { error: `Esta nota (número ${r.duplicate.number}) já foi importada em ${r.duplicate.imported_at ? sqlToDate(r.duplicate.imported_at).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : 'outra vez'}.` }, 409);
+    res.redirect(303, `/notas/${r.id}`);
+  });
+
+  const loadNote = (req, res, next) => {
+    const imp = nfeImport.loadImport(db, Number(req.params.nid), req.user.account_id);
+    if (!imp || (req.user.storeFilter && !req.user.storeFilter.includes(imp.store_id))) return notFound(req, res);
+    req.note = imp;
+    next();
+  };
+
+  app.get('/notas/:nid', needLogin, loadNote, (req, res) => {
+    const imp = req.note;
+    if (imp.status === 'importada') {
+      const rows = db.prepare('SELECT * FROM price_history WHERE nfe_id = ? ORDER BY id').all(imp.id);
+      return send(res, { title: `Nota ${imp.number}`, user: req.user, body: v.noteDone({ imp, rows }) });
+    }
+    const products = listProducts(db, req.user.account_id, 2000);
+    const suppliers = db.prepare('SELECT id, name FROM suppliers WHERE user_id = ? ORDER BY name').all(req.user.account_id);
+    const lines = imp.items.map((line) => ({ ...line, suggestion: nfeImport.suggestProduct(products, line) }));
+    send(res, {
+      title: `Conferir nota ${imp.number}`, user: req.user,
+      body: v.notePreview({
+        imp, lines, products, suppliers, supplierMatch: nfeImport.suggestSupplier(suppliers, imp.supplier_name),
+        categories: categoryChoices(usedCategories(db, req.user.account_id)),
+      }),
+    });
+  });
+
+  app.post('/notas/:nid/importar', needLogin, loadNote, (req, res) => {
+    const imp = req.note;
+    if (imp.status !== 'rascunho') return res.redirect(303, `/notas/${imp.id}`);
+    const input = req.body.l && typeof req.body.l === 'object' ? req.body.l : {};
+    const choices = imp.items.map((line, i) => {
+      const row = input[`l${i}`] && typeof input[`l${i}`] === 'object' ? input[`l${i}`] : {};
+      const action = row.acao === 'ignorar' || row.acao === 'novo' ? row.acao : Number.isInteger(Number(row.acao)) && row.acao !== '' ? Number(row.acao) : 'novo';
+      return {
+        action, unitCents: parseMoney(row.preco) ?? undefined, name: clean(row.nome, 120),
+        unit: UNITS.includes(row.unidade) ? row.unidade : line.unit, category: row.categoria,
+      };
+    });
+    const sid = Number(req.body.supplier_id);
+    const supplier = Number.isInteger(sid) && sid > 0 ? { id: sid } : { name: clean(req.body.supplier_name, 80) };
+    const n = nfeImport.confirmImport(db, imp, { choices, supplier, by: req.user.name });
+    logActivity(db, { user: req.user, storeId: imp.store_id, action: 'nota_importada', detail: `nº ${imp.number}, ${imp.supplier_name}` });
+    res.redirect(303, `/notas?ok=importada&n=${n}`);
+  });
+
+  app.post('/notas/:nid/excluir', needLogin, loadNote, (req, res) => {
+    nfeImport.deleteImport(db, req.note);
+    res.redirect(303, req.note.status === 'importada' ? '/notas?ok=desfeita' : '/notas');
   });
 
   app.post('/conta/alerta', needLogin, (req, res) => {
@@ -811,7 +1366,8 @@ function createApp(db, config = {}) {
       title: 'Planos', user: req.user,
       body: v.plansPage({
         account, plans: ps().plans, isOwner: !req.user.owner_id, billing: billing.provider ? billing.provider.label : null,
-        payments: billing.recentPayments(req.user.account_id), limitHit: req.query.motivo === 'limite', ...extra,
+        payments: billing.recentPayments(req.user.account_id), limitHit: req.query.motivo === 'limite', storesHit: req.query.motivo === 'lojas',
+        stores: storesOf(db, req.user.account_id).length, ...extra,
       }),
     }, status);
   };
@@ -862,12 +1418,15 @@ function createApp(db, config = {}) {
   // ---------- Equipe (acessos extras) ----------
 
   const teamPage = (req, res, extra = {}, status = 200) => {
-    const members = db.prepare('SELECT id, name, email, created_at FROM users WHERE owner_id = ? ORDER BY id').all(req.user.account_id);
+    const members = db.prepare('SELECT id, name, email, role, store_id, created_at FROM users WHERE owner_id = ? ORDER BY id').all(req.user.account_id);
     const invites = db.prepare('SELECT * FROM team_invites WHERE account_id = ? AND expires_at > ? ORDER BY id')
       .all(req.user.account_id, Date.now());
     send(res, {
       title: 'Equipe', user: req.user,
-      body: v.teamPage({ account: accountInfo(req.user.account_id), members, invites, baseUrl: baseUrl(req), shop: req.user.shop_name, ...extra }),
+      body: v.teamPage({
+        account: accountInfo(req.user.account_id), members, invites, baseUrl: baseUrl(req), shop: req.user.shop_name,
+        stores: req.user.allStores, saved: req.query.ok ? 'Acesso alterado.' : null, ...extra,
+      }),
     }, status);
   };
 
@@ -886,10 +1445,32 @@ function createApp(db, config = {}) {
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) error = 'Confira o e-mail.';
     else if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) error = 'Já existe uma conta com esse e-mail.';
     if (error) return teamPage(req, res, { error, values: { name, email } }, 400);
+    const role = roleOf(req.body.role);
+    const storeId = teamStore(req, req.body.store_id);
     db.prepare('DELETE FROM team_invites WHERE account_id = ? AND email = ?').run(req.user.account_id, email);
-    db.prepare('INSERT INTO team_invites (account_id, name, email, token, expires_at) VALUES (?, ?, ?, ?, ?)')
-      .run(req.user.account_id, name, email, newToken(24), Date.now() + cfg.inviteDays * 86400000);
+    db.prepare('INSERT INTO team_invites (account_id, name, email, token, expires_at, role, store_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(req.user.account_id, name, email, newToken(24), Date.now() + cfg.inviteDays * 86400000, role, storeId);
+    logActivity(db, { user: req.user, storeId, action: 'equipe_convite', detail: `${name} (${ROLE_LABEL[role]})` });
     res.redirect('/equipe');
+  });
+
+  // Loja à qual o acesso fica preso: vazio = todas as lojas.
+  const teamStore = (req, raw) => {
+    const id = Number(raw);
+    return req.user.allStores.some((st) => st.id === id) ? id : null;
+  };
+
+  app.post('/equipe/:uid/papel', needLogin, ownerOnly, (req, res) => {
+    const m = db.prepare('SELECT id, name, role, store_id FROM users WHERE id = ? AND owner_id = ?').get(Number(req.params.uid), req.user.account_id);
+    if (!m) return notFound(req, res);
+    const role = roleOf(req.body.role, m.role);
+    const storeId = teamStore(req, req.body.store_id);
+    db.prepare('UPDATE users SET role = ?, store_id = ? WHERE id = ?').run(role, storeId, m.id);
+    if (role !== m.role || storeId !== m.store_id) {
+      const where = storeId ? req.user.allStores.find((st) => st.id === storeId).name : 'todas as lojas';
+      logActivity(db, { user: req.user, storeId, action: 'equipe_papel', detail: `${m.name}: ${ROLE_LABEL[role]}, ${where}` });
+    }
+    res.redirect(303, '/equipe?ok=1');
   });
 
   app.post('/equipe/convites/:iid/cancelar', needLogin, ownerOnly, (req, res) => {
@@ -898,7 +1479,11 @@ function createApp(db, config = {}) {
   });
 
   app.post('/equipe/:uid/remover', needLogin, ownerOnly, (req, res) => {
-    db.prepare('DELETE FROM users WHERE id = ? AND owner_id = ?').run(Number(req.params.uid), req.user.account_id);
+    const m = db.prepare('SELECT id, name FROM users WHERE id = ? AND owner_id = ?').get(Number(req.params.uid), req.user.account_id);
+    if (m) {
+      db.prepare('DELETE FROM users WHERE id = ?').run(m.id);
+      logActivity(db, { user: req.user, storeId: null, action: 'equipe_removido', detail: m.name });
+    }
     res.redirect('/equipe');
   });
 
@@ -925,8 +1510,9 @@ function createApp(db, config = {}) {
     if (error) return send(res, { title: 'Entrar na equipe', body: v.joinPage({ invite: inv, error, name }) }, 400);
     const uid = db.transaction(() => {
       // O dono da loja mandou o convite para este e-mail: conta como confirmado.
-      const r = db.prepare(`INSERT INTO users (name, shop_name, email, password_hash, owner_id, email_confirmed_at)
-        VALUES (?, ?, ?, ?, ?, datetime('now'))`).run(name, inv.shop_name, inv.email, hashPassword(password), inv.account_id);
+      const r = db.prepare(`INSERT INTO users (name, shop_name, email, password_hash, owner_id, email_confirmed_at, role, store_id)
+        VALUES (?, ?, ?, ?, ?, datetime('now'), ?, ?)`).run(name, inv.shop_name, inv.email, hashPassword(password), inv.account_id,
+        roleOf(inv.role), inv.store_id || null);
       db.prepare('DELETE FROM team_invites WHERE id = ?').run(inv.id);
       return r.lastInsertRowid;
     })();
@@ -1115,20 +1701,62 @@ function createApp(db, config = {}) {
   // ---------- Link do fornecedor (sem login) ----------
 
   // Por que o link não aceita mais resposta: 'encerrada', 'prazo' ou null (aceita).
+  // Um pedido de desconto esperando resposta deixa o fornecedor responder mesmo depois do prazo.
   const closedReason = (invite) => {
     if (invite.status !== 'aberta') return 'encerrada';
-    if (deadlinePassed(invite)) return 'prazo';
+    if (deadlinePassed(invite) && !pendingCounter(invite.id)) return 'prazo';
     return null;
   };
-  const supplierPage = (req, res, data, extra = {}, status = 200) => send(res, {
-    title: `Cotação de ${data.invite.shop_name}`, bare: true,
-    body: v.supplierForm(data, { closed: closedReason(data.invite), deadline: spDeadlineText(data.invite.deadline_at), ...extra }),
-  }, status);
+  const supplierPage = (req, res, data, extra = {}, status = 200) => {
+    const multi = db.prepare('SELECT COUNT(*) AS c FROM stores WHERE account_id = ?').get(data.invite.user_id).c > 1;
+    const shop = multi ? storeName(data.invite.store_id) || data.invite.shop_name : data.invite.shop_name;
+    send(res, {
+      title: `Cotação de ${shop}`, bare: true,
+      body: v.supplierForm({ ...data, invite: { ...data.invite, shop_name: shop } }, {
+        closed: closedReason(data.invite), deadline: spDeadlineText(data.invite.deadline_at),
+        counter: pendingCounter(data.invite.id), ...extra,
+      }),
+    }, status);
+  };
+  const SUPPLIER_OK = {
+    1: 'Cotação enviada. O lojista já vê seus preços.',
+    mantido: 'Resposta enviada: você manteve os preços. O lojista já sabe.',
+  };
 
   app.get('/c/:token', (req, res) => {
     const data = repo.byToken(req.params.token);
     if (!data) return notFound(req, res);
-    supplierPage(req, res, data, { saved: req.query.ok ? 'Cotação enviada. O lojista já vê seus preços.' : null });
+    supplierPage(req, res, data, { saved: SUPPLIER_OK[req.query.ok] || null });
+  });
+
+  // Aviso para a loja quando um fornecedor responde: e-mail para quem deixou ligado (no máximo um a cada 30 minutos por fornecedor).
+  const notifyReply = (req, invite, { kept = false } = {}) => {
+    if (!mail.enabled()) return;
+    const claim = db.prepare(`UPDATE invites SET notified_at = datetime('now') WHERE id = ?
+      AND (notified_at IS NULL OR notified_at < datetime('now', '-30 minutes'))`).run(invite.id);
+    if (!claim.changes) return;
+    const people = db.prepare(`SELECT name, email FROM users WHERE COALESCE(owner_id, id) = ? AND notify_email = 1
+      AND (store_id IS NULL OR store_id = ?)`).all(invite.user_id, invite.store_id);
+    const link = `${baseUrl(req)}/cotacoes/${invite.quote_id}/comparacao`;
+    for (const p of people) {
+      const msg = messages.supplierReplied({ name: p.name, supplier: invite.name, title: invite.title, link, kept });
+      mail.send({ to: p.email, ...msg }).catch((err) => console.error('Aviso de resposta não enviado:', err.message));
+    }
+  };
+
+  // O fornecedor responde ao pedido de desconto sem mudar os preços.
+  app.post('/c/:token/manter', (req, res) => {
+    const data = repo.byToken(req.params.token);
+    if (!data) return notFound(req, res);
+    const counter = pendingCounter(data.invite.id);
+    if (!counter || data.invite.status !== 'aberta') return res.redirect(303, `/c/${encodeURIComponent(req.params.token)}`);
+    db.transaction(() => {
+      db.prepare(`UPDATE counteroffers SET answer = 'mantido', answered_at = datetime('now'), new_total_cents = prev_total_cents, answer_note = ?
+        WHERE id = ?`).run(clean(req.body.note, 300), counter.id);
+      db.prepare(`UPDATE invites SET responded_at = datetime('now') WHERE id = ?`).run(data.invite.id);
+    })();
+    notifyReply(req, data.invite, { kept: true });
+    res.redirect(303, `/c/${encodeURIComponent(req.params.token)}?ok=mantido`);
   });
 
   app.post('/c/:token', (req, res) => {
@@ -1154,7 +1782,14 @@ function createApp(db, config = {}) {
       // Escolhas manuais que apontavam para itens que este fornecedor tirou deixam de valer.
       db.prepare(`DELETE FROM picks WHERE invite_id = ? AND item_id NOT IN (SELECT item_id FROM prices WHERE invite_id = ?)`)
         .run(invite.id, invite.id);
+      // Responder com preços novos também responde ao pedido de desconto.
+      const counter = pendingCounter(invite.id);
+      if (counter) {
+        db.prepare(`UPDATE counteroffers SET answer = 'novo_preco', answered_at = datetime('now'), new_total_cents = ?, answer_note = ? WHERE id = ?`)
+          .run(offerTotal(items, prices), clean(req.body.note, 300), counter.id);
+      }
     })();
+    notifyReply(req, invite);
     res.redirect(`/c/${encodeURIComponent(req.params.token)}?ok=1`);
   });
 

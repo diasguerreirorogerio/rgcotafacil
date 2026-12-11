@@ -32,6 +32,12 @@ const server = app.listen(port, host, () => console.log(`Cota Fácil rodando em 
 const reconcile = setInterval(() => { app.reconcilePayments().catch((err) => console.error(err)); }, 2 * 60 * 1000);
 reconcile.unref();
 
-const stop = () => { clearInterval(reconcile); server.close(() => { db.close(); process.exit(0); }); };
+// A cada 10 minutos cria as cotações recorrentes do dia. Elas só ficam prontas na lista: nada é mandado aos fornecedores.
+const recurring = setInterval(() => {
+  try { app.runRecurrences(); } catch (err) { console.error('Cotações recorrentes:', err); }
+}, 10 * 60 * 1000);
+recurring.unref();
+
+const stop = () => { clearInterval(reconcile); clearInterval(recurring); server.close(() => { db.close(); process.exit(0); }); };
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);

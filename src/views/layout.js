@@ -22,18 +22,20 @@ const ICONS = {
   fornecedores: '<path d="M3 7h11v9H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/>',
   historico: '<path d="M4 19h16"/><path d="M6 15l4-4 3 3 5-6"/>',
   economia: '<circle cx="12" cy="12" r="8"/><path d="M14.5 9.5c-.4-.9-1.4-1.5-2.5-1.5-1.5 0-2.5.8-2.5 2s1 1.7 2.5 2 2.5.8 2.5 2-1 2-2.5 2c-1.2 0-2.2-.6-2.6-1.6M12 6.5V8m0 8v1.5"/>',
+  relatorios: '<path d="M5 20V10M10 20V4M15 20v-7M20 20v-11"/>',
   conta: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.5 3.6-5.5 7-5.5s6.2 2 7 5.5"/>',
   admin: '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3Z"/><path d="M9 12l2 2 4-4"/>',
 };
 const icon = (name) => raw(`<svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`);
 
 const NAV = [
-  ['cotacoes', '/cotacoes', 'Cotações', ['/cotacoes']],
+  ['cotacoes', '/cotacoes', 'Cotações', ['/cotacoes', '/recorrencias']],
   ['produtos', '/produtos', 'Produtos', ['/produtos']],
   ['fornecedores', '/fornecedores', 'Fornecedores', ['/fornecedores']],
-  ['historico', '/historico', 'Histórico', ['/historico']],
+  ['historico', '/historico', 'Histórico', ['/historico', '/notas']],
   ['economia', '/economia', 'Economia', ['/economia']],
-  ['conta', '/conta', 'Conta', ['/conta', '/planos', '/equipe']],
+  ['relatorios', '/relatorios', 'Relatórios', ['/relatorios']],
+  ['conta', '/conta', 'Conta', ['/conta', '/planos', '/equipe', '/lojas', '/atividade']],
 ];
 
 function activeKey(current, isAdmin) {
@@ -45,8 +47,12 @@ function activeKey(current, isAdmin) {
 
 function page({ title, user, body, flash, bare = false, path: current = '' }) {
   const on = activeKey(current, user && user.isAdmin);
-  const link = (key, href, label) => html`<a href="${href}"${on === key ? html` aria-current="page"` : ''}>${icon(key)}<span>${label}</span></a>`;
+  const unseen = user && user.unseen ? user.unseen : 0;
+  const link = (key, href, label) => html`<a href="${href}"${on === key ? html` aria-current="page"` : ''}>${icon(key)}<span>${label}</span>${key === 'cotacoes' && unseen
+    ? html`<em class="dot" aria-label="${unseen === 1 ? '1 resposta nova' : `${unseen} respostas novas`}">${unseen > 99 ? '99+' : unseen}</em>` : ''}</a>`;
   const showNav = !bare && user;
+  const stores = showNav && user.stores && user.stores.length > 1 ? user.stores : null;
+  const readOnly = showNav && user.perms && user.perms.readOnly;
   return html`<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -59,14 +65,17 @@ function page({ title, user, body, flash, bare = false, path: current = '' }) {
 <link rel="stylesheet" href="/static/style.css?v=${ASSET_V}">
 <script src="/static/app.js?v=${ASSET_V}" defer></script>
 </head>
-<body>
+<body${readOnly ? html` class="ro"` : ''}>
 <header class="site">
   <div class="bar wrap">
     <a class="logo" href="${user ? '/cotacoes' : '/'}" aria-label="Cota Fácil, página inicial">RG<span>Cota Fácil</span></a>
     ${user ? html`<div class="toolbar">
-      <span class="whoami">${user.shop_name || user.name || ''}</span>
+      ${stores ? html`<form method="post" action="/loja" class="storepick"><label class="sr" for="loja-atual">Loja</label>
+        <select id="loja-atual" name="store_id" data-autosubmit>${stores.map((st) => html`<option value="${st.id}"${user.store && user.store.id === st.id ? html` selected` : ''}>${st.name}</option>`)}</select>
+        <button class="sm ghost keep" type="submit">Trocar</button></form>`
+        : html`<span class="whoami">${user.shop_name || user.name || ''}</span>`}
       ${user.isAdmin && !bare ? html`<a class="btn secondary sm admin-link${on === 'admin' ? ' on' : ''}" href="/admin">${icon('admin')}<span>Admin</span></a>` : ''}
-      <form method="post" action="/sair"><button class="sm ghost" type="submit">Sair</button></form>
+      <form method="post" action="/sair"><button class="sm ghost keep" type="submit">Sair</button></form>
     </div>` : bare ? '' : html`<div class="toolbar"><a class="small" href="/entrar">Entrar</a></div>`}
   </div>
   ${showNav ? html`<nav class="mainnav wrap" aria-label="Menu">
@@ -74,6 +83,7 @@ function page({ title, user, body, flash, bare = false, path: current = '' }) {
   </nav>` : ''}
 </header>
 <main class="wrap">
+${readOnly ? html`<p class="hint ro-note">Seu acesso é só de leitura.</p>` : ''}
 ${flash ? html`<p class="flash" role="status">${flash}</p>` : ''}
 ${body}
 </main>

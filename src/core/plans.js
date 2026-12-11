@@ -6,8 +6,8 @@ const DAY = 24 * 60 * 60 * 1000;
 
 function defaultPlans() {
   return {
-    gratis: { id: 'gratis', label: 'Grátis', quotesPerMonth: 5, users: 1, priceCents: 0 },
-    pro: { id: 'pro', label: 'Pro', quotesPerMonth: null, users: 5, priceCents: 3990, days: 30 },
+    gratis: { id: 'gratis', label: 'Grátis', quotesPerMonth: 5, users: 1, stores: 1, priceCents: 0 },
+    pro: { id: 'pro', label: 'Pro', quotesPerMonth: null, users: 5, stores: 3, priceCents: 3990, days: 30 },
   };
 }
 

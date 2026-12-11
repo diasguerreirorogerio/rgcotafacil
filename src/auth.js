@@ -40,7 +40,8 @@ function sessionStore(db, { days = 30, secure = false } = {}) {
   const q = {
     insert: db.prepare('INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)'),
     // account_id é a loja: o próprio usuário, ou o dono quando é um acesso extra da equipe.
-    find: db.prepare(`SELECT u.id, u.name, u.email, u.owner_id, u.email_confirmed_at, o.id AS account_id, o.shop_name, o.price_alert_pct
+    find: db.prepare(`SELECT u.id, u.name, u.email, u.owner_id, u.email_confirmed_at, u.role, u.store_id AS restrict_store_id, u.current_store_id,
+                        u.notify_email, o.id AS account_id, o.shop_name, o.price_alert_pct
                       FROM sessions s JOIN users u ON u.id = s.user_id
                       JOIN users o ON o.id = COALESCE(u.owner_id, u.id)
                       WHERE s.id = ? AND s.expires_at > ?`),

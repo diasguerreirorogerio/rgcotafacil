@@ -1,0 +1,56 @@
+'use strict';
+
+// Registro de quem fez o quê na loja.
+
+const ACTION_TEXT = {
+  cotacao_criada: 'criou a cotação',
+  cotacao_repetida: 'repetiu a cotação',
+  cotacao_recorrente: 'cotação recorrente criada automaticamente',
+  cotacao_encerrada: 'encerrou a cotação',
+  cotacao_reaberta: 'reabriu a cotação',
+  cotacao_excluida: 'excluiu a cotação',
+  cotacao_renomeada: 'renomeou a cotação',
+  itens_alterados: 'mudou a lista de itens',
+  fornecedor_chamado: 'chamou um fornecedor',
+  fornecedor_removido: 'tirou um fornecedor',
+  escolha_alterada: 'mudou de quem comprar',
+  prazo_alterado: 'mudou o prazo',
+  desconto_pedido: 'pediu desconto',
+  aprovacao_pedida: 'pediu aprovação da compra',
+  pedido_enviado: 'aprovou e marcou o pedido como enviado',
+  pedido_desfeito: 'desfez o pedido enviado',
+  pedido_entregue: 'marcou o pedido como entregue',
+  pedido_conferido: 'conferiu a entrega',
+  recorrencia_criada: 'ligou a repetição automática',
+  recorrencia_pausada: 'pausou a repetição automática',
+  recorrencia_retomada: 'retomou a repetição automática',
+  recorrencia_apagada: 'apagou a repetição automática',
+  nota_importada: 'importou uma nota fiscal',
+  loja_criada: 'criou uma loja',
+  loja_renomeada: 'renomeou uma loja',
+  loja_excluida: 'excluiu uma loja',
+  equipe_convite: 'convidou alguém para a equipe',
+  equipe_papel: 'mudou o papel de alguém da equipe',
+  equipe_removido: 'tirou alguém da equipe',
+};
+
+/** user: { id, name, account_id }. detail: texto curto que completa a ação. */
+function logActivity(db, { user = null, accountId, storeId = null, quoteId = null, action, detail = '' }) {
+  db.prepare(`INSERT INTO activity (account_id, store_id, user_id, user_name, quote_id, action, detail)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
+    accountId ?? user.account_id, storeId, user ? user.id : null, user ? user.name : 'Cota Fácil', quoteId, action, String(detail).slice(0, 300),
+  );
+}
+
+/** Últimas atividades da conta (ou de uma cotação). storeIds limita às lojas dadas. */
+function listActivity(db, accountId, { quoteId = null, storeIds = null, limit = 200 } = {}) {
+  const where = ['a.account_id = ?'];
+  const args = [accountId];
+  if (quoteId != null) { where.push('a.quote_id = ?'); args.push(quoteId); }
+  if (storeIds) { where.push(`(a.store_id IS NULL OR a.store_id IN (${storeIds.map(() => '?').join(',') || 'NULL'}))`); args.push(...storeIds); }
+  return db.prepare(`SELECT a.*, q.title AS quote_title, s.name AS store_name FROM activity a
+    LEFT JOIN quotes q ON q.id = a.quote_id LEFT JOIN stores s ON s.id = a.store_id
+    WHERE ${where.join(' AND ')} ORDER BY a.id DESC LIMIT ?`).all(...args, limit);
+}
+
+module.exports = { ACTION_TEXT, logActivity, listActivity };

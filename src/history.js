@@ -16,8 +16,8 @@ function recordQuoteHistory(db, quoteId, accountId) {
   if (!data) return 0;
   const cmp = compare(data.items, data.offers, data.picks);
   const ins = db.prepare(`INSERT INTO price_history
-    (account_id, quote_id, quote_title, item_key, item_name, unit, qty, supplier_id, supplier_name, price_cents, bought, recorded_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`);
+    (account_id, store_id, quote_id, quote_title, item_key, item_name, unit, qty, supplier_id, supplier_name, price_cents, bought, recorded_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`);
   let n = 0;
   db.transaction(() => {
     clearQuoteHistory(db, quoteId);
@@ -26,7 +26,7 @@ function recordQuoteHistory(db, quoteId, accountId) {
         const p = row.prices[offer.id];
         if (p == null) continue;
         const bought = row.choice && row.choice.offerId === offer.id ? 1 : 0;
-        ins.run(accountId, quoteId, data.quote.title, itemKey(row.item.name, row.item.unit), row.item.name, row.item.unit,
+        ins.run(accountId, data.quote.store_id ?? null, quoteId, data.quote.title, itemKey(row.item.name, row.item.unit), row.item.name, row.item.unit,
           row.item.qty, offer.supplier_id, offer.name, p, bought, data.quote.closed_at);
         n++;
       }
@@ -48,11 +48,13 @@ function lastPaidFor(db, accountId, { excludeQuoteId = null, until = null } = {}
   return lastPaidByKey(rows);
 }
 
-function historyRows(db, accountId, key = null) {
-  if (key == null) {
-    return db.prepare('SELECT * FROM price_history WHERE account_id = ? ORDER BY recorded_at, id').all(accountId);
-  }
-  return db.prepare('SELECT * FROM price_history WHERE account_id = ? AND item_key = ? ORDER BY recorded_at, id').all(accountId, key);
+/** Linhas do histórico da conta (de um produto, se key for dado). storeIds limita às lojas dadas. */
+function historyRows(db, accountId, key = null, storeIds = null) {
+  const where = ['account_id = ?'];
+  const args = [accountId];
+  if (key != null) { where.push('item_key = ?'); args.push(key); }
+  if (storeIds) { where.push(`store_id IN (${storeIds.map(() => '?').join(',') || 'NULL'})`); args.push(...storeIds); }
+  return db.prepare(`SELECT * FROM price_history WHERE ${where.join(' AND ')} ORDER BY recorded_at, id`).all(...args);
 }
 
 module.exports = { recordQuoteHistory, clearQuoteHistory, lastPaidFor, historyRows };
