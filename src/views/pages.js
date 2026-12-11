@@ -8,6 +8,7 @@ const { groupByCategory } = require('../core/categories');
 const { describeRule, WEEKDAYS } = require('../core/recurrence');
 const { ROLE_LABEL, ROLE_HELP, INVITE_ROLES } = require('../core/roles');
 const { ORDER_STATUS } = require('../orders');
+const { freightFor } = require('../core/split');
 const { plural, fmtDate, fmtDateTime, options, errorBox } = require('./helpers');
 const { activityList } = require('./advanced');
 
@@ -75,18 +76,22 @@ function planBanner(account) {
     <a href="/planos">${upsell ? (left ? `Ver o plano ${pro}` : `Assinar o ${pro} para continuar`) : 'Ver planos'}</a></p>`;
 }
 
-function quotesList({ quotes, account, user = null, storeBlocked = false }) {
+function quotesList({ quotes, account, user = null, storeBlocked = false, restock = 0, approvals = 0 }) {
   const canEdit = !user || !user.perms || user.perms.edit;
   const multi = user && user.allStores && user.allStores.length > 1;
   const rows = quotes.map((q) => html`<li class="qrow">
     <a href="/cotacoes/${q.id}"><b>${q.title}</b></a>
     <span class="mute">${plural(q.item_count, 'item', 'itens')} · ${q.responded} de ${q.invited} fornecedores responderam${q.recurrence_id ? ' · recorrente' : ''}${q.open_orders ? ` · ${plural(q.open_orders, 'pedido a conferir', 'pedidos a conferir')}` : ''}</span>
     ${q.unseen ? html`<span class="badge new">${plural(q.unseen, 'resposta nova', 'respostas novas')}</span>` : ''}
+    ${q.alerts ? html`<a class="badge warn" href="/cotacoes/${q.id}/comparacao">${q.alerts === 1 ? '1 preço subiu' : `${q.alerts} preços subiram`}</a>` : ''}
     ${q.invited ? html`<span class="meter" aria-hidden="true"><i data-w="${Math.round(q.responded / q.invited * 100)}"></i></span>` : ''}
     <span class="badge${q.status === 'aberta' ? ' ok' : ''}">${q.status === 'aberta' ? 'Aberta' : 'Encerrada'}</span>
   </li>`);
   return html`<div class="top"><div><h1>Cotações${multi && user.store ? html` <span class="mute">· ${user.store.name}</span>` : ''}</h1><p class="mute">Cada cotação é uma lista de compras que você manda para os fornecedores.</p></div>
-    <div class="acts end"><a class="btn sm ghost" href="/recorrencias">Recorrentes</a></div></div>
+    <div class="acts end">
+      ${approvals ? html`<a class="btn sm" href="/aprovacoes">${plural(approvals, 'compra para aprovar', 'compras para aprovar')}</a>` : ''}
+      <a class="btn sm ghost" href="/reposicao">Reposição${restock ? html` <em class="dot">${restock}</em>` : ''}</a>
+      <a class="btn sm ghost" href="/recorrencias">Recorrentes</a></div></div>
   <div class="grid2">
     <div class="card">
       ${quotes.length ? html`<ul class="qlist">${rows}</ul>`
@@ -211,9 +216,32 @@ function recurrenceBox(quote, recurrence, hasItems) {
   </details>`;
 }
 
+// Adicionar pelo código de barras: leitor USB/Bluetooth no campo, ou a câmera do celular.
+function barcodeBox(quote, scanCode) {
+  return html`<details class="pick" id="codigo"${scanCode ? html` open` : ''}><summary>Adicionar pelo código de barras</summary>
+    <form method="post" action="/cotacoes/${quote.id}/itens/codigo" class="stackform" data-scanform>
+      ${scanCode ? html`<p class="flash" role="status">O código ${scanCode} ainda não está na sua lista de produtos. Diga qual é o produto e ele fica guardado com o código.</p>` : ''}
+      <div class="two">
+        <label>Código de barras<input name="code" inputmode="numeric" pattern="[0-9]{8,14}" maxlength="14" value="${scanCode || ''}" required autocomplete="off"></label>
+        <label>Quantidade<input name="qty" inputmode="decimal" placeholder="a de costume"></label>
+      </div>
+      ${scanCode ? html`<div class="two">
+        <label>Produto<input name="name" required maxlength="120" placeholder="Ex.: Café 500 g"></label>
+        <label>Unidade<select name="unit">${options(UNITS, 'unidade')}</select></label>
+      </div>
+      <label>Categoria (opcional)<input name="category" list="cats" maxlength="40"></label>` : ''}
+      <div class="acts"><button class="pri" type="submit">Adicionar</button>
+        <button class="ghost" type="button" data-scan hidden>Ler com a câmera</button></div>
+      <div class="scanner" data-scanner hidden><video playsinline muted aria-label="Câmera lendo o código de barras"></video>
+        <button class="sm ghost" type="button" data-scan-stop>Fechar a câmera</button></div>
+      <p class="hint" data-scan-msg aria-live="polite"></p>
+      <p class="hint">Com um leitor de código de barras, é só ler com o cursor no campo. No celular, toque em “Ler com a câmera” (o navegador pede permissão).</p>
+    </form></details>`;
+}
+
 function quoteEdit(data, {
   baseUrl, book, shop, products = [], categories = [], perms = null, recurrence = null, activity = null,
-  deadline = { input: '', text: '', passed: false },
+  deadline = { input: '', text: '', passed: false }, scanCode = null,
 }) {
   const { quote, items, invites } = data;
   const open = quote.status === 'aberta';
@@ -274,6 +302,7 @@ function quoteEdit(data, {
     <datalist id="cats">${categories.map((c) => html`<option value="${c}">`)}</datalist>
     <p class="hint">A categoria agrupa a lista e a comparação. Produto que já tem categoria na sua lista de produtos entra com ela.</p>
     ${productPicker(quote, products)}
+    ${barcodeBox(quote, scanCode)}
     ${pasteForm(quote)}
     ${deadlineBox(quote, deadline)}
     <div class="status-box">
@@ -363,8 +392,54 @@ function counterBox(quote, o, total, c, { baseUrl, shop, canAsk }) {
   return html`<div class="sup" id="desconto-${o.id}"><div class="t"><b>${o.name}</b><span class="mute small">${R(total)}</span></div>${state}${form}</div>`;
 }
 
+// Frete e pedido mínimo informados pelo fornecedor, em texto curto.
+function termsText(o) {
+  const parts = [];
+  if (o.freight_cents != null) parts.push(o.freight_cents ? `frete ${R(o.freight_cents)}` : 'frete grátis');
+  if (o.free_freight_cents != null && o.freight_cents) parts.push(`grátis acima de ${R(o.free_freight_cents)}`);
+  if (o.min_order_cents) parts.push(`mínimo ${R(o.min_order_cents)}`);
+  return parts.join(' · ');
+}
+
+function freightForm(quote, o) {
+  return html`<form method="post" action="/cotacoes/${quote.id}/convites/${o.id}/frete" class="freightrow">
+    <b class="nm">${o.name}</b>
+    <label>Frete (R$)<input name="freight" inputmode="decimal" value="${centsToInput(o.freight_cents)}" placeholder="não informado"></label>
+    <label>Pedido mínimo (R$)<input name="min_order" inputmode="decimal" value="${centsToInput(o.min_order_cents)}" placeholder="sem mínimo"></label>
+    <label>Frete grátis a partir de (R$)<input name="free_freight" inputmode="decimal" value="${centsToInput(o.free_freight_cents)}" placeholder="não tem"></label>
+    <button class="sm ghost" type="submit">Salvar</button>
+  </form>`;
+}
+
+// Divisão da compra contando frete e pedido mínimo.
+function planCard(quote, plan, offers, { canEdit = true } = {}) {
+  const { current, best } = plan;
+  const shortText = current.short.map((g) => `${g.offer.name} (faltam ${R(g.short)} para o mínimo de ${R(g.offer.min_order_cents)})`);
+  let head;
+  if (!plan.terms) {
+    head = html`<h2>Frete e pedido mínimo</h2><p class="mute">Nenhum fornecedor informou frete ou pedido mínimo. Se você souber, anote abaixo e o Cota Fácil calcula a melhor divisão com eles.</p>`;
+  } else if (!best) {
+    head = html`<h2>Nenhuma divisão atende todos os pedidos mínimos</h2><p class="mute">Com os preços de agora, não dá para comprar respeitando o mínimo de cada fornecedor. Confira os valores abaixo ou fale com os fornecedores.</p>`;
+  } else if (plan.same || plan.savings <= 0) {
+    head = html`<h2>A divisão escolhida já é a melhor com o frete</h2>
+      <p>Produtos ${R(current.goods)}${current.freight ? html` + frete ${R(current.freight)}` : ''} = <b>${R(current.total)}</b>.</p>`;
+  } else {
+    head = html`<h2>Outra divisão sai ${R(plan.savings)} mais barata com o frete</h2>
+      <p>Hoje: produtos ${R(current.goods)} + frete ${R(current.freight)} = ${R(current.total)}${current.short.length ? ', com pedido abaixo do mínimo' : ''}.</p>
+      <p>Melhor divisão: produtos ${R(best.goods)} + frete ${R(best.freight)} = <b>${R(best.total)}</b>.</p>
+      <ul class="plain small">${best.groups.map((g) => html`<li><b>${g.offer.name}</b>: ${plural(g.lines.length, 'item', 'itens')}, ${R(g.subtotal)}${g.freight ? ` + frete ${R(g.freight)}` : ''}</li>`)}</ul>
+      ${canEdit ? html`<form method="post" action="/cotacoes/${quote.id}/divisao"><button class="pri" type="submit">Usar esta divisão</button></form>` : ''}`;
+  }
+  return html`<div class="card" id="frete">${head}
+    ${shortText.length ? html`<p class="error">Abaixo do pedido mínimo: ${shortText.join(', ')}.</p>` : ''}
+    ${canEdit ? html`<details${plan.terms ? '' : html` open`}><summary>Frete e pedido mínimo de cada fornecedor</summary>
+      <p class="hint">O fornecedor também pode informar pelo link da cotação. Deixe em branco o que não souber.</p>
+      ${offers.map((o) => freightForm(quote, o))}</details>` : ''}
+  </div>`;
+}
+
 function comparison(data, cmp, {
-  alerts = [], pct = 0, ratings = new Map(), counters = new Map(), baseUrl = '', shop = '', canAsk = false,
+  alerts = [], pct = 0, ratings = new Map(), counters = new Map(), baseUrl = '', shop = '', canAsk = false, plan = null, canEdit = true,
 } = {}) {
   const { quote, items, invites, offers } = data;
   const alertAt = new Map(alerts.map((a) => [`${a.item.id}:${a.offer.id}`, a]));
@@ -378,7 +453,8 @@ function comparison(data, cmp, {
   const head = offers.map((o) => {
     const rt = ratingText(ratings.get(o.supplier_id));
     const c = counters.get(o.id);
-    return html`<th class="s n"><b>${o.name}</b>${[o.delivery, o.payment].filter(Boolean).join(' · ')}
+    const tt = termsText(o);
+    return html`<th class="s n"><b>${o.name}</b>${[o.delivery, o.payment].filter(Boolean).join(' · ')}${tt ? html`<span class="rate">${tt}</span>` : ''}
       ${rt ? html`<span class="rate">${rt}</span>` : ''}${c && !c.answer ? html`<span class="rate">desconto pedido</span>` : ''}</th>`;
   });
   const groups = groupByCategory(cmp.perItem, (r) => r.item.category);
@@ -430,6 +506,7 @@ function comparison(data, cmp, {
   </div>
   ${counterRows.length ? html`<div class="card"><h2>Pedir desconto</h2>
     <p class="mute">Peça um preço melhor pelo mesmo link. O fornecedor pode baixar os preços ou manter, e a comparação se atualiza sozinha.</p>${counterRows}</div>` : ''}
+  ${plan ? planCard(quote, plan, offers, { canEdit }) : ''}
   <div class="card split">${split}<div class="bars">${bars}</div>
     ${cmp.orders.length > 1 ? html`<p class="mute">Você recebe em ${cmp.orders.length} entregas: ${cmp.orders.map((g) => `${g.offer.name}${g.offer.delivery ? ` em ${g.offer.delivery.toLowerCase()}` : ''}`).join(', ')}.</p>` : ''}
     <a class="btn pri" href="/cotacoes/${quote.id}/pedidos">Gerar pedidos</a></div>`;
@@ -438,16 +515,17 @@ function comparison(data, cmp, {
 // ---------- Pedidos ----------
 
 function orderCard(quote, g, shop, today, { printLink = true, status = '', id = '' } = {}) {
+  const freight = g.freight ?? freightFor(g.offer, g.total);
   const text = orderText({
     shop, title: quote.title, supplierName: g.offer.name, lines: g.lines,
-    total: g.total, delivery: g.offer.delivery, payment: g.offer.payment,
+    total: g.total, delivery: g.offer.delivery, payment: g.offer.payment, freight,
   });
   return html`<article class="card order"${id ? html` id="${id}"` : ''}>
     <header><div><span class="lab">Pedido de compra</span><h3>${g.offer.name}</h3><span class="mute small">${g.offer.phone || ''}</span></div>
       <div class="r">${shop}<br>${today}</div></header>
     <table class="stack"><thead><tr><th>Produto</th><th class="n">Qtd</th><th class="n">Preço</th><th class="n">Subtotal</th></tr></thead>
       <tbody>${g.lines.map((l) => html`<tr><td data-l="Produto">${l.item.name}</td><td class="n" data-l="Qtd">${formatQty(l.item.qty, l.item.unit)}</td><td class="n" data-l="Preço">${R(l.price)}</td><td class="n" data-l="Subtotal">${R(l.subtotal)}</td></tr>`)}</tbody></table>
-    <div class="meta"><span>Total <b>${R(g.total)}</b></span>${g.offer.delivery ? html`<span>Entrega <b>${g.offer.delivery}</b></span>` : ''}${g.offer.payment ? html`<span>Pagamento <b>${g.offer.payment}</b></span>` : ''}</div>
+    <div class="meta">${freight ? html`<span>Produtos <b>${R(g.total)}</b></span><span>Frete <b>${R(freight)}</b></span><span>Total com frete <b>${R(g.total + freight)}</b></span>` : html`<span>Total <b>${R(g.total)}</b></span>`}${g.offer.delivery ? html`<span>Entrega <b>${g.offer.delivery}</b></span>` : ''}${g.offer.payment ? html`<span>Pagamento <b>${g.offer.payment}</b></span>` : ''}</div>
     ${g.offer.note ? html`<p class="mute small">Observação do fornecedor: ${g.offer.note}</p>` : ''}
     <details${status ? '' : html` open`} class="noprint"><summary>Texto para WhatsApp</summary><pre>${text}</pre>
       <div class="acts">
@@ -463,9 +541,10 @@ function orderCard(quote, g, shop, today, { printLink = true, status = '', id = 
 function savedGroup(o, invites) {
   const inv = invites.find((i) => i.id === o.invite_id) || {};
   return {
-    offer: { id: o.invite_id, name: inv.name || 'Fornecedor', phone: inv.phone || '', delivery: o.delivery, payment: inv.payment || '', note: inv.note || '' },
+    offer: { id: o.invite_id, name: inv.name || 'Fornecedor', phone: inv.phone || '', delivery: o.delivery, payment: o.payment || inv.payment || '', note: inv.note || '' },
     lines: o.lines.map((l) => ({ item: { name: l.name, qty: l.qty, unit: l.unit }, price: l.price_cents, subtotal: lineTotal(l.price_cents, l.qty) })),
     total: o.total_cents,
+    freight: o.freight_cents || 0,
   };
 }
 
@@ -484,18 +563,23 @@ function checkForm(quote, o) {
   </form>`;
 }
 
-function orderStatus(quote, g, o, perms) {
+// canSend(total): a pessoa pode marcar como enviado um pedido deste valor (aprovação por valor).
+function orderStatus(quote, g, o, perms, { canSend = null, limit = null } = {}) {
   const canApprove = !perms || perms.approve;
   if (!o) {
+    const full = g.total + (g.freight ?? freightFor(g.offer, g.total));
+    const may = canSend ? canSend(full) : canApprove;
     return html`<div class="ostatus noprint"><span class="badge">Rascunho</span>
-      ${canApprove ? html`<form method="post" action="/cotacoes/${quote.id}/pedidos/${g.offer.id}/enviar">
-          <button class="pri" type="submit">Aprovar e marcar como enviado</button></form>
-        <p class="hint">Marque depois de mandar o pedido ao fornecedor. A data de entrega prometida passa a contar para a avaliação dele.</p>`
-        : html`<p class="hint">Quem aprova compras marca este pedido como enviado.</p>`}</div>`;
+      ${may ? html`<form method="post" action="/cotacoes/${quote.id}/pedidos/${g.offer.id}/enviar">
+          <button class="pri" type="submit">${canApprove ? 'Aprovar e marcar como enviado' : 'Marcar como enviado'}</button></form>
+        <p class="hint">Marque depois de mandar o pedido ao fornecedor. A data de entrega prometida passa a contar para a avaliação dele, e as parcelas entram em Contas a pagar.</p>`
+        : html`<p class="hint">${limit != null ? `Pedidos acima de ${R(limit)} esperam quem aprova compras.` : 'Quem aprova compras marca este pedido como enviado.'}</p>`}</div>`;
   }
   const missing = o.lines.filter((l) => l.qty_received != null && l.qty_received < l.qty);
-  const info = html`<p class="mute small">Enviado em ${fmtDateTime(o.sent_at)}${o.sent_by ? ` por ${o.sent_by}` : ''}${o.due_on ? html` · entrega prevista até <b>${fmtDate(`${o.due_on} 12:00:00`)}</b>` : ''}
-    ${o.delivered_at ? html` · entregue em ${fmtDateTime(o.delivered_at)}` : ''}</p>`;
+  const info = html`<p class="mute small">Enviado em ${fmtDateTime(o.sent_at)}${o.sent_by ? ` por ${o.sent_by}` : ''}${o.approved_by && o.approved_by !== o.sent_by ? `, aprovado por ${o.approved_by}` : ''}${o.due_on ? html` · entrega prevista até <b>${fmtDate(`${o.due_on} 12:00:00`)}</b>` : ''}
+    ${o.delivered_at ? html` · entregue em ${fmtDateTime(o.delivered_at)}` : ''}
+    ${o.supplier_confirmed_at ? html` · <span class="down">fornecedor confirmou em ${fmtDateTime(o.supplier_confirmed_at)}</span>` : ''}
+    · <a href="/contas?pedido=${o.id}">contas a pagar</a></p>`;
   if (o.status === 'conferido') {
     return html`<div class="ostatus noprint"><span class="badge ok">${ORDER_STATUS.conferido}</span>${info}
       <p class="small">${missing.length ? html`<b class="up">${plural(missing.length, 'item veio faltando', 'itens vieram faltando')}:</b> ${missing.map((l) => `${l.name} (${formatQtyNumber(l.qty_received)} de ${formatQty(l.qty, l.unit)})`).join(', ')}.`
@@ -511,7 +595,7 @@ function orderStatus(quote, g, o, perms) {
     <details${o.status === 'entregue' ? html` open` : ''}><summary>Conferir entrega item a item</summary>${checkForm(quote, o)}</details></div>`;
 }
 
-function orders(data, cmp, { shop, today, saved = [], perms = null }) {
+function orders(data, cmp, { shop, today, saved = [], perms = null, canSend = null, limit = null }) {
   const { quote, invites } = data;
   const byInvite = new Map(saved.map((o) => [o.invite_id, o]));
   const current = new Set(cmp.orders.map((g) => g.offer.id));
@@ -519,7 +603,7 @@ function orders(data, cmp, { shop, today, saved = [], perms = null }) {
     ...cmp.orders.map((g) => {
       const o = byInvite.get(g.offer.id);
       const shown = o ? savedGroup(o, invites) : g;
-      return orderCard(quote, shown, shop, today, { status: orderStatus(quote, shown, o, perms), id: `pedido-${g.offer.id}` });
+      return orderCard(quote, shown, shop, today, { status: orderStatus(quote, shown, o, perms, { canSend, limit }), id: `pedido-${g.offer.id}` });
     }),
     ...saved.filter((o) => !current.has(o.invite_id)).map((o) => {
       const g = savedGroup(o, invites);
@@ -532,18 +616,22 @@ function orders(data, cmp, { shop, today, saved = [], perms = null }) {
   }
   const unsent = cmp.orders.filter((g) => !byInvite.has(g.offer.id));
   const canApprove = !perms || perms.approve;
+  // Quem compra só precisa pedir aprovação dos pedidos acima do limite.
+  const needsApproval = unsent.filter((g) => !(canSend ? canSend(g.total + freightFor(g.offer, g.total)) : canApprove));
   let approval = '';
   if (unsent.length && quote.approval_requested_at) {
     approval = html`<p class="${canApprove ? 'flash' : 'hint'} noprint" role="status">${quote.approval_requested_by || 'Alguém da equipe'} pediu aprovação desta compra em ${fmtDateTime(quote.approval_requested_at)}.
       ${canApprove ? 'Confira os pedidos e marque como enviado os que aprovar.' : 'Aguardando quem aprova.'}</p>`;
-  } else if (unsent.length && !canApprove) {
+  } else if (needsApproval.length && !canApprove) {
     approval = html`<form method="post" action="/cotacoes/${quote.id}/aprovacao" class="acts noprint"><button class="pri" type="submit">Pedir aprovação da compra</button>
       <span class="hint">Quem aprova vê o aviso aqui nos pedidos.</span></form>`;
   }
   return html`${approval}<div class="orders">${cards}</div>
   <p class="note">Nada é enviado por aqui. Você copia o texto ou abre o WhatsApp e confere antes de mandar. Depois, marque o pedido como enviado para acompanhar a entrega.</p>
-  <div class="done noprint"><button class="ghost" type="button" data-print>Imprimir todos</button><span class="mute">Total geral: ${R(cmp.split)}</span></div>`;
+  <div class="done noprint"><button class="ghost" type="button" data-print>Imprimir todos</button><span class="mute">Total geral: ${R(cmp.split)}${freightSum(cmp) ? ` + frete ${R(freightSum(cmp))}` : ''}</span></div>`;
 }
+
+const freightSum = (cmp) => cmp.orders.reduce((a, g) => a + freightFor(g.offer, g.total), 0);
 
 function printOrder(data, g, { shop, today }) {
   return html`<p class="noprint"><a href="/cotacoes/${data.quote.id}/pedidos">← Voltar aos pedidos</a> <button class="pri" type="button" data-print>Imprimir</button></p>
@@ -589,6 +677,14 @@ function supplierForm({ invite, items, prices }, { saved, error, closed = null, 
         <label>Prazo de entrega<input name="delivery" list="prazos" maxlength="60" value="${invite.delivery}"${open ? '' : ' disabled'}></label>
         <label>Pagamento<input name="payment" list="condicoes" maxlength="60" value="${invite.payment}"${open ? '' : ' disabled'}></label>
       </div>
+      <details class="terms"${invite.freight_cents != null || invite.min_order_cents != null ? html` open` : ''}><summary>Frete e pedido mínimo (opcional)</summary>
+        <div class="three">
+          <label>Frete (R$)<input name="freight" inputmode="decimal" value="${centsToInput(invite.freight_cents)}" placeholder="0,00 se for grátis"${open ? '' : ' disabled'}></label>
+          <label>Pedido mínimo (R$)<input name="min_order" inputmode="decimal" value="${centsToInput(invite.min_order_cents)}" placeholder="sem mínimo"${open ? '' : ' disabled'}></label>
+          <label>Frete grátis a partir de (R$)<input name="free_freight" inputmode="decimal" value="${centsToInput(invite.free_freight_cents)}"${open ? '' : ' disabled'}></label>
+        </div>
+        <p class="hint">Com isso a loja calcula a melhor divisão da compra contando o seu frete.</p>
+      </details>
       <label>Observação (opcional)<textarea name="note" maxlength="500" rows="2"${open ? '' : ' disabled'}>${invite.note}</textarea></label>
       <div class="tot"><span>Total da sua cotação</span><b data-tot>${R(total)}</b></div>
       ${open ? html`<button class="pri wide" type="submit">${invite.responded_at ? 'Atualizar cotação' : 'Enviar cotação'}</button>` : ''}
@@ -598,19 +694,35 @@ function supplierForm({ invite, items, prices }, { saved, error, closed = null, 
 
 // ---------- Fornecedores cadastrados ----------
 
-function suppliersBook({ suppliers, ratings = new Map() }) {
+function portalBox(s, baseUrl, shop) {
+  if (!s.portal_token) {
+    return html`<form method="post" action="/fornecedores/${s.id}/portal" class="portal"><button class="sm ghost" type="submit">Criar link do portal</button></form>`;
+  }
+  const link = `${baseUrl}/f/${s.portal_token}`;
+  const text = `Olá, ${s.name}! Aqui é do ${shop}. Neste link você vê todas as cotações e pedidos que mandamos para vocês: ${link}`;
+  return html`<div class="portal"><span class="small">Portal: <a href="${link}" target="_blank" rel="noopener">${link}</a></span>
+    <div class="acts">
+      <button class="sm ghost" type="button" data-copy="${text}">Copiar mensagem</button>
+      <a class="btn sm ghost" href="${waLink(s.phone, text)}" target="_blank" rel="noopener">Mandar pelo WhatsApp</a>
+      <form method="post" action="/fornecedores/${s.id}/portal" data-confirm="Trocar o link do portal de ${s.name}? O link antigo para de funcionar."><input type="hidden" name="acao" value="novo"><button class="sm ghost" type="submit">Trocar link</button></form>
+      <form method="post" action="/fornecedores/${s.id}/portal/desligar" data-confirm="Desligar o portal de ${s.name}?"><button class="sm ghost" type="submit">Desligar</button></form>
+    </div></div>`;
+}
+
+function suppliersBook({ suppliers, ratings = new Map(), baseUrl = '', shop = '', canEdit = true }) {
   return html`<div class="top"><div><h1>Fornecedores</h1><p class="mute">Os fornecedores que você já chamou ficam aqui para as próximas cotações.
     A avaliação vem dos pedidos que você conferiu: nota, entrega no prazo e itens que faltaram.</p></div></div>
   <div class="grid2">
     <div class="card">
-      ${suppliers.length ? suppliers.map((s) => html`<form method="post" action="/fornecedores/${s.id}" class="row suprow">
+      ${suppliers.length ? suppliers.map((s) => html`<form method="post" action="/fornecedores/${s.id}" class="row suprow" id="fornecedor-${s.id}">
         <input class="nm" name="name" value="${s.name}" aria-label="Nome" required maxlength="80">
         <input name="phone" value="${s.phone}" aria-label="WhatsApp de ${s.name}" inputmode="tel" maxlength="30">
         <button class="sm ghost" type="submit">Salvar</button>
         ${s.uses ? html`<span class="mute small">em ${plural(s.uses, 'cotação', 'cotações')}</span>`
           : html`<button class="sm ghost" type="submit" formaction="/fornecedores/${s.id}/excluir" formnovalidate>Excluir</button>`}
         ${ratingText(ratings.get(s.id)) ? html`<span class="rate">Avaliação: ${ratingText(ratings.get(s.id))}</span>` : ''}
-      </form>`) : html`<p class="mute">Nenhum fornecedor ainda.</p>`}
+      </form>${canEdit ? portalBox(s, baseUrl, shop) : ''}`) : html`<p class="mute">Nenhum fornecedor ainda.</p>`}
+      <p class="hint">No portal, o fornecedor vê todas as cotações e pedidos que você mandou para ele, sem senha, e pode confirmar os pedidos. Quem tiver o link entra: mande só para o fornecedor.</p>
     </div>
     <aside class="card"><h2>Novo fornecedor</h2>
       <form method="post" action="/fornecedores" class="stackform">
@@ -705,11 +817,13 @@ function planName(account) {
 
 const quotesText = (n) => (n == null ? 'Cotações sem limite' : `${plural(n, 'cotação', 'cotações')} por mês`);
 
-function accountPage({ user, account, saved, mailOn = false }) {
+function accountPage({ user, account, saved, mailOn = false, error = null }) {
+  const canApproveAll = user.perms ? user.perms.approve : !user.owner_id;
   const owner = !user.owner_id;
   const perms = user.perms || { owner, seeLog: owner };
   return html`<div class="top"><div><h1>Conta</h1><p class="mute">${user.shop_name} · ${user.name} (${user.email})</p></div></div>
   ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}
+  ${error ? errorBox(error) : ''}
   <div class="grid2">
     <div class="card"><h2>Alerta de aumento de preço</h2>
       <p class="mute">Na comparação, um preço fica marcado quando passa do último valor que você pagou pelo produto mais esta porcentagem.</p>
@@ -725,6 +839,22 @@ function accountPage({ user, account, saved, mailOn = false }) {
         <button class="ghost keep" type="submit">Salvar</button></form>
         <p class="hint">No máximo um e-mail a cada 30 minutos por fornecedor.</p>`
         : html`<p class="hint">O envio de e-mail não está configurado neste servidor.</p>`}
+      ${canApproveAll ? html`<h2>Resumo semanal</h2>
+        <p class="mute">Toda segunda-feira de manhã: gasto da semana, economia, cotações abertas, entregas e contas a vencer.</p>
+        ${mailOn ? html`<form method="post" action="/conta/resumo" class="inline">
+          <label class="check grow"><input type="checkbox" name="weekly"${user.weekly_email ? html` checked` : ''}> Mandar o resumo semanal para ${user.email}</label>
+          <button class="ghost keep" type="submit">Salvar</button></form>`
+          : html`<p class="hint">O resumo vai por e-mail, e o envio de e-mail não está configurado neste servidor. Quem administra liga em Admin, Configurações.</p>`}
+        <p class="hint"><a href="/conta/resumo">Ver como fica o resumo desta semana</a></p>` : ''}
+      ${owner ? html`<h2>Aprovação por valor</h2>
+        <p class="mute">Quem compra pode marcar como enviado um pedido até este valor. Acima dele, o pedido espera o dono ou um aprovador.</p>
+        <form method="post" action="/conta/aprovacao" class="inline">
+          <label class="grow">Limite por pedido, com frete (R$)<input name="limit" inputmode="decimal" value="${centsToInput(user.approval_limit_cents)}" placeholder="sem limite: tudo espera aprovação"></label>
+          <button class="ghost" type="submit">Salvar</button></form>
+        <p class="hint">Em branco, todo pedido de quem compra espera aprovação, como antes.</p>` : ''}
+      <h2>Verificação em duas etapas</h2>
+      <p class="mute">${user.totp_enabled_at ? 'Ligada: para entrar, além da senha, você digita o código do aplicativo autenticador.' : 'Desligada. Com ela, além da senha, você digita um código do aplicativo autenticador do celular.'}</p>
+      <p><a class="btn ghost" href="/conta/seguranca">${user.totp_enabled_at ? 'Ver ou desligar' : 'Ligar a verificação em duas etapas'}</a></p>
     </div>
     <aside class="card"><h2>Plano: ${planName(account)}</h2>
       ${account.planId === 'pro' && account.daysLeft != null ? html`<p class="mute">Vale até ${fmtDate(account.sub.current_period_end)} (${plural(Math.max(account.daysLeft, 0), 'dia', 'dias')}).</p>` : ''}
@@ -736,6 +866,8 @@ function accountPage({ user, account, saved, mailOn = false }) {
         <li><a href="/relatorios">Relatórios de gasto</a></li>
         <li><a href="/recorrencias">Cotações recorrentes</a></li>
         <li><a href="/notas">Notas fiscais de compra</a></li>
+        <li><a href="/contas">Contas a pagar</a></li>
+        <li><a href="/reposicao">Reposição de estoque</a></li>
         ${perms.seeLog ? html`<li><a href="/atividade">Registro de atividade</a></li>` : ''}
       </ul>
     </aside>
@@ -825,14 +957,16 @@ function teamPage({ account, members, invites, baseUrl, shop, error, values = {}
   <div class="grid2">
     <div class="card"><h2>Pessoas com acesso</h2>
       ${members.length ? members.map((m) => html`<div class="sup"><div class="t"><div><b>${m.name}</b><div class="mute small">${m.email}</div>
-          <div class="small">${ROLE_LABEL[m.role] || m.role}${multi ? ` · ${m.store_id ? `só ${storeName(m.store_id) || 'uma loja'}` : 'todas as lojas'}` : ''}</div></div>
+          <div class="small">${ROLE_LABEL[m.role] || m.role}${multi ? ` · ${m.store_id ? `só ${storeName(m.store_id) || 'uma loja'}` : 'todas as lojas'}` : ''}${m.totp_enabled_at ? ' · verificação em duas etapas ligada' : ''}</div></div>
         <form method="post" action="/equipe/${m.id}/remover" data-confirm="Tirar o acesso de ${m.name}?"><button class="sm ghost" type="submit">Remover</button></form></div>
         <details><summary>Mudar papel${multi ? ' ou loja' : ''}</summary>
           <form method="post" action="/equipe/${m.id}/papel" class="two tight">
             <label>Papel${roleSelect('role', m.role)}</label>
             ${multi ? html`<label>Loja${storeSelect('store_id', m.store_id, stores)}</label>` : ''}
             <button class="ghost" type="submit">Salvar</button>
-          </form></details></div>`)
+          </form>
+          ${m.totp_enabled_at ? html`<form method="post" action="/equipe/${m.id}/duas-etapas" data-confirm="Desligar a verificação em duas etapas de ${m.name}? Use só se a pessoa perdeu o celular e os códigos de recuperação.">
+            <button class="sm ghost" type="submit">Desligar a verificação em duas etapas</button></form>` : ''}</details></div>`)
         : html`<p class="mute">Só você por enquanto.</p>`}
       ${invites.length ? html`<h3>Convites esperando resposta</h3>${invites.map((i) => {
         const link = `${baseUrl}/convite/${i.token}`;
@@ -1118,9 +1252,11 @@ function adminShops({ shops, plans, saved, mailOn = false, resetLink = null }) {
     return html`<tr>
       <td data-l="Loja"><b>${s.shop_name}</b><br><span class="mute small">${s.name} · ${s.email}</span>
         ${s.email_confirmed_at ? '' : html`<br><span class="badge">e-mail não confirmado</span>`}
+        ${s.totp_enabled_at ? html`<br><span class="badge ok">duas etapas</span>` : ''}
         <div class="acts">
           <form method="post" action="/admin/lojas/${s.id}/senha"><button class="sm ghost" type="submit">Link de nova senha</button></form>
           ${s.email_confirmed_at ? '' : html`<form method="post" action="/admin/lojas/${s.id}/confirmar-email"><button class="sm ghost" type="submit">Marcar e-mail como confirmado</button></form>`}
+          ${s.totp_enabled_at ? html`<form method="post" action="/admin/lojas/${s.id}/duas-etapas" data-confirm="Desligar a verificação em duas etapas de ${s.shop_name}? Confirme antes que é mesmo o dono quem está pedindo."><button class="sm ghost" type="submit">Desligar duas etapas</button></form>` : ''}
         </div></td>
       <td data-l="Plano">${label} <span class="mute small">${until}</span></td>
       <td class="n" data-l="Cotações no mês">${s.quotes || 0}</td>

@@ -38,6 +38,12 @@ const recurring = setInterval(() => {
 }, 10 * 60 * 1000);
 recurring.unref();
 
-const stop = () => { clearInterval(reconcile); clearInterval(recurring); server.close(() => { db.close(); process.exit(0); }); };
+// A cada hora vê se é hora do resumo semanal (segunda de manhã). Só manda com o e-mail configurado em Admin.
+const weekly = setInterval(() => {
+  app.sendWeeklyDigests().catch((err) => console.error('Resumo semanal:', err));
+}, 60 * 60 * 1000);
+weekly.unref();
+
+const stop = () => { clearInterval(reconcile); clearInterval(recurring); clearInterval(weekly); server.close(() => { db.close(); process.exit(0); }); };
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
