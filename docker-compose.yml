@@ -1,0 +1,19 @@
+# Sobe o Cota Fácil com o banco num volume. Os valores vêm do arquivo .env, se existir.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_PATH: /app/data/cotafacil.db
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      ALLOW_SIGNUP: ${ALLOW_SIGNUP:-true}
+      SESSION_DAYS: ${SESSION_DAYS:-30}
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      - cotafacil-dados:/app/data
+
+volumes:
+  cotafacil-dados:

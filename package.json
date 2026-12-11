@@ -1,0 +1,29 @@
+{
+  "name": "rgcotafacil",
+  "version": "1.0.0",
+  "description": "Cotação de compras com vários fornecedores para pequenos comércios",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test",
+    "exemplo": "node src/seed.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/diasguerreirorogerio/rgcotafacil.git"
+  },
+  "license": "UNLICENSED",
+  "bugs": {
+    "url": "https://github.com/diasguerreirorogerio/rgcotafacil/issues"
+  },
+  "homepage": "https://github.com/diasguerreirorogerio/rgcotafacil#readme",
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "express": "^4.22.3"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
+}
