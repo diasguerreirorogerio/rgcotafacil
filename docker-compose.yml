@@ -29,6 +29,12 @@ services:
       EFI_PIX_KEY: ${EFI_PIX_KEY:-}
       EFI_WEBHOOK_HMAC: ${EFI_WEBHOOK_HMAC:-}
       EFI_WEBHOOK_IPS: ${EFI_WEBHOOK_IPS:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_SECURE: ${SMTP_SECURE:-ssl}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
     ports:
       # Só a própria máquina acessa; o proxy com https (Caddy, Nginx) fica na frente.
       # Para abrir em todas as interfaces, use BIND_ADDRESS=0.0.0.0 no .env.

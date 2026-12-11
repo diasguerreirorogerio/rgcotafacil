@@ -21,9 +21,18 @@ function waLink(phone, text) {
   return `https://wa.me/${n || ''}?text=${encodeURIComponent(text)}`;
 }
 
-function inviteText({ shop, title, supplierName, link }) {
+/** deadline: texto do prazo, como "sexta, 12/12 às 18:00" (opcional). */
+function inviteText({ shop, title, supplierName, link, deadline }) {
   return `Olá, ${supplierName}! O ${shop} quer sua cotação para “${title}”. `
-    + `Responda por este link, sem cadastro: ${link}`;
+    + `Responda por este link, sem cadastro: ${link}`
+    + (deadline ? `\nPrazo para responder: ${deadline}.` : '');
+}
+
+/** Lembrete para o fornecedor que ainda não respondeu. */
+function reminderText({ shop, title, supplierName, link, deadline }) {
+  return `Olá, ${supplierName}! Passando para lembrar da cotação “${title}” do ${shop}`
+    + (deadline ? `, que fecha ${deadline}` : '')
+    + `. Ainda não recebemos seus preços. Dá para responder por este link, sem cadastro: ${link}`;
 }
 
 /** Texto do pedido de compra para mandar ao fornecedor. lines: [{ item, price, subtotal }] */
@@ -40,4 +49,4 @@ function orderText({ shop, title, supplierName, lines, total, delivery, payment 
     + '\nPode confirmar, por favor?';
 }
 
-module.exports = { normalizePhoneBR, waLink, inviteText, orderText };
+module.exports = { normalizePhoneBR, waLink, inviteText, reminderText, orderText };

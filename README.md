@@ -6,8 +6,21 @@ pronto para mandar no WhatsApp ou imprimir.
 
 ## O que o sistema faz
 
-- **Conta do lojista:** cadastro e login com e-mail e senha.
-- **Lista de compras:** produto, quantidade e unidade. Dá para editar e remover itens.
+- **Conta do lojista:** cadastro e login com e-mail e senha. Com o envio de e-mail ligado, a conta nova
+  confirma o e-mail por um link antes de começar (dá para corrigir o endereço e pedir o link de novo), e
+  **Esqueci minha senha** manda um link que vale 1 hora para criar uma senha nova. Criar a senha nova
+  desconecta os outros aparelhos.
+- **Lista de compras:** produto, quantidade e unidade. Dá para editar e remover itens, colar uma lista
+  inteira (do bloco de notas, do WhatsApp ou de uma planilha, um produto por linha, como "20 pacotes de café")
+  e marcar produtos da lista da loja.
+- **Lista de produtos da loja:** todo produto usado numa cotação fica salvo em **Produtos**, com a última
+  quantidade. Na cotação seguinte é só marcar. Dá para corrigir, juntar repetidos e apagar.
+- **Repetir cotação:** cria uma cotação nova com a mesma lista e, se quiser, chama os mesmos fornecedores
+  (cada um ganha um link novo). Conta como cotação nova no limite do plano.
+- **Prazo para responder:** o lojista escolhe dia e hora. O prazo vai no convite e no link do fornecedor,
+  e depois dele o link para de aceitar respostas (tirar o prazo reabre).
+- **Lembrete:** para quem ainda não respondeu, o botão "Lembrar pelo WhatsApp" abre o WhatsApp com um
+  lembrete pronto (com o prazo, se tiver). Quem manda é o lojista.
 - **Fornecedores:** cada fornecedor chamado ganha um link único. O botão "Enviar pelo WhatsApp" abre o
   WhatsApp com o convite pronto, e o lojista confere antes de mandar. Os fornecedores ficam salvos para as próximas cotações.
 - **Resposta do fornecedor:** pelo link, sem cadastro, ele informa o preço de cada item, o prazo de entrega,
@@ -17,6 +30,11 @@ pronto para mandar no WhatsApp ou imprimir.
   tocar em outro preço para comprar aquele item de outro fornecedor.
 - **Pedidos:** um pedido por fornecedor, com texto para copiar, link para abrir no WhatsApp e versão para imprimir (ou salvar em PDF pelo navegador).
 - **Encerrar cotação:** depois de encerrada, os links dos fornecedores não aceitam mais respostas.
+- **Planilha:** a comparação e o histórico de preços baixam em CSV, que abre no Excel e no Google Planilhas
+  (separado por ponto e vírgula, com vírgula nos centavos).
+- **Economia:** a tela Economia mostra, por mês, quanto a loja pagou nas cotações encerradas e quanto
+  economizou: a diferença entre a média dos preços cotados e o preço escolhido, item por item (só contam
+  itens com pelo menos dois preços). Mostra também a diferença para o preço mais caro e os últimos 6 meses.
 
 - **Histórico de preços:** ao encerrar uma cotação, o preço escolhido de cada item fica guardado como
   o que foi pago, junto com o que os outros fornecedores cotaram. A tela Histórico mostra, por produto,
@@ -35,7 +53,9 @@ pronto para mandar no WhatsApp ou imprimir.
 - **Equipe:** no Pro, o dono gera um convite com link para outra pessoa da loja criar a própria senha.
   Todos veem as mesmas cotações. Só o dono mexe em plano e equipe.
 
-Nada é enviado pelo sistema. O WhatsApp abre com o texto pronto e quem manda é o lojista.
+O sistema não manda mensagens para fornecedores. O WhatsApp abre com o texto pronto e quem manda é o lojista.
+Os únicos e-mails que o sistema manda são o link de confirmação de e-mail e o de nova senha, e só depois
+que o envio de e-mail é configurado (veja abaixo).
 
 ## Tecnologia escolhida e por quê
 
@@ -46,6 +66,8 @@ Nada é enviado pelo sistema. O WhatsApp abre com o texto pronto e quem manda é
 - **Páginas montadas no servidor:** sem etapa de build e sem framework de front-end. Funciona em celular
   simples e até sem JavaScript (o JavaScript só ajuda a copiar texto, imprimir e somar o total ao vivo).
 - **Senhas com scrypt e sessões guardadas no banco**, usando só o que já vem no Node.
+- **E-mail por SMTP com o que já vem no Node** (`net` e `tls`): funciona com Gmail, Outlook, Zoho,
+  Brevo, Amazon SES e o e-mail da hospedagem, sem biblioteca extra.
 - **Testes com o executor que já vem no Node** (`node --test`), sem dependências extras.
 
 Só duas dependências: `express` e `better-sqlite3`.
@@ -81,8 +103,12 @@ O banco fica no volume `cotafacil-dados`.
 Quem administra o sistema vê o link **Admin** no menu (`/admin`). Por padrão é o primeiro dono de conta
 cadastrado; para escolher, ponha os e-mails em `ADMIN_EMAILS`. Para os outros, a área não aparece.
 
-- **Início**: quantas lojas, quantas no plano pago, cotações e pagamentos do mês, e se a cobrança está ligada.
+- **Início**: quantas lojas, quantas no plano pago, cotações e pagamentos do mês, se a cobrança e o e-mail
+  estão ligados, um gráfico de contas novas por dia (últimos 30 dias), os últimos Pix recebidos e as lojas
+  no plano pago com o vencimento de cada uma.
 - **Lojas**: muda o plano de uma loja na mão (dar dias do plano pago, plano pago sem vencimento, voltar ao grátis).
+  Também gera um **link de nova senha** (vale 24 horas) para mandar pelo WhatsApp a quem esqueceu a senha,
+  o que funciona mesmo sem e-mail configurado, e marca o e-mail de uma loja como confirmado.
 - **Configurações**:
   - **Planos**: nome, preço, quantos dias cada pagamento libera, cotações por mês (em branco é sem limite)
     e acessos de cada plano, quantos dias antes avisar para renovar, validade do Pix e se os limites valem.
@@ -90,6 +116,8 @@ cadastrado; para escolher, ponha os e-mails em `ADMIN_EMAILS`. Para os outros, a
   - **Cobrança por Pix (Efí)**: ambiente, Client ID, Client Secret, certificado `.p12` (enviado pela tela),
     senha do certificado, chave Pix e IPs do aviso. A senha do aviso de pagamento é gerada sozinha. O botão
     **Testar na Efí e cadastrar o aviso** confere as credenciais e cadastra o aviso de pagamento na Efí.
+  - **E-mail**: servidor SMTP, porta, segurança (SSL na 465 ou STARTTLS na 587), usuário, senha e remetente.
+    O botão **Mandar um e-mail de teste** manda um e-mail para quem está na administração.
 
 Os segredos salvos pela tela ficam cifrados no banco (AES-256-GCM) e nunca aparecem de volta: a tela só
 diz se estão gravados. A chave vem de `CONFIG_SECRET` ou, sem ela, do arquivo `.chave-config` criado na pasta
@@ -97,7 +125,18 @@ do banco (no Docker, dentro do volume). Um backup só do arquivo do banco não l
 basta cadastrar as credenciais de novo.
 
 O que for salvo na tela vale mais que o `.env`. Para voltar a usar o `.env`, use **Voltar aos valores do .env**
-(planos) ou **Apagar credenciais** (cobrança).
+(planos), **Apagar credenciais** (cobrança) ou **Apagar e-mail** (e-mail).
+
+### Envio de e-mail
+
+Sem e-mail configurado, o sistema funciona como antes: o cadastro entra direto, ninguém precisa confirmar
+o e-mail, e quem esqueceu a senha pede para a administração gerar o link em **Admin > Lojas**.
+
+Com o e-mail ligado (pela tela ou pelas variáveis `SMTP_`), as contas novas passam a confirmar o e-mail e
+**Esqueci minha senha** passa a mandar o link. Contas que já existiam, pessoas da equipe e quem administra
+não precisam confirmar. Para usar um Gmail, ative a verificação em duas etapas na conta Google, crie uma
+"senha de app" e use `smtp.gmail.com`, porta 465, SSL, o próprio Gmail como usuário e a senha de app.
+Para muitos e-mails por dia, um serviço como Brevo ou Amazon SES entrega melhor.
 
 ## Configuração
 
@@ -115,8 +154,9 @@ Todas as opções estão em `.env.example`. As principais:
 | `BILLING_PROVIDER` | `efi` para cobrar por Pix na Efí; `nenhum` (padrão) deixa o botão de assinar avisando que não está ligado |
 | `ADMIN_EMAILS` | Quem entra na área de administração (vazio: o primeiro dono de conta) |
 | `CONFIG_SECRET` | Chave para cifrar as credenciais salvas pela tela (vazio: arquivo `.chave-config` ao lado do banco) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Envio de e-mail (confirmação e nova senha). Vazio: sem e-mail |
 
-Planos e cobrança também se configuram pela área de administração, e o que for salvo lá vale mais que o `.env`.
+Planos, cobrança e e-mail também se configuram pela área de administração, e o que for salvo lá vale mais que o `.env`.
 
 Para dar ou tirar o Pro de uma loja na mão (cortesia, teste, acerto), sem pagamento, use **Admin > Lojas**
 ou a linha de comando:
@@ -180,6 +220,7 @@ avisar que o certificado usa um formato antigo.
 4. No `.env`: `PUBLIC_URL` com o domínio, `COOKIE_SECURE=true` e `TRUST_PROXY=true`.
 5. Backup do arquivo do banco (por exemplo, uma cópia diária do volume `cotafacil-dados`).
 6. Para cobrar o Pro: os passos da Efí acima.
+7. Para confirmar e-mail e mandar o link de nova senha: um e-mail com acesso SMTP (veja Envio de e-mail).
 
 Exemplo de Caddyfile:
 
@@ -193,16 +234,19 @@ cotafacil.seudominio.com.br {
 
 ```
 src/
-  core/         regras de negócio sem banco nem tela (dinheiro, comparação, WhatsApp, histórico, planos, segredos)
+  core/         regras de negócio sem banco nem tela (dinheiro, comparação, WhatsApp, histórico, planos,
+                segredos, datas, lista colada, planilha, economia)
   billing/      assinatura: serviço de pagamentos e a integração com o Pix da Efí
+  mail/         envio de e-mail por SMTP e os textos dos e-mails
   views/        páginas HTML
   app.js        rotas
   db.js         banco e migrações
   auth.js       senha, sessão e limite de tentativas de login
   repo.js       leitura de uma cotação
   history.js    grava e lê o histórico de preços
+  products.js   lista de produtos de cada loja
   config.js     planos e cobrança a partir das variáveis de ambiente
-  settings.js   planos e cobrança salvos na área de administração (valem mais que o .env)
+  settings.js   planos, cobrança e e-mail salvos na área de administração (valem mais que o .env)
   plano.js      script para mudar o plano de uma loja na mão
   efi-webhook.js  script para cadastrar o aviso de pagamento na Efí
   seed.js       conta de exemplo

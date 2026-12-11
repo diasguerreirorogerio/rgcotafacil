@@ -11,7 +11,7 @@ function quoteRepo(db) {
     prices: db.prepare(`SELECT p.invite_id, p.item_id, p.price_cents FROM prices p
                         JOIN invites i ON i.id = p.invite_id WHERE i.quote_id = ?`),
     picks: db.prepare('SELECT item_id, invite_id FROM picks WHERE quote_id = ?'),
-    byToken: db.prepare(`SELECT i.*, s.name, s.phone, q.title, q.status, q.user_id, u.shop_name
+    byToken: db.prepare(`SELECT i.*, s.name, s.phone, q.title, q.status, q.deadline_at, q.user_id, u.shop_name
                          FROM invites i JOIN suppliers s ON s.id = i.supplier_id
                          JOIN quotes q ON q.id = i.quote_id JOIN users u ON u.id = q.user_id
                          WHERE i.token = ?`),

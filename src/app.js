@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('node:path');
+const crypto = require('node:crypto');
 const express = require('express');
 const { hashPassword, verifyPassword, newToken, sessionStore, loginLimiter } = require('./auth');
 const { quoteRepo } = require('./repo');
@@ -14,6 +15,16 @@ const { billingService, BillingUnavailable } = require('./billing/service');
 const { settingsStore } = require('./settings');
 const { keyFor } = require('./core/secret');
 const { parseMoney, parseQty, UNITS } = require('./core/money');
+const { mailer, messages } = require('./mail');
+const { isEmail } = require('./mail/smtp');
+const { rememberProducts, listProducts } = require('./products');
+const { itemKey } = require('./core/history');
+const { parsePastedList } = require('./core/import');
+const { toCsv, csvMoney, csvNumber, fileName } = require('./core/csv');
+const { savingsSummary } = require('./core/savings');
+const {
+  spLocalToDate, toSqlUtc, sqlToDate, sqlToSpInput, spDeadlineText, spMonth, shiftMonth, spMonthRange, spDay, isMonth,
+} = require('./core/dates');
 const { page } = require('./views/layout');
 const v = require('./views/pages');
 
@@ -33,6 +44,7 @@ function createApp(db, config = {}) {
     // Intervalo mínimo entre consultas à Efí feitas pela tela do Pix.
     pixCheckMs: config.pixCheckMs ?? 10000,
   };
+  const HOUR = 60 * 60 * 1000;
   const app = express();
   const sessions = sessionStore(db, { days: cfg.sessionDays, secure: cfg.cookieSecure });
   const limiter = loginLimiter();
@@ -48,7 +60,11 @@ function createApp(db, config = {}) {
     },
     envProvider: config.billingProvider || null,
     efiTransport: config.efiTransport,
+    envMail: config.mail || null,
   });
+  // E-mails do sistema (nova senha e confirmação de e-mail). Sem configuração, ficam desligados.
+  const mail = mailer({ config: () => settings.mailConfig(), transport: config.mailTransport || null });
+  const resetLimiter = loginLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
   const ps = () => settings.planSettings();
   const billing = billingService(db, {
     provider: () => settings.provider(), plans: () => ps().plans, now: cfg.now, chargeMinutes: () => ps().chargeMinutes,
@@ -132,7 +148,41 @@ function createApp(db, config = {}) {
   const SEAT_MSG = 'O plano da loja não inclui mais este acesso. Peça para o dono da conta assinar um plano com mais acessos.';
   const baseUrl = (req) => cfg.publicUrl || `${req.protocol}://${req.get('host')}`;
   const today = () => new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
-  const needLogin = (req, res, next) => (req.user ? next() : res.redirect('/entrar'));
+  // Com o e-mail ligado, conta nova só usa o sistema depois de confirmar o e-mail. Quem administra não fica preso.
+  const mustConfirm = (user) => !!user && !user.email_confirmed_at && !user.isAdmin && mail.enabled();
+  const needUser = (req, res, next) => (req.user ? next() : res.redirect('/entrar'));
+  const needLogin = (req, res, next) => {
+    if (!req.user) return res.redirect('/entrar');
+    if (mustConfirm(req.user)) return res.redirect('/confirmar-email');
+    next();
+  };
+
+  // Links de uso único mandados por e-mail (ou gerados pelo admin). No banco fica só o hash.
+  const hashToken = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
+  const tokens = {
+    create(userId, kind, email, ttlMs) {
+      const now = cfg.now().getTime();
+      db.prepare('DELETE FROM email_tokens WHERE user_id = ? AND kind = ?').run(userId, kind);
+      const token = newToken(24);
+      db.prepare('INSERT INTO email_tokens (user_id, kind, token_hash, email, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(userId, kind, hashToken(token), email || '', now + ttlMs, now);
+      return token;
+    },
+    find(token, kind) {
+      return db.prepare('SELECT * FROM email_tokens WHERE token_hash = ? AND kind = ? AND expires_at > ?')
+        .get(hashToken(token), kind, cfg.now().getTime()) || null;
+    },
+    lastSent(userId, kind) {
+      const r = db.prepare('SELECT MAX(created_at) AS t FROM email_tokens WHERE user_id = ? AND kind = ?').get(userId, kind);
+      return r && r.t ? r.t : 0;
+    },
+  };
+  const sendConfirmation = async (req, user) => {
+    const token = tokens.create(user.id, 'confirmar', user.email, 3 * 24 * HOUR);
+    const link = `${baseUrl(req)}/email/confirmar/${token}`;
+    await mail.send({ to: user.email, ...messages.confirm({ name: user.name, shop: user.shop_name, link }) });
+  };
+  const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && isEmail(e);
   const notFound = (req, res) => send(res, { title: 'Não encontrado', user: req.user, body: v.notFound() }, 404);
 
   app.get('/saude', (req, res) => res.json({ ok: true }));
@@ -171,7 +221,7 @@ function createApp(db, config = {}) {
     send(res, { title: 'Criar conta', body: v.authPage({ mode: 'cadastro' }) });
   });
 
-  app.post('/cadastro', (req, res) => {
+  app.post('/cadastro', wrap(async (req, res) => {
     if (!cfg.allowSignup) return res.redirect('/entrar');
     const values = {
       name: clean(req.body.name, 80), shop_name: clean(req.body.shop_name, 80), email: clean(req.body.email, 120).toLowerCase(),
@@ -179,14 +229,148 @@ function createApp(db, config = {}) {
     const password = String(req.body.password || '');
     let error = null;
     if (!values.name || !values.shop_name) error = 'Preencha seu nome e o nome da loja.';
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) error = 'Confira o e-mail.';
+    else if (!validEmail(values.email)) error = 'Confira o e-mail.';
     else if (password.length < 8) error = 'A senha precisa ter pelo menos 8 caracteres.';
     else if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(values.email)) error = 'Já existe uma conta com esse e-mail.';
     if (error) return send(res, { title: 'Criar conta', body: v.authPage({ mode: 'cadastro', error, values }) }, 400);
     const r = db.prepare('INSERT INTO users (name, shop_name, email, password_hash) VALUES (?, ?, ?, ?)')
       .run(values.name, values.shop_name, values.email, hashPassword(password));
     sessions.login(res, r.lastInsertRowid);
-    res.redirect('/cotacoes');
+    if (!mail.enabled()) return res.redirect('/cotacoes');
+    try {
+      await sendConfirmation(req, { id: r.lastInsertRowid, ...values });
+      res.redirect('/confirmar-email');
+    } catch (err) {
+      console.error(err);
+      res.redirect('/confirmar-email?falhou=1');
+    }
+  }));
+
+  // ---------- Confirmação de e-mail ----------
+
+  const confirmPage = (req, res, extra = {}, status = 200) => send(res, {
+    title: 'Confirme seu e-mail', user: req.user, bare: true,
+    body: v.confirmEmailPage({ email: req.user.email, ...extra }),
+  }, status);
+  const CONFIRM_MSG = {
+    enviado: 'Mandamos um link novo. Confira a caixa de entrada e o spam.',
+    trocado: 'E-mail trocado. Mandamos o link para o endereço novo.',
+  };
+
+  app.get('/confirmar-email', needUser, (req, res) => {
+    if (!mustConfirm(req.user)) return res.redirect('/cotacoes');
+    confirmPage(req, res, {
+      sent: CONFIRM_MSG[req.query.ok] || null,
+      error: req.query.falhou ? 'Não deu para mandar o e-mail agora. Tente mandar de novo em alguns minutos.' : null,
+    });
+  });
+
+  app.post('/confirmar-email/reenviar', needUser, wrap(async (req, res) => {
+    if (!mustConfirm(req.user)) return res.redirect('/cotacoes');
+    const wait = 60 * 1000 - (cfg.now().getTime() - tokens.lastSent(req.user.id, 'confirmar'));
+    if (wait > 0) return confirmPage(req, res, { error: `Acabamos de mandar. Espere ${Math.ceil(wait / 1000)} segundos para pedir outro.` }, 429);
+    try {
+      await sendConfirmation(req, req.user);
+      res.redirect(303, '/confirmar-email?ok=enviado');
+    } catch (err) {
+      console.error(err);
+      res.redirect(303, '/confirmar-email?falhou=1');
+    }
+  }));
+
+  // Quem digitou o e-mail errado no cadastro corrige aqui.
+  app.post('/confirmar-email/trocar', needUser, wrap(async (req, res) => {
+    if (!mustConfirm(req.user)) return res.redirect('/cotacoes');
+    const email = clean(req.body.email, 120).toLowerCase();
+    let error = null;
+    if (!validEmail(email)) error = 'Confira o e-mail.';
+    else if (email !== req.user.email.toLowerCase() && db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) error = 'Já existe uma conta com esse e-mail.';
+    if (error) return confirmPage(req, res, { error, newEmail: email }, 400);
+    db.prepare('UPDATE users SET email = ? WHERE id = ?').run(email, req.user.id);
+    try {
+      await sendConfirmation(req, { ...req.user, email });
+      res.redirect(303, '/confirmar-email?ok=trocado');
+    } catch (err) {
+      console.error(err);
+      res.redirect(303, '/confirmar-email?falhou=1');
+    }
+  }));
+
+  // O link do e-mail. Funciona mesmo sem estar logado (pode abrir no celular).
+  app.get('/email/confirmar/:token', (req, res) => {
+    const row = tokens.find(req.params.token, 'confirmar');
+    const user = row && db.prepare('SELECT id, email FROM users WHERE id = ?').get(row.user_id);
+    const ok = !!user && user.email.toLowerCase() === row.email.toLowerCase();
+    if (ok) {
+      db.prepare(`UPDATE users SET email_confirmed_at = COALESCE(email_confirmed_at, datetime('now')) WHERE id = ?`).run(user.id);
+      db.prepare(`DELETE FROM email_tokens WHERE user_id = ? AND kind = 'confirmar'`).run(user.id);
+    }
+    send(res, { title: ok ? 'E-mail confirmado' : 'Link vencido', bare: true, body: v.confirmDonePage({ ok, loggedIn: !!req.user }) }, ok ? 200 : 410);
+  });
+
+  // ---------- Esqueci minha senha ----------
+
+  const forgotPage = (req, res, extra = {}, status = 200) => send(res, {
+    title: 'Esqueci minha senha', body: v.forgotPage({ mailOn: mail.enabled(), ...extra }),
+  }, status);
+
+  app.get('/esqueci-senha', (req, res) => forgotPage(req, res));
+
+  app.post('/esqueci-senha', wrap(async (req, res) => {
+    const email = clean(req.body.email, 120).toLowerCase();
+    if (!mail.enabled()) return forgotPage(req, res, { email }, 503);
+    if (!validEmail(email)) return forgotPage(req, res, { email, error: 'Confira o e-mail.' }, 400);
+    if (resetLimiter.blocked(req.ip, email)) return forgotPage(req, res, { email, error: 'Muitos pedidos. Espere alguns minutos e tente de novo.' }, 429);
+    resetLimiter.fail(req.ip, email);
+    const user = db.prepare('SELECT id, name, email FROM users WHERE email = ?').get(email);
+    if (user) {
+      const token = tokens.create(user.id, 'senha', user.email, HOUR);
+      const link = `${baseUrl(req)}/nova-senha/${token}`;
+      try {
+        await mail.send({ to: user.email, ...messages.reset({ name: user.name, email: user.email, link }) });
+      } catch (err) {
+        console.error(err);
+        return forgotPage(req, res, { email, error: 'Não deu para mandar o e-mail agora. Tente de novo em alguns minutos.' }, 502);
+      }
+    }
+    // A resposta é a mesma com ou sem conta, para ninguém descobrir quais e-mails estão cadastrados.
+    forgotPage(req, res, { sent: email });
+  }));
+
+  const resetRow = (token) => {
+    const row = tokens.find(token, 'senha');
+    const user = row && db.prepare('SELECT id, name, email, owner_id FROM users WHERE id = ?').get(row.user_id);
+    return user ? { row, user } : null;
+  };
+
+  app.get('/nova-senha/:token', (req, res) => {
+    const r = resetRow(req.params.token);
+    send(res, { title: 'Nova senha', body: v.resetPage({ valid: !!r, email: r && r.user.email }) }, r ? 200 : 410);
+  });
+
+  app.post('/nova-senha/:token', (req, res) => {
+    const r = resetRow(req.params.token);
+    if (!r) return send(res, { title: 'Nova senha', body: v.resetPage({ valid: false }) }, 410);
+    const password = String(req.body.password || '');
+    let error = null;
+    if (password.length < 8) error = 'A senha precisa ter pelo menos 8 caracteres.';
+    else if (password !== String(req.body.password2 || '')) error = 'As duas senhas não são iguais.';
+    if (error) return send(res, { title: 'Nova senha', body: v.resetPage({ valid: true, email: r.user.email, error }) }, 400);
+    db.transaction(() => {
+      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(password), r.user.id);
+      // Link que chegou por e-mail também prova que o e-mail é dela.
+      if (r.row.email && r.row.email.toLowerCase() === r.user.email.toLowerCase()) {
+        db.prepare(`UPDATE users SET email_confirmed_at = COALESCE(email_confirmed_at, datetime('now')) WHERE id = ?`).run(r.user.id);
+      }
+      // Sai de todos os aparelhos onde a senha antiga estava logada.
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(r.user.id);
+      db.prepare(`DELETE FROM email_tokens WHERE user_id = ? AND kind = 'senha'`).run(r.user.id);
+    })();
+    resetLimiter.reset(req.ip, r.user.email);
+    limiter.reset(req.ip, r.user.email);
+    if (!seatOk(r.user)) return res.redirect('/entrar');
+    sessions.login(res, r.user.id);
+    res.redirect('/cotacoes?ok=senha');
   });
 
   app.post('/sair', (req, res) => {
@@ -202,20 +386,25 @@ function createApp(db, config = {}) {
         (SELECT COUNT(*) FROM invites i WHERE i.quote_id = q.id) AS invited,
         (SELECT COUNT(*) FROM invites i WHERE i.quote_id = q.id AND i.responded_at IS NOT NULL) AS responded
       FROM quotes q WHERE q.user_id = ? ORDER BY q.id DESC`).all(req.user.account_id);
-    send(res, { title: 'Cotações', user: req.user, body: v.quotesList({ quotes, account: accountInfo(req.user.account_id) }) });
+    send(res, {
+      title: 'Cotações', user: req.user, flash: req.query.ok === 'senha' ? 'Senha nova salva.' : null,
+      body: v.quotesList({ quotes, account: accountInfo(req.user.account_id) }),
+    });
   });
 
+  // Conta e cria na mesma transação, para duas abas não passarem do limite juntas.
+  // fill(id) roda dentro da transação, para copiar itens e fornecedores. Devolve o id, ou null no limite do plano.
+  const createQuote = (accountId, title, fill) => db.transaction(() => {
+    if (!accountInfo(accountId).canCreate) return null;
+    const r = db.prepare('INSERT INTO quotes (user_id, title) VALUES (?, ?)').run(accountId, title);
+    db.prepare(`INSERT INTO usage (account_id, month, quotes_created) VALUES (?, ?, 1)
+      ON CONFLICT(account_id, month) DO UPDATE SET quotes_created = quotes_created + 1`).run(accountId, monthKey(cfg.now()));
+    if (fill) fill(r.lastInsertRowid);
+    return r.lastInsertRowid;
+  })();
+
   app.post('/cotacoes', needLogin, (req, res) => {
-    const title = clean(req.body.title, 100) || 'Cotação sem nome';
-    const accountId = req.user.account_id;
-    // Conta e cria na mesma transação, para duas abas não passarem do limite juntas.
-    const id = db.transaction(() => {
-      if (!accountInfo(accountId).canCreate) return null;
-      const r = db.prepare('INSERT INTO quotes (user_id, title) VALUES (?, ?)').run(accountId, title);
-      db.prepare(`INSERT INTO usage (account_id, month, quotes_created) VALUES (?, ?, 1)
-        ON CONFLICT(account_id, month) DO UPDATE SET quotes_created = quotes_created + 1`).run(accountId, monthKey(cfg.now()));
-      return r.lastInsertRowid;
-    })();
+    const id = createQuote(req.user.account_id, clean(req.body.title, 100) || 'Cotação sem nome');
     if (!id) return res.redirect('/planos?motivo=limite');
     res.redirect(`/cotacoes/${id}`);
   });
@@ -230,14 +419,98 @@ function createApp(db, config = {}) {
   };
   const back = (req, res, suffix = '') => res.redirect(`/cotacoes/${req.data.quote.id}${suffix}`);
   const cmpOf = (data) => compare(data.items, data.offers, data.picks);
+  // Avisos que voltam para a tela da cotação depois de uma ação (?ok=... ou ?erro=...).
+  const QUOTE_OK = {
+    repetida: 'Cotação nova criada com a mesma lista. Confira e mande os convites.',
+    importados: (n) => (n === 1 ? '1 item adicionado da lista colada.' : `${n} itens adicionados da lista colada.`),
+    adicionados: (n) => (n === 1 ? '1 produto adicionado da sua lista.' : `${n} produtos adicionados da sua lista.`),
+    prazo: 'Prazo salvo. Ele aparece no convite e no link de cada fornecedor.',
+    semprazo: 'Prazo tirado. Os links aceitam respostas enquanto a cotação estiver aberta.',
+  };
+  const QUOTE_ERR = {
+    prazo: 'Confira a data e a hora do prazo. Ela precisa ser no futuro.',
+    lista: 'Não achamos nenhum produto no texto colado. Ponha um produto por linha.',
+    nada: 'Marque pelo menos um produto da lista.',
+  };
   const quotePage = (req, res, tab, body) => {
     const cmp = cmpOf(req.data);
-    send(res, { title: req.data.quote.title, user: req.user, body: [v.quoteHeader(req.data, cmp, tab), body(cmp)] });
+    const okMsg = QUOTE_OK[req.query.ok];
+    const flash = typeof okMsg === 'function' ? okMsg(Number(req.query.n) || 0) : okMsg || null;
+    const error = QUOTE_ERR[req.query.erro] || null;
+    send(res, {
+      title: req.data.quote.title, user: req.user, flash,
+      body: [v.quoteHeader(req.data, cmp, tab, { now: cfg.now() }), error ? v.errorBox(error) : '', body(cmp)],
+    });
   };
+  const deadlinePassed = (quote) => !!quote.deadline_at && sqlToDate(quote.deadline_at) <= cfg.now();
 
   app.get('/cotacoes/:id', needLogin, loadQuote, (req, res) => {
     const book = db.prepare('SELECT id, name FROM suppliers WHERE user_id = ? ORDER BY name').all(req.user.account_id);
-    quotePage(req, res, 'lista', () => v.quoteEdit(req.data, { baseUrl: baseUrl(req), book, shop: req.user.shop_name }));
+    const inQuote = new Set(req.data.items.map((it) => itemKey(it.name, it.unit)));
+    const products = listProducts(db, req.user.account_id).filter((p) => !inQuote.has(p.item_key));
+    quotePage(req, res, 'lista', () => v.quoteEdit(req.data, {
+      baseUrl: baseUrl(req), book, shop: req.user.shop_name, products,
+      deadline: { input: sqlToSpInput(req.data.quote.deadline_at), text: spDeadlineText(req.data.quote.deadline_at), passed: deadlinePassed(req.data.quote) },
+    }));
+  });
+
+  // Prazo para os fornecedores responderem. Depois dele, o link para de aceitar respostas.
+  app.post('/cotacoes/:id/prazo', needLogin, loadQuote, (req, res) => {
+    if (req.body.acao === 'tirar') {
+      db.prepare('UPDATE quotes SET deadline_at = NULL WHERE id = ?').run(req.data.quote.id);
+      return back(req, res, '?ok=semprazo');
+    }
+    const when = spLocalToDate(req.body.deadline);
+    if (!when || when <= cfg.now()) return back(req, res, '?erro=prazo#prazo');
+    db.prepare('UPDATE quotes SET deadline_at = ? WHERE id = ?').run(toSqlUtc(when), req.data.quote.id);
+    back(req, res, '?ok=prazo');
+  });
+
+  // Cotação nova com a mesma lista (e, se marcado, os mesmos fornecedores, com links novos).
+  app.post('/cotacoes/:id/repetir', needLogin, loadQuote, (req, res) => {
+    const { quote, items, invites } = req.data;
+    const withSuppliers = req.body.fornecedores === 'on';
+    const title = clean(`${quote.title} (nova)`, 100);
+    const id = createQuote(req.user.account_id, title, (newId) => {
+      const ins = db.prepare('INSERT INTO items (quote_id, name, qty, unit, position) VALUES (?, ?, ?, ?, ?)');
+      items.forEach((it, i) => ins.run(newId, it.name, it.qty, it.unit, i + 1));
+      if (withSuppliers) {
+        const inv = db.prepare('INSERT OR IGNORE INTO invites (quote_id, supplier_id, token) VALUES (?, ?, ?)');
+        for (const i of invites) inv.run(newId, i.supplier_id, newToken());
+      }
+    });
+    if (!id) return res.redirect('/planos?motivo=limite');
+    res.redirect(`/cotacoes/${id}?ok=repetida`);
+  });
+
+  const addItems = (quoteId, accountId, list) => {
+    const pos = db.prepare('SELECT COALESCE(MAX(position), 0) AS p FROM items WHERE quote_id = ?').get(quoteId).p;
+    const ins = db.prepare('INSERT INTO items (quote_id, name, qty, unit, position) VALUES (?, ?, ?, ?, ?)');
+    db.transaction(() => { list.forEach((it, i) => ins.run(quoteId, it.name, it.qty, it.unit, pos + i + 1)); })();
+    rememberProducts(db, accountId, list);
+  };
+
+  // Lista colada do bloco de notas, do WhatsApp ou de uma planilha.
+  app.post('/cotacoes/:id/itens/colar', needLogin, loadQuote, (req, res) => {
+    const { items } = parsePastedList(String(req.body.lista || '').slice(0, 50000));
+    if (!items.length) return back(req, res, '?erro=lista');
+    addItems(req.data.quote.id, req.user.account_id, items);
+    back(req, res, `?ok=importados&n=${items.length}`);
+  });
+
+  // Produtos marcados na lista de produtos da loja.
+  app.post('/cotacoes/:id/itens/da-lista', needLogin, loadQuote, (req, res) => {
+    const picked = [].concat(req.body.pick || []).map(Number).filter(Number.isInteger).slice(0, 500);
+    const qtys = req.body.qty && typeof req.body.qty === 'object' ? req.body.qty : {};
+    const get = db.prepare('SELECT * FROM products WHERE id = ? AND account_id = ?');
+    const list = [];
+    for (const pid of new Set(picked)) {
+      const p = get.get(pid, req.user.account_id);
+      if (p) list.push({ name: p.name, unit: p.unit, qty: parseQty(qtys[`p${pid}`]) ?? p.qty });
+    }
+    if (!list.length) return back(req, res, '?erro=nada');
+    addItems(req.data.quote.id, req.user.account_id, list);
+    back(req, res, `?ok=adicionados&n=${list.length}`);
   });
 
   app.post('/cotacoes/:id/titulo', needLogin, loadQuote, (req, res) => {
@@ -275,6 +548,7 @@ function createApp(db, config = {}) {
       const pos = db.prepare('SELECT COALESCE(MAX(position), 0) + 1 AS p FROM items WHERE quote_id = ?').get(req.data.quote.id).p;
       db.prepare('INSERT INTO items (quote_id, name, qty, unit, position) VALUES (?, ?, ?, ?, ?)')
         .run(req.data.quote.id, name, qty, unit, pos);
+      rememberProducts(db, req.user.account_id, [{ name, qty, unit }]);
     }
     back(req, res);
   });
@@ -283,6 +557,7 @@ function createApp(db, config = {}) {
     // Os campos usam chaves como "i12" para o parser não transformar em lista.
     const input = req.body.items && typeof req.body.items === 'object' ? req.body.items : {};
     const update = db.prepare('UPDATE items SET name = ?, qty = ?, unit = ? WHERE id = ? AND quote_id = ?');
+    const changed = [];
     db.transaction(() => {
       for (const it of req.data.items) {
         const row = input[`i${it.id}`];
@@ -291,8 +566,10 @@ function createApp(db, config = {}) {
         const qty = parseQty(row.qty) ?? it.qty;
         const unit = UNITS.includes(row.unit) ? row.unit : it.unit;
         update.run(name, qty, unit, it.id, req.data.quote.id);
+        if (name !== it.name || qty !== it.qty || unit !== it.unit) changed.push({ name, qty, unit });
       }
     })();
+    rememberProducts(db, req.user.account_id, changed);
     back(req, res);
   });
 
@@ -331,6 +608,34 @@ function createApp(db, config = {}) {
     const lastPaid = lastPaidFor(db, req.user.account_id, { excludeQuoteId: quote.id, until: quote.closed_at });
     const alerts = priceAlerts(items, offers, lastPaid, pct);
     quotePage(req, res, 'comparacao', (cmp) => v.comparison(req.data, cmp, { alerts, pct }));
+  });
+
+  const sendCsv = (res, name, rows) => {
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store' });
+    res.send(toCsv(rows));
+  };
+
+  // Comparação em planilha: um preço por fornecedor e o escolhido de cada item.
+  app.get('/cotacoes/:id/comparacao.csv', needLogin, loadQuote, (req, res) => {
+    const { quote, offers, items } = req.data;
+    const cmp = cmpOf(req.data);
+    const byId = new Map(offers.map((o) => [o.id, o]));
+    const rows = [['Produto', 'Quantidade', 'Unidade', ...offers.map((o) => `Preço ${o.name}`), 'Comprar de', 'Preço escolhido', 'Subtotal']];
+    for (const row of cmp.perItem) {
+      const ch = row.choice;
+      rows.push([
+        row.item.name, csvNumber(row.item.qty), row.item.unit, ...offers.map((o) => csvMoney(row.prices[o.id])),
+        ch ? byId.get(ch.offerId).name : '', ch ? csvMoney(ch.price) : '', ch ? csvMoney(Math.round(ch.price * row.item.qty)) : '',
+      ]);
+    }
+    rows.push(['Total cotado', '', '', ...cmp.perSupplier.map((sp) => csvMoney(sp.total)), '', '', csvMoney(cmp.split)]);
+    if (offers.length) {
+      rows.push([]);
+      rows.push(['Fornecedor', 'Prazo de entrega', 'Pagamento', 'Observação']);
+      for (const o of offers) rows.push([o.name, o.delivery, o.payment, o.note]);
+    }
+    if (!items.length) rows.push(['A lista está vazia.']);
+    sendCsv(res, fileName(`cotacao-${quote.title}`), rows);
   });
 
   // Escolhe de qual fornecedor comprar um item. Escolher o menor preço volta ao automático.
@@ -401,6 +706,77 @@ function createApp(db, config = {}) {
   app.get('/historico', needLogin, (req, res) => {
     const products = productSummary(historyRows(db, req.user.account_id));
     send(res, { title: 'Histórico de preços', user: req.user, body: v.historyIndex({ products }) });
+  });
+
+  app.get('/historico.csv', needLogin, (req, res) => {
+    const rows = [['Data', 'Cotação', 'Produto', 'Unidade', 'Quantidade', 'Fornecedor', 'Preço', 'Comprado']];
+    for (const r of historyRows(db, req.user.account_id)) {
+      const d = sqlToDate(r.recorded_at).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+      rows.push([d, r.quote_title, r.item_name, r.unit, csvNumber(r.qty), r.supplier_name, csvMoney(r.price_cents), r.bought ? 'sim' : 'não']);
+    }
+    sendCsv(res, 'historico-de-precos.csv', rows);
+  });
+
+  // ---------- Economia ----------
+
+  app.get('/economia', needLogin, (req, res) => {
+    const current = spMonth(cfg.now());
+    const month = isMonth(req.query.mes) && req.query.mes <= current ? req.query.mes : current;
+    const first = shiftMonth(month, -5);
+    const [from] = spMonthRange(first);
+    const [, to] = spMonthRange(month);
+    const rows = db.prepare('SELECT * FROM price_history WHERE account_id = ? AND recorded_at >= ? AND recorded_at < ? ORDER BY recorded_at, id')
+      .all(req.user.account_id, from, to);
+    const byMonth = new Map();
+    for (const r of rows) {
+      const m = spMonth(sqlToDate(r.recorded_at));
+      if (!byMonth.has(m)) byMonth.set(m, []);
+      byMonth.get(m).push(r);
+    }
+    const months = [];
+    for (let i = 5; i >= 0; i--) {
+      const m = shiftMonth(month, -i);
+      months.push({ month: m, ...savingsSummary(byMonth.get(m) || []) });
+    }
+    send(res, {
+      title: 'Economia', user: req.user,
+      body: v.savingsPage({ month, current, summary: months[months.length - 1], months }),
+    });
+  });
+
+  // ---------- Lista de produtos ----------
+
+  const productsPage = (req, res, extra = {}, status = 200) => send(res, {
+    title: 'Produtos', user: req.user, body: v.productsPage({ products: listProducts(db, req.user.account_id), ...extra }),
+  }, status);
+
+  app.get('/produtos', needLogin, (req, res) => productsPage(req, res));
+
+  app.post('/produtos', needLogin, (req, res) => {
+    const name = clean(req.body.name, 120);
+    const unit = UNITS.includes(req.body.unit) ? req.body.unit : 'unidade';
+    if (name) rememberProducts(db, req.user.account_id, [{ name, unit, qty: parseQty(req.body.qty) ?? 1 }]);
+    res.redirect('/produtos');
+  });
+
+  app.post('/produtos/:pid', needLogin, (req, res) => {
+    const p = db.prepare('SELECT * FROM products WHERE id = ? AND account_id = ?').get(Number(req.params.pid), req.user.account_id);
+    if (!p) return res.redirect('/produtos');
+    const name = clean(req.body.name, 120) || p.name;
+    const unit = UNITS.includes(req.body.unit) ? req.body.unit : p.unit;
+    const qty = parseQty(req.body.qty) ?? p.qty;
+    const key = itemKey(name, unit);
+    db.transaction(() => {
+      // Se o nome novo já existe na lista, os dois viram um só.
+      db.prepare('DELETE FROM products WHERE account_id = ? AND item_key = ? AND id != ?').run(req.user.account_id, key, p.id);
+      db.prepare('UPDATE products SET name = ?, unit = ?, qty = ?, item_key = ? WHERE id = ?').run(name, unit, qty, key, p.id);
+    })();
+    res.redirect('/produtos');
+  });
+
+  app.post('/produtos/:pid/excluir', needLogin, (req, res) => {
+    db.prepare('DELETE FROM products WHERE id = ? AND account_id = ?').run(Number(req.params.pid), req.user.account_id);
+    res.redirect('/produtos');
   });
 
   app.get('/historico/produto', needLogin, (req, res) => {
@@ -548,8 +924,9 @@ function createApp(db, config = {}) {
     else if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(inv.email)) error = 'Já existe uma conta com esse e-mail.';
     if (error) return send(res, { title: 'Entrar na equipe', body: v.joinPage({ invite: inv, error, name }) }, 400);
     const uid = db.transaction(() => {
-      const r = db.prepare('INSERT INTO users (name, shop_name, email, password_hash, owner_id) VALUES (?, ?, ?, ?, ?)')
-        .run(name, inv.shop_name, inv.email, hashPassword(password), inv.account_id);
+      // O dono da loja mandou o convite para este e-mail: conta como confirmado.
+      const r = db.prepare(`INSERT INTO users (name, shop_name, email, password_hash, owner_id, email_confirmed_at)
+        VALUES (?, ?, ?, ?, ?, datetime('now'))`).run(name, inv.shop_name, inv.email, hashPassword(password), inv.account_id);
       db.prepare('DELETE FROM team_invites WHERE id = ?').run(inv.id);
       return r.lastInsertRowid;
     })();
@@ -568,6 +945,9 @@ function createApp(db, config = {}) {
     ambiente: 'Cobrança salva. Como o ambiente mudou, envie o Client ID, o Client Secret e o certificado deste ambiente.',
     apagado: 'Cobrança apagada da tela. Agora vale o que estiver no arquivo .env do servidor.',
     loja: 'Plano da loja alterado.',
+    email: 'E-mail salvo.',
+    email_apagado: 'E-mail apagado da tela. Agora vale o que estiver no arquivo .env do servidor.',
+    confirmado: 'E-mail da loja marcado como confirmado.',
   };
   const webhookBase = (req) => `${baseUrl(req)}/cobranca/efi`;
 
@@ -578,19 +958,65 @@ function createApp(db, config = {}) {
     const month = monthKey(cfg.now());
     const quotes = (db.prepare('SELECT SUM(quotes_created) AS n FROM usage WHERE month = ?').get(month) || {}).n || 0;
     const paid = db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS total FROM payments
-      WHERE status = 'paga' AND paid_at >= ?`).get(`${month}-01 03:00:00`);
+      WHERE status = 'paga' AND paid_at >= ?`).get(spMonthRange(month)[0]);
+    // Contas novas por dia nos últimos 30 dias (dia de São Paulo).
+    const now = cfg.now();
+    const days = [];
+    for (let i = 29; i >= 0; i--) days.push({ day: spDay(new Date(now.getTime() - i * 24 * HOUR)), n: 0 });
+    const index = new Map(days.map((d, i) => [d.day, i]));
+    const recent = db.prepare('SELECT created_at FROM users WHERE owner_id IS NULL AND created_at >= ?')
+      .all(toSqlUtc(new Date(now.getTime() - 31 * 24 * HOUR)));
+    for (const u of recent) {
+      const i = index.get(spDay(sqlToDate(u.created_at)));
+      if (i != null) days[i].n++;
+    }
+    const proShops = db.prepare(`SELECT u.id, u.shop_name, u.email, s.current_period_end FROM users u JOIN subscriptions s ON s.account_id = u.id
+      WHERE u.owner_id IS NULL AND s.plan = 'pro' ORDER BY s.current_period_end IS NOT NULL, s.current_period_end`).all()
+      .filter((sh) => billing.planOf(sh.id) === 'pro');
+    const pixPaid = db.prepare(`SELECT p.amount_cents, p.paid_at, p.days, u.shop_name FROM payments p JOIN users u ON u.id = p.account_id
+      WHERE p.status = 'paga' ORDER BY p.paid_at DESC, p.id DESC LIMIT 20`).all();
+    const allPaid = db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS total FROM payments WHERE status = 'paga'`).get();
+    const unconfirmed = db.prepare('SELECT COUNT(*) AS c FROM users WHERE owner_id IS NULL AND email_confirmed_at IS NULL').get().c;
     send(res, {
       title: 'Administração', user: req.user,
-      body: v.adminHome({ conf, shops: owners.length, pro, quotes, paid, efi: settings.efiView() }),
+      body: v.adminHome({
+        conf, shops: owners.length, pro, quotes, paid, efi: settings.efiView(), mail: settings.mailView(),
+        days, proShops, pixPaid, allPaid, unconfirmed,
+      }),
     });
   });
 
   const settingsPage = (req, res, extra = {}, status = 200) => send(res, {
     title: 'Configurações', user: req.user,
     body: v.adminSettings({
-      conf: ps(), efi: settings.efiView(), webhookUrl: webhookBase(req), saved: ADMIN_OK[req.query.ok] || null, ...extra,
+      conf: ps(), efi: settings.efiView(), mail: settings.mailView(), adminEmail: req.user.email,
+      webhookUrl: webhookBase(req), saved: ADMIN_OK[req.query.ok] || null, ...extra,
     }),
   }, status);
+
+  // E-mail que manda os links de nova senha e de confirmação.
+  app.post('/admin/configuracoes/email', needLogin, adminOnly, (req, res) => {
+    const r = settings.saveMail(req.body);
+    if (r.error) return settingsPage(req, res, { mailError: r.error, mailValues: req.body }, 400);
+    res.redirect(303, '/admin/configuracoes?ok=email#email');
+  });
+
+  app.post('/admin/configuracoes/email/apagar', needLogin, adminOnly, (req, res) => {
+    settings.clearMail();
+    res.redirect(303, '/admin/configuracoes?ok=email_apagado#email');
+  });
+
+  app.post('/admin/configuracoes/email/testar', needLogin, adminOnly, wrap(async (req, res) => {
+    if (!settings.mailConfig()) {
+      return settingsPage(req, res, { mailError: 'O envio de e-mail não está ligado. Preencha e salve os dados antes de testar.' }, 409);
+    }
+    try {
+      await mail.send({ to: req.user.email, ...messages.test() });
+    } catch (err) {
+      return settingsPage(req, res, { mailError: `Não deu para mandar: ${err.message}` }, 502);
+    }
+    settingsPage(req, res, { mailResult: `E-mail de teste enviado para ${req.user.email}. Confira a caixa de entrada e o spam.` });
+  }));
 
   app.get('/admin/configuracoes', needLogin, adminOnly, (req, res) => settingsPage(req, res));
 
@@ -643,17 +1069,33 @@ function createApp(db, config = {}) {
     settingsPage(req, res, { pixResult: 'Tudo certo: a Efí aceitou as credenciais e o aviso de pagamento foi cadastrado.' });
   }));
 
-  app.get('/admin/lojas', needLogin, adminOnly, (req, res) => {
+  const shopsPage = (req, res, extra = {}) => {
     const month = monthKey(cfg.now());
-    const shops = db.prepare(`SELECT u.id, u.name, u.shop_name, u.email, u.created_at,
+    const shops = db.prepare(`SELECT u.id, u.name, u.shop_name, u.email, u.created_at, u.email_confirmed_at,
         (SELECT COUNT(*) FROM users m WHERE m.owner_id = u.id) AS members,
         (SELECT quotes_created FROM usage g WHERE g.account_id = u.id AND g.month = ?) AS quotes
       FROM users u WHERE u.owner_id IS NULL ORDER BY u.id`).all(month)
       .map((s) => ({ ...s, planId: billing.planOf(s.id), sub: billing.subOf(s.id) }));
     send(res, {
       title: 'Lojas', user: req.user,
-      body: v.adminShops({ shops, plans: ps().plans, saved: ADMIN_OK[req.query.ok] || null }),
+      body: v.adminShops({ shops, plans: ps().plans, saved: ADMIN_OK[req.query.ok] || null, mailOn: mail.enabled(), ...extra }),
     });
+  };
+
+  app.get('/admin/lojas', needLogin, adminOnly, (req, res) => shopsPage(req, res));
+
+  // Link de nova senha para o admin mandar pelo WhatsApp (serve mesmo sem e-mail configurado).
+  app.post('/admin/lojas/:id/senha', needLogin, adminOnly, (req, res) => {
+    const shop = db.prepare('SELECT id, name, shop_name FROM users WHERE id = ? AND owner_id IS NULL').get(Number(req.params.id));
+    if (!shop) return notFound(req, res);
+    const token = tokens.create(shop.id, 'senha', '', 24 * HOUR);
+    shopsPage(req, res, { resetLink: { shop, link: `${baseUrl(req)}/nova-senha/${token}` } });
+  });
+
+  app.post('/admin/lojas/:id/confirmar-email', needLogin, adminOnly, (req, res) => {
+    db.prepare(`UPDATE users SET email_confirmed_at = COALESCE(email_confirmed_at, datetime('now')) WHERE id = ? AND owner_id IS NULL`)
+      .run(Number(req.params.id));
+    res.redirect(303, '/admin/lojas?ok=confirmado');
   });
 
   app.post('/admin/lojas/:id/plano', needLogin, adminOnly, (req, res) => {
@@ -672,8 +1114,15 @@ function createApp(db, config = {}) {
 
   // ---------- Link do fornecedor (sem login) ----------
 
+  // Por que o link não aceita mais resposta: 'encerrada', 'prazo' ou null (aceita).
+  const closedReason = (invite) => {
+    if (invite.status !== 'aberta') return 'encerrada';
+    if (deadlinePassed(invite)) return 'prazo';
+    return null;
+  };
   const supplierPage = (req, res, data, extra = {}, status = 200) => send(res, {
-    title: `Cotação de ${data.invite.shop_name}`, bare: true, body: v.supplierForm(data, extra),
+    title: `Cotação de ${data.invite.shop_name}`, bare: true,
+    body: v.supplierForm(data, { closed: closedReason(data.invite), deadline: spDeadlineText(data.invite.deadline_at), ...extra }),
   }, status);
 
   app.get('/c/:token', (req, res) => {
@@ -686,7 +1135,7 @@ function createApp(db, config = {}) {
     const data = repo.byToken(req.params.token);
     if (!data) return notFound(req, res);
     const { invite, items } = data;
-    if (invite.status !== 'aberta') return supplierPage(req, res, data, {}, 409);
+    if (closedReason(invite)) return supplierPage(req, res, data, {}, 409);
     const input = req.body.price && typeof req.body.price === 'object' ? req.body.price : {};
     const prices = {};
     for (const it of items) {
