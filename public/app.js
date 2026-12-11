@@ -31,6 +31,25 @@
     if (msg && !window.confirm(msg)) e.preventDefault();
   });
 
+  // Certificado da Efí: o navegador lê o arquivo e manda o conteúdo num campo escondido.
+  document.querySelectorAll('input[type=file][data-b64]').forEach((input) => {
+    const form = input.form;
+    input.addEventListener('change', () => {
+      const target = form.elements[input.dataset.b64];
+      const nameField = form.elements[input.dataset.name];
+      target.value = '';
+      const file = input.files && input.files[0];
+      if (!file) return;
+      if (file.size > 64 * 1024) { window.alert('Este arquivo é grande demais para ser o certificado .p12 da Efí.'); input.value = ''; return; }
+      const reader = new FileReader();
+      reader.onload = () => {
+        target.value = String(reader.result).replace(/^data:[^,]*,/, '');
+        if (nameField) nameField.value = file.name;
+      };
+      reader.readAsDataURL(file);
+    });
+  });
+
   // Total ao vivo na tela do fornecedor.
   const form = document.querySelector('form[data-total]');
   if (form) {

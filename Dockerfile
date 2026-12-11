@@ -12,6 +12,8 @@ RUN npm ci --omit=dev && npm cache clean --force
 FROM node:22-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production
+# Certificados .p12 da Efí em formato antigo só abrem com o provedor legado do OpenSSL.
+ENV NODE_OPTIONS=--openssl-legacy-provider
 
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json package-lock.json ./

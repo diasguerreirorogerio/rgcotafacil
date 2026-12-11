@@ -46,16 +46,18 @@ function authPage({ mode, error, values = {}, allowSignup }) {
 function planBanner(account) {
   if (!account || !account.plansEnabled) return '';
   if (account.renew) {
-    return html`<p class="flash" role="status">Seu plano Pro vence em ${plural(Math.max(account.daysLeft, 0), 'dia', 'dias')}.
+    return html`<p class="flash" role="status">Seu plano ${account.limits.label} vence em ${plural(Math.max(account.daysLeft, 0), 'dia', 'dias')}.
       <a href="/planos">Renovar com Pix</a></p>`;
   }
   const l = account.limits;
   if (l.quotesPerMonth == null) return '';
   const left = Math.max(l.quotesPerMonth - account.used, 0);
+  const pro = account.proLabel || 'Pro';
+  const upsell = account.planId !== 'pro';
   return html`<p class="${left ? 'hint' : 'error'}">${left
-    ? `Plano Grátis: ${account.used} de ${l.quotesPerMonth} cotações usadas este mês.`
-    : `Você usou as ${l.quotesPerMonth} cotações do plano Grátis deste mês.`}
-    <a href="/planos">${left ? 'Ver o plano Pro' : 'Assinar o Pro para continuar'}</a></p>`;
+    ? `Plano ${l.label}: ${account.used} de ${l.quotesPerMonth} cotações usadas este mês.`
+    : `Você usou as ${l.quotesPerMonth} cotações do plano ${l.label} deste mês.`}
+    <a href="/planos">${upsell ? (left ? `Ver o plano ${pro}` : `Assinar o ${pro} para continuar`) : 'Ver planos'}</a></p>`;
 }
 
 function quotesList({ quotes, account }) {
@@ -431,8 +433,10 @@ function historyItem({ rows, stats }) {
 
 function planName(account) {
   if (!account.plansEnabled) return 'Sem limites';
-  return account.planId === 'pro' ? 'Pro' : 'Grátis';
+  return account.limits.label;
 }
+
+const quotesText = (n) => (n == null ? 'Cotações sem limite' : `${plural(n, 'cotação', 'cotações')} por mês`);
 
 function accountPage({ user, account, saved }) {
   const owner = !user.owner_id;
@@ -468,15 +472,16 @@ function plansPage({ account, plans, isOwner, billing, payments, limitHit, error
       <p class="hint">${isPro ? `Renovar soma mais ${pro.days} dias ao vencimento atual.` : `Cada pagamento libera ${pro.days} dias. Não há cobrança automática: perto do vencimento, aparece o aviso para renovar.`}</p>`;
   }
   return html`<div class="top"><div><h1>Planos</h1><p class="mute">Seu plano agora: <b>${planName(account)}</b>${isPro && account.daysLeft != null ? `, até ${fmtDate(account.sub.current_period_end)}` : ''}.</p></div></div>
-  ${limitHit ? html`<p class="error" role="alert">Você usou as ${free.quotesPerMonth} cotações do plano Grátis deste mês. Assine o Pro para criar mais, ou espere o mês que vem.</p>` : ''}
+  ${limitHit ? html`<p class="error" role="alert">Você usou as ${account.limits.quotesPerMonth} cotações do plano ${account.limits.label} deste mês. ${isPro ? 'Espere o mês que vem para criar mais.' : `Assine o ${pro.label} para criar mais, ou espere o mês que vem.`}</p>` : ''}
   ${error ? html`<p class="error" role="alert">${error}</p>` : ''}
   ${pending ? html`<p class="flash" role="status">Há um Pix gerado e ainda não pago. <a href="/planos/pagamento/${pending.id}">Ver o Pix</a></p>` : ''}
   <div class="plans">
     <div class="card plan${isPro ? '' : ' on'}"><h2>${free.label}</h2><p class="price">${R(0)}</p>
-      <ul><li>${free.quotesPerMonth} cotações por mês</li><li>${users(free.users)}</li><li>Histórico de preços e alerta de aumento</li></ul>
-      ${!isPro && account.plansEnabled ? html`<p class="mute">${account.used} de ${free.quotesPerMonth} usadas este mês.</p>` : ''}</div>
+      <ul><li>${quotesText(free.quotesPerMonth)}</li><li>${users(free.users)}</li><li>Histórico de preços e alerta de aumento</li></ul>
+      ${!isPro && account.plansEnabled && free.quotesPerMonth != null ? html`<p class="mute">${account.used} de ${free.quotesPerMonth} usadas este mês.</p>` : ''}</div>
     <div class="card plan${isPro ? ' on' : ''}"><h2>${pro.label}</h2><p class="price">${R(pro.priceCents)} <small>por ${pro.days} dias</small></p>
-      <ul><li>Cotações sem limite</li><li>${users(pro.users)}</li><li>Histórico de preços e alerta de aumento</li></ul>
+      <ul><li>${quotesText(pro.quotesPerMonth)}</li><li>${users(pro.users)}</li><li>Histórico de preços e alerta de aumento</li></ul>
+      ${isPro && account.plansEnabled && pro.quotesPerMonth != null ? html`<p class="mute">${account.used} de ${pro.quotesPerMonth} usadas este mês.</p>` : ''}
       ${action}
       ${billing ? html`<p class="hint">Pagamento por Pix (${billing}).</p>` : ''}</div>
   </div>
@@ -490,7 +495,7 @@ function paymentPage({ payment: p, plan, account, checked }) {
     <p class="mute">Plano ${plan ? plan.label : p.plan} por ${p.days} dias: <b>${R(p.amount_cents)}</b></p></div></div>`;
   if (p.status === 'paga') {
     return html`${head}<div class="card empty"><h2>Pagamento recebido</h2>
-      <p class="mute">Seu plano Pro vale até ${account.sub ? fmtDate(account.sub.current_period_end) : ''}.</p><a class="btn pri" href="/cotacoes">Voltar às cotações</a></div>`;
+      <p class="mute">Seu plano ${account.limits.label} vale até ${account.sub ? fmtDate(account.sub.current_period_end) : ''}.</p><a class="btn pri" href="/cotacoes">Voltar às cotações</a></div>`;
   }
   if (p.status === 'expirada') {
     return html`${head}<div class="card empty"><h2>Este Pix venceu</h2><p class="mute">Gere um novo para assinar.</p>
@@ -535,7 +540,7 @@ function teamPage({ account, members, invites, baseUrl, shop, error, values = {}
         <button class="pri" type="submit">Gerar convite</button>
       </form>
       <p class="hint">O sistema gera um link para você mandar. Nada é enviado por aqui. O link vale 7 dias.</p>
-      ${account.planId !== 'pro' && account.plansEnabled ? html`<p class="hint"><a href="/planos">Ver o plano Pro</a> para ter mais acessos.</p>` : ''}
+      ${account.planId !== 'pro' && account.plansEnabled ? html`<p class="hint"><a href="/planos">Ver o plano ${account.proLabel || 'Pro'}</a> para ter mais acessos.</p>` : ''}
     </aside>
   </div>`;
 }
@@ -557,7 +562,167 @@ function notFound() {
   return html`<div class="card empty"><h1>Página não encontrada</h1><p class="mute">O link pode estar errado ou a cotação foi excluída.</p></div>`;
 }
 
+// ---------- Administração ----------
+
+function adminNav(tab) {
+  const t = (id, href, label) => html`<a href="${href}"${tab === id ? html` aria-current="page"` : ''}>${label}</a>`;
+  return html`<nav class="tabs" aria-label="Administração">${t('inicio', '/admin', 'Início')}${t('lojas', '/admin/lojas', 'Lojas')}${t('config', '/admin/configuracoes', 'Configurações')}</nav>`;
+}
+
+const limitText = (n) => (n == null ? 'sem limite' : plural(n, 'cotação', 'cotações'));
+
+function billingStatus(efi) {
+  if (efi.active) return html`<span class="badge ok">Ligada</span> ${efi.label}${efi.source === 'env' ? ' (pelo arquivo .env)' : ''}`;
+  return html`<span class="badge">Desligada</span>${efi.error ? html` <span class="mute">${efi.error}</span>` : ''}`;
+}
+
+function adminHome({ conf, shops, pro, quotes, paid, efi }) {
+  const { gratis: g, pro: p } = conf.plans;
+  return html`<div class="top"><div><h1>Administração</h1><p class="mute">Visão geral do Cota Fácil neste servidor.</p></div></div>
+  ${adminNav('inicio')}
+  <div class="kpis">
+    <div class="card"><span class="lab">Lojas</span><b class="big">${shops}</b></div>
+    <div class="card"><span class="lab">No plano ${p.label}</span><b class="big">${pro}</b></div>
+    <div class="card"><span class="lab">Cotações criadas no mês</span><b class="big">${quotes}</b></div>
+    <div class="card"><span class="lab">Recebido no mês</span><b class="big">${R(paid.total)}</b><span class="mute small">${plural(paid.n, 'pagamento', 'pagamentos')}</span></div>
+  </div>
+  <div class="grid2">
+    <div class="card"><h2>Planos</h2>
+      ${conf.plansEnabled ? '' : html`<p class="error">Os limites estão desligados: todas as lojas usam sem limite.</p>`}
+      <ul class="plain">
+        <li><b>${g.label}</b>: grátis, ${limitText(g.quotesPerMonth)} por mês, ${plural(g.users, 'acesso', 'acessos')}</li>
+        <li><b>${p.label}</b>: ${R(p.priceCents)} a cada ${plural(p.days, 'dia', 'dias')}, ${limitText(p.quotesPerMonth)} por mês, ${plural(p.users, 'acesso', 'acessos')}</li>
+      </ul>
+      <a class="btn ghost" href="/admin/configuracoes">Mudar planos</a>
+    </div>
+    <aside class="card"><h2>Cobrança por Pix</h2><p>${billingStatus(efi)}</p>
+      <a class="btn ghost" href="/admin/configuracoes#cobranca">Configurar</a></aside>
+  </div>`;
+}
+
+function planFields(conf, values) {
+  // Com erro, o formulário volta com o que foi digitado; sem erro, com o que está valendo.
+  const g = values ? (values.gratis || {}) : null;
+  const p = values ? (values.pro || {}) : null;
+  const cg = conf.plans.gratis; const cp = conf.plans.pro;
+  const val = (raw, cur) => (values ? String(raw ?? '') : cur);
+  const q = (n) => (n == null ? '' : String(n));
+  const enabled = values ? (values.plans_enabled === 'on' || values.plans_enabled === 'true') : conf.plansEnabled;
+  return html`
+    <div class="plans">
+      <fieldset class="card plan"><legend>Plano grátis</legend>
+        <div class="stackform">
+          <label>Nome<input name="gratis[label]" required maxlength="30" value="${val(g && g.label, cg.label)}"></label>
+          <label>Cotações por mês<input name="gratis[quotes]" inputmode="numeric" pattern="[0-9]*" value="${val(g && g.quotes, q(cg.quotesPerMonth))}" placeholder="Sem limite"></label>
+          <label>Acessos (contando o dono)<input name="gratis[users]" inputmode="numeric" pattern="[0-9]*" required value="${val(g && g.users, String(cg.users))}"></label>
+        </div>
+      </fieldset>
+      <fieldset class="card plan"><legend>Plano pago</legend>
+        <div class="stackform">
+          <label>Nome<input name="pro[label]" required maxlength="30" value="${val(p && p.label, cp.label)}"></label>
+          <div class="two">
+            <label>Preço (R$)<input name="pro[price]" inputmode="decimal" required value="${val(p && p.price, centsToInput(cp.priceCents))}"></label>
+            <label>Cada pagamento libera (dias)<input name="pro[days]" inputmode="numeric" pattern="[0-9]*" required value="${val(p && p.days, String(cp.days))}"></label>
+          </div>
+          <label>Cotações por mês<input name="pro[quotes]" inputmode="numeric" pattern="[0-9]*" value="${val(p && p.quotes, q(cp.quotesPerMonth))}" placeholder="Sem limite"></label>
+          <label>Acessos (contando o dono)<input name="pro[users]" inputmode="numeric" pattern="[0-9]*" required value="${val(p && p.users, String(cp.users))}"></label>
+        </div>
+      </fieldset>
+    </div>
+    <div class="two">
+      <label>Avisar para renovar quantos dias antes<input name="renew_days" inputmode="numeric" pattern="[0-9]*" required value="${val(values && values.renew_days, String(conf.renewWindowDays))}"></label>
+      <label>Validade do Pix gerado (minutos)<input name="charge_minutes" inputmode="numeric" pattern="[0-9]*" required value="${val(values && values.charge_minutes, String(conf.chargeMinutes))}"></label>
+    </div>
+    <label class="check"><input type="checkbox" name="plans_enabled"${enabled ? html` checked` : ''}> Aplicar os limites dos planos (desmarcado, todas as lojas usam sem limite)</label>`;
+}
+
+function adminSettings({ conf, efi, webhookUrl, saved, planError, planValues, pixError, pixResult }) {
+  const secretField = (name, label, has, type = 'password') => html`<label>${label}
+    <input name="${name}" type="${type}" autocomplete="off" spellcheck="false" placeholder="${has ? '•••••• (gravado; deixe em branco para manter)' : ''}"></label>`;
+  return html`<div class="top"><div><h1>Configurações</h1><p class="mute">O que mudar aqui vale na hora, sem reiniciar o servidor.</p></div></div>
+  ${adminNav('config')}
+  ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}
+
+  <section class="card" id="planos"><h2>Planos</h2>
+    <p class="mute">${conf.savedAt ? `Salvos aqui em ${fmtDateTime(conf.savedAt)}.` : 'Ainda valem os valores do arquivo .env do servidor. Ao salvar, passam a valer os desta tela.'}
+      Cotações por mês em branco quer dizer sem limite. Quem já pagou mantém os dias que comprou; o novo preço vale para os próximos pagamentos.</p>
+    ${planError ? html`<p class="error" role="alert">${planError}</p>` : ''}
+    <form method="post" action="/admin/configuracoes/planos" class="stackform">
+      ${planFields(conf, planValues)}
+      <div class="acts"><button class="pri" type="submit">Salvar planos</button></div>
+    </form>
+    ${conf.savedAt ? html`<form method="post" action="/admin/configuracoes/planos/padrao" data-confirm="Voltar os planos aos valores do arquivo .env?" class="acts end">
+      <button class="sm ghost" type="submit">Voltar aos valores do .env</button></form>` : ''}
+  </section>
+
+  <section class="card" id="cobranca"><h2>Cobrança por Pix (Efí)</h2>
+    <p>${billingStatus(efi)}</p>
+    ${efi.source === 'env' ? html`<p class="mute">Hoje a cobrança vem do arquivo .env do servidor. Se salvar aqui, passa a valer o que estiver nesta tela.</p>` : ''}
+    ${pixError ? html`<p class="error" role="alert">${pixError}</p>` : ''}
+    ${pixResult ? html`<p class="flash" role="status">${pixResult}</p>` : ''}
+    <form method="post" action="/admin/configuracoes/pix" class="stackform" autocomplete="off">
+      <div class="two">
+        <label>Cobrança<select name="mode">
+          <option value="nenhum"${efi.mode !== 'efi' ? html` selected` : ''}>Desligada</option>
+          <option value="efi"${efi.mode === 'efi' ? html` selected` : ''}>Pix pela Efí</option></select></label>
+        <label>Ambiente<select name="ambiente">
+          <option value="homologacao"${efi.sandbox ? html` selected` : ''}>Homologação (testes, sem dinheiro de verdade)</option>
+          <option value="producao"${efi.sandbox ? '' : html` selected`}>Produção</option></select></label>
+      </div>
+      <p class="hint">Credenciais e certificado são diferentes em cada ambiente. Ao trocar de ambiente, os gravados são apagados.</p>
+      <div class="two">
+        ${secretField('client_id', 'Client ID', efi.has.clientId)}
+        ${secretField('client_secret', 'Client Secret', efi.has.clientSecret)}
+      </div>
+      <div class="two">
+        <label>Certificado .p12
+          <input type="file" accept=".p12,.pfx" data-b64="cert" data-name="cert_name">
+          <input type="hidden" name="cert"><input type="hidden" name="cert_name">
+          <small class="mute">${efi.has.cert ? `Já enviado${efi.certName ? `: ${efi.certName}` : ''}. Escolha outro só para trocar.` : 'Baixe na Efí, em API > Aplicações, e escolha o arquivo aqui.'}</small>
+        </label>
+        ${secretField('cert_password', 'Senha do certificado (se tiver)', efi.has.certPassword)}
+      </div>
+      <div class="two">
+        <label>Chave Pix que recebe<input name="pix_key" maxlength="77" value="${efi.pixKey}" spellcheck="false"></label>
+        <label>Só aceitar aviso destes IPs (opcional)<input name="webhook_ips" value="${efi.webhookIps}" placeholder="34.193.116.226"></label>
+      </div>
+      <p class="hint">Endereço do aviso de pagamento: <code>${webhookUrl}</code>. O botão Testar cadastra esse endereço na Efí com a senha de segurança, que o sistema gera e guarda sozinho.</p>
+      <p class="hint">Os segredos ficam guardados cifrados e nunca aparecem de volta nesta tela.</p>
+      <div class="acts"><button class="pri" type="submit">Salvar cobrança</button></div>
+    </form>
+    <div class="acts end">
+      <form method="post" action="/admin/configuracoes/pix/testar"><button class="ghost" type="submit">Testar na Efí e cadastrar o aviso</button></form>
+      ${efi.saved ? html`<form method="post" action="/admin/configuracoes/pix/apagar" data-confirm="Apagar as credenciais da Efí gravadas por esta tela?"><button class="sm ghost danger" type="submit">Apagar credenciais</button></form>` : ''}
+    </div>
+  </section>`;
+}
+
+function adminShops({ shops, plans, saved }) {
+  const rows = shops.map((s) => {
+    const label = plans[s.planId] ? plans[s.planId].label : s.planId;
+    const until = s.planId === 'pro' && s.sub ? (s.sub.current_period_end ? `até ${fmtDate(s.sub.current_period_end)}` : 'sem vencimento') : '';
+    return html`<tr>
+      <td data-l="Loja"><b>${s.shop_name}</b><br><span class="mute small">${s.name} · ${s.email}</span></td>
+      <td data-l="Plano">${label} <span class="mute small">${until}</span></td>
+      <td class="n" data-l="Cotações no mês">${s.quotes || 0}</td>
+      <td class="n" data-l="Acessos">${s.members + 1}</td>
+      <td data-l="Mudar plano"><div class="acts">
+        <form method="post" action="/admin/lojas/${s.id}/plano" class="acts"><input type="hidden" name="acao" value="pro_dias">
+          <input name="dias" inputmode="numeric" pattern="[0-9]*" value="30" class="days" aria-label="Dias de ${plans.pro.label} para ${s.shop_name}">
+          <button class="sm" type="submit">Dar dias de ${plans.pro.label}</button></form>
+        <form method="post" action="/admin/lojas/${s.id}/plano"><input type="hidden" name="acao" value="pro_sem_fim"><button class="sm ghost" type="submit">${plans.pro.label} sem vencimento</button></form>
+        <form method="post" action="/admin/lojas/${s.id}/plano" data-confirm="Voltar ${s.shop_name} para o plano ${plans.gratis.label}?"><input type="hidden" name="acao" value="gratis"><button class="sm ghost" type="submit">Voltar ao ${plans.gratis.label}</button></form>
+      </div></td></tr>`;
+  });
+  return html`<div class="top"><div><h1>Lojas</h1><p class="mute">Mude o plano de uma loja na mão, sem pagamento (cortesia, teste ou acerto).</p></div></div>
+  ${adminNav('lojas')}
+  ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}
+  <div class="card"><div class="scroll"><table class="stack"><thead><tr><th>Loja</th><th>Plano</th><th class="n">Cotações no mês</th><th class="n">Acessos</th><th>Mudar plano</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>
+    <p class="hint">Dar dias soma ao vencimento atual (ou conta de hoje, se já venceu).</p></div>`;
+}
+
 module.exports = {
   authPage, quotesList, quoteHeader, quoteEdit, comparison, orders, printOrder, supplierForm, suppliersBook, notFound,
-  historyIndex, historyItem, accountPage, plansPage, paymentPage, teamPage, joinPage,
+  historyIndex, historyItem, accountPage, plansPage, paymentPage, teamPage, joinPage, adminHome, adminSettings, adminShops,
 };

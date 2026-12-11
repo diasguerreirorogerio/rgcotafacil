@@ -157,3 +157,15 @@ tr.paid td{background:var(--accs)}
 .l4 polyline{stroke:#9b59b6}.l4 circle,.lg.l4 i{fill:#9b59b6;background:#9b59b6}
 .l5 polyline{stroke:#b8860b}.l5 circle,.lg.l5 i{fill:#b8860b;background:#b8860b}
 @media(max-width:560px){.pix{grid-template-columns:minmax(0,1fr)}.qr{justify-self:center}}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:18px;margin-bottom:18px}
+.kpis .card + .card{margin-top:0}
+.kpis .big{display:block}
+ul.plain{list-style:none;padding:0;margin:8px 0 14px}
+ul.plain li{padding:4px 0}
+fieldset.plan{margin:0}
+fieldset.plan legend{font-weight:700;font-size:18px;padding:0 6px}
+label.check{display:flex;gap:10px;align-items:center;font-size:15px;color:var(--ink)}
+label.check input{width:auto;min-height:0;margin:0}
+input.days{width:72px;min-height:36px}
+code{font:13px/1.4 ui-monospace,monospace;overflow-wrap:anywhere}
+section.card{scroll-margin-top:16px}

@@ -75,7 +75,9 @@ const safeEqual = (a, b) => {
  */
 function efiProvider(cfg, { transport, now = () => Date.now() } = {}) {
   const host = cfg.sandbox ? HOSTS.homologacao : HOSTS.producao;
-  const send = transport || httpsTransport({ host, pfx: fs.readFileSync(cfg.certPath), passphrase: cfg.certPassword });
+  // O certificado vem do arquivo (EFI_CERT_PATH) ou já lido, quando foi enviado pela área de administração.
+  const pfx = cfg.certPfx || (transport ? null : fs.readFileSync(cfg.certPath));
+  const send = transport || httpsTransport({ host, pfx, passphrase: cfg.certPassword || undefined });
   let token = null;
 
   async function getToken() {
@@ -154,6 +156,13 @@ function efiProvider(cfg, { transport, now = () => Date.now() } = {}) {
       return list.filter((p) => p && p.txid).map((p) => ({
         txid: String(p.txid), amountCents: parseMoney(p.valor), endToEndId: p.endToEndId ? String(p.endToEndId) : null,
       }));
+    },
+
+    /** Confere se as credenciais e o certificado funcionam (pede um token à Efí). */
+    async check() {
+      token = null;
+      await getToken();
+      return true;
     },
 
     /** Cadastra a URL do aviso para a chave Pix (sem mTLS no seu servidor; a proteção é o hmac na URL). */

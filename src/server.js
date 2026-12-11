@@ -3,10 +3,15 @@
 const { openDb } = require('./db');
 const { createApp } = require('./app');
 const { billingConfigFromEnv } = require('./config');
+const { keyFor } = require('./core/secret');
 
 const env = process.env;
-const db = openDb(env.DATABASE_PATH || 'data/cotafacil.db');
+const dbPath = env.DATABASE_PATH || 'data/cotafacil.db';
+const db = openDb(dbPath);
 const app = createApp(db, {
+  // Chave dos segredos salvos na área de administração (CONFIG_SECRET, ou arquivo ao lado do banco).
+  secretKey: keyFor({ secret: env.CONFIG_SECRET, dbPath }),
+  adminEmails: String(env.ADMIN_EMAILS || '').split(','),
   allowSignup: env.ALLOW_SIGNUP !== 'false',
   publicUrl: env.PUBLIC_URL || '',
   cookieSecure: env.COOKIE_SECURE === 'true',

@@ -18,7 +18,14 @@ function newTxid() {
 
 class BillingUnavailable extends Error {}
 
-function billingService(db, { provider = null, plans, now = () => new Date(), chargeMinutes = 60 } = {}) {
+/**
+ * provider, plans e chargeMinutes podem ser valores ou funções: com funções, uma mudança feita na
+ * área de administração vale na hora, sem reiniciar.
+ */
+function billingService(db, { provider: providerOpt = null, plans: plansOpt, now = () => new Date(), chargeMinutes: minutesOpt = 60 } = {}) {
+  const value = (v) => (typeof v === 'function' ? v() : v);
+  const getProvider = () => value(providerOpt) || null;
+  const getPlans = () => value(plansOpt);
   const q = {
     sub: db.prepare('SELECT * FROM subscriptions WHERE account_id = ?'),
     upsertSub: db.prepare(`INSERT INTO subscriptions (account_id, plan, current_period_end, source, updated_at)
@@ -37,6 +44,9 @@ function billingService(db, { provider = null, plans, now = () => new Date(), ch
 
   /** Cria (ou reaproveita, se ainda vale) a cobrança Pix do plano. Devolve a linha de payments. */
   async function startCharge(accountId, planId = 'pro') {
+    const provider = getProvider();
+    const plans = getPlans();
+    const chargeMinutes = value(minutesOpt);
     if (!provider) throw new BillingUnavailable('A cobrança ainda não está ligada a um meio de pagamento.');
     const plan = plans[planId];
     if (!plan || !(plan.priceCents > 0)) throw new Error('Plano sem preço.');
@@ -82,6 +92,7 @@ function billingService(db, { provider = null, plans, now = () => new Date(), ch
 
   /** Consulta na Efí uma cobrança pendente; ativa se foi paga, encerra se venceu. Devolve a linha atualizada. */
   async function refresh(payment) {
+    const provider = getProvider();
     if (!payment || payment.status !== 'pendente' || !provider) return payment;
     const c = await provider.getCharge(payment.txid);
     if (c.state === 'paga') confirmPaid(payment.txid, c);
@@ -96,6 +107,7 @@ function billingService(db, { provider = null, plans, now = () => new Date(), ch
    * vem de uma consulta à própria Efí, para um aviso falso não ativar plano.
    */
   async function handleWebhook(items) {
+    const provider = getProvider();
     let activated = 0;
     for (const it of items) {
       const p = q.byTxid.get(it.txid);
@@ -112,8 +124,16 @@ function billingService(db, { provider = null, plans, now = () => new Date(), ch
     q.upsertSub.run(accountId, planId, end, 'manual');
   }
 
+  /** Soma dias de cortesia ao plano (a partir do vencimento atual, ou de agora se já venceu). */
+  function addDays(accountId, planId, days) {
+    const sub = subOf(accountId);
+    const currentEnd = sub && sub.plan === planId ? sub.current_period_end : null;
+    q.upsertSub.run(accountId, planId, extendPeriod(currentEnd, now(), days), 'manual');
+  }
+
   return {
-    provider, subOf, planOf, startCharge, confirmPaid, refresh, handleWebhook, setManual,
+    get provider() { return getProvider(); },
+    subOf, planOf, startCharge, confirmPaid, refresh, handleWebhook, setManual, addDays,
     payment: (id, accountId) => q.payment.get(id, accountId),
     recentPayments: (accountId, n = 5) => q.recent.all(accountId, n),
   };

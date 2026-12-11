@@ -11,6 +11,8 @@ const {
   defaultPlans, monthKey, canCreateQuote, seatAllowed, shouldRenew, daysLeft,
 } = require('./core/plans');
 const { billingService, BillingUnavailable } = require('./billing/service');
+const { settingsStore } = require('./settings');
+const { keyFor } = require('./core/secret');
 const { parseMoney, parseQty, UNITS } = require('./core/money');
 const { page } = require('./views/layout');
 const v = require('./views/pages');
@@ -24,35 +26,47 @@ function createApp(db, config = {}) {
     cookieSecure: config.cookieSecure ?? false,
     sessionDays: config.sessionDays ?? 30,
     trustProxy: config.trustProxy ?? false,
-    plansEnabled: config.plansEnabled ?? true,
-    plans: config.plans || defaultPlans(),
     now: config.now || (() => new Date()),
-    chargeMinutes: config.chargeMinutes ?? 60,
-    renewWindowDays: config.renewWindowDays ?? 5,
     inviteDays: config.inviteDays ?? 7,
+    // Quem entra na área de administração. Vazio: o primeiro dono de conta cadastrado.
+    adminEmails: (config.adminEmails || []).map((e) => String(e).trim().toLowerCase()).filter(Boolean),
   };
   const app = express();
   const sessions = sessionStore(db, { days: cfg.sessionDays, secure: cfg.cookieSecure });
   const limiter = loginLimiter();
   const repo = quoteRepo(db);
+  // Planos e cobrança: o que foi salvo na área de administração vale mais que o .env.
+  const settings = settingsStore(db, {
+    key: config.secretKey || keyFor({}),
+    defaults: {
+      plans: config.plans || defaultPlans(),
+      plansEnabled: config.plansEnabled ?? true,
+      renewWindowDays: config.renewWindowDays ?? 5,
+      chargeMinutes: config.chargeMinutes ?? 60,
+    },
+    envProvider: config.billingProvider || null,
+    efiTransport: config.efiTransport,
+  });
+  const ps = () => settings.planSettings();
   const billing = billingService(db, {
-    provider: config.billingProvider || null, plans: cfg.plans, now: cfg.now, chargeMinutes: cfg.chargeMinutes,
+    provider: () => settings.provider(), plans: () => ps().plans, now: cfg.now, chargeMinutes: () => ps().chargeMinutes,
   });
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
   // Situação do plano da loja de quem está logado.
   const UNLIMITED = { id: 'livre', label: 'Sem limites', quotesPerMonth: null, users: Infinity, priceCents: 0 };
   const accountInfo = (accountId) => {
+    const conf = ps();
     const sub = billing.subOf(accountId);
     const planId = billing.planOf(accountId);
-    const limits = cfg.plansEnabled ? cfg.plans[planId] : UNLIMITED;
+    const limits = conf.plansEnabled ? conf.plans[planId] : UNLIMITED;
     const used = (db.prepare('SELECT quotes_created FROM usage WHERE account_id = ? AND month = ?')
       .get(accountId, monthKey(cfg.now())) || {}).quotes_created || 0;
     const members = db.prepare('SELECT COUNT(*) AS c FROM users WHERE owner_id = ?').get(accountId).c;
     return {
-      planId, limits, sub, used, members, plansEnabled: cfg.plansEnabled,
+      planId, limits, sub, used, members, plansEnabled: conf.plansEnabled, proLabel: conf.plans.pro.label,
       daysLeft: daysLeft(sub, cfg.now()),
-      renew: cfg.plansEnabled && shouldRenew(sub, cfg.now(), cfg.renewWindowDays),
+      renew: conf.plansEnabled && shouldRenew(sub, cfg.now(), conf.renewWindowDays),
       canCreate: canCreateQuote(limits, used),
     };
   };
@@ -99,12 +113,20 @@ function createApp(db, config = {}) {
   // Acesso extra de uma loja que voltou ao plano Grátis fica bloqueado até a loja assinar de novo.
   app.use((req, res, next) => {
     if (req.user && !seatOk(req.user)) { req.user = null; req.seatBlocked = true; }
+    if (req.user) req.user.isAdmin = isAdmin(req.user);
     next();
   });
 
+  function isAdmin(user) {
+    if (!user || user.owner_id) return false;
+    if (cfg.adminEmails.length) return cfg.adminEmails.includes(String(user.email).toLowerCase());
+    const first = db.prepare('SELECT id FROM users WHERE owner_id IS NULL ORDER BY id LIMIT 1').get();
+    return !!first && first.id === user.id;
+  }
+
   const send = (res, opts, status = 200) => res.status(status).type('html').send(String(page(opts)));
   const ownerOnly = (req, res, next) => (req.user.owner_id ? res.redirect('/planos') : next());
-  const SEAT_MSG = 'O plano da loja não inclui mais este acesso. Peça para o dono da conta assinar o plano Pro.';
+  const SEAT_MSG = 'O plano da loja não inclui mais este acesso. Peça para o dono da conta assinar um plano com mais acessos.';
   const baseUrl = (req) => cfg.publicUrl || `${req.protocol}://${req.get('host')}`;
   const today = () => new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
   const needLogin = (req, res, next) => (req.user ? next() : res.redirect('/entrar'));
@@ -409,7 +431,7 @@ function createApp(db, config = {}) {
     send(res, {
       title: 'Planos', user: req.user,
       body: v.plansPage({
-        account, plans: cfg.plans, isOwner: !req.user.owner_id, billing: billing.provider ? billing.provider.label : null,
+        account, plans: ps().plans, isOwner: !req.user.owner_id, billing: billing.provider ? billing.provider.label : null,
         payments: billing.recentPayments(req.user.account_id), limitHit: req.query.motivo === 'limite', ...extra,
       }),
     }, status);
@@ -418,7 +440,7 @@ function createApp(db, config = {}) {
   app.get('/planos', needLogin, (req, res) => plansPage(req, res));
 
   app.post('/planos/assinar', needLogin, ownerOnly, wrap(async (req, res) => {
-    if (!cfg.plansEnabled) return res.redirect('/planos');
+    if (!ps().plansEnabled) return res.redirect('/planos');
     try {
       const p = await billing.startCharge(req.user.account_id, 'pro');
       res.redirect(303, `/planos/pagamento/${p.id}`);
@@ -441,7 +463,7 @@ function createApp(db, config = {}) {
   app.get('/planos/pagamento/:pid', needLogin, loadPayment, (req, res) => {
     send(res, {
       title: 'Pagar com Pix', user: req.user,
-      body: v.paymentPage({ payment: req.payment, plan: cfg.plans[req.payment.plan], account: accountInfo(req.user.account_id), checked: req.query.verificado }),
+      body: v.paymentPage({ payment: req.payment, plan: ps().plans[req.payment.plan], account: accountInfo(req.user.account_id), checked: req.query.verificado }),
     });
   });
 
@@ -471,9 +493,9 @@ function createApp(db, config = {}) {
     const acc = accountInfo(req.user.account_id);
     const pending = db.prepare('SELECT COUNT(*) AS c FROM team_invites WHERE account_id = ? AND expires_at > ?').get(req.user.account_id, Date.now()).c;
     let error = null;
-    if (acc.members + pending + 1 >= acc.limits.users) error = acc.planId === 'pro' || !cfg.plansEnabled
+    if (acc.members + pending + 1 >= acc.limits.users) error = acc.limits.users > 1
       ? `O plano ${acc.limits.label} permite até ${acc.limits.users} acessos, contando o seu.`
-      : 'O plano Grátis tem só o seu acesso. Assine o Pro para chamar mais pessoas.';
+      : `O plano ${acc.limits.label} tem só o seu acesso. Assine o ${ps().plans.pro.label} para chamar mais pessoas.`;
     else if (!name) error = 'Preencha o nome.';
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) error = 'Confira o e-mail.';
     else if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) error = 'Já existe uma conta com esse e-mail.';
@@ -523,6 +545,119 @@ function createApp(db, config = {}) {
     })();
     sessions.login(res, uid);
     res.redirect('/cotacoes');
+  });
+
+  // ---------- Administração (só para quem administra o sistema) ----------
+
+  // Para os outros, a área nem aparece: responde como página que não existe.
+  const adminOnly = (req, res, next) => (req.user && req.user.isAdmin ? next() : notFound(req, res));
+  const ADMIN_OK = {
+    planos: 'Planos salvos. Já valem para todas as lojas.',
+    padrao: 'Planos voltaram aos valores do arquivo .env do servidor.',
+    pix: 'Cobrança salva.',
+    ambiente: 'Cobrança salva. Como o ambiente mudou, envie o Client ID, o Client Secret e o certificado deste ambiente.',
+    apagado: 'Cobrança apagada da tela. Agora vale o que estiver no arquivo .env do servidor.',
+    loja: 'Plano da loja alterado.',
+  };
+  const webhookBase = (req) => `${baseUrl(req)}/cobranca/efi`;
+
+  app.get('/admin', needLogin, adminOnly, (req, res) => {
+    const conf = ps();
+    const owners = db.prepare('SELECT id FROM users WHERE owner_id IS NULL').all();
+    const pro = owners.filter((o) => billing.planOf(o.id) === 'pro').length;
+    const month = monthKey(cfg.now());
+    const quotes = (db.prepare('SELECT SUM(quotes_created) AS n FROM usage WHERE month = ?').get(month) || {}).n || 0;
+    const paid = db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS total FROM payments
+      WHERE status = 'paga' AND paid_at >= ?`).get(`${month}-01 03:00:00`);
+    send(res, {
+      title: 'Administração', user: req.user,
+      body: v.adminHome({ conf, shops: owners.length, pro, quotes, paid, efi: settings.efiView() }),
+    });
+  });
+
+  const settingsPage = (req, res, extra = {}, status = 200) => send(res, {
+    title: 'Configurações', user: req.user,
+    body: v.adminSettings({
+      conf: ps(), efi: settings.efiView(), webhookUrl: webhookBase(req), saved: ADMIN_OK[req.query.ok] || null, ...extra,
+    }),
+  }, status);
+
+  app.get('/admin/configuracoes', needLogin, adminOnly, (req, res) => settingsPage(req, res));
+
+  app.post('/admin/configuracoes/planos', needLogin, adminOnly, (req, res) => {
+    const r = settings.savePlans(req.body);
+    if (r.error) return settingsPage(req, res, { planError: r.error, planValues: req.body }, 400);
+    res.redirect(303, '/admin/configuracoes?ok=planos');
+  });
+
+  app.post('/admin/configuracoes/planos/padrao', needLogin, adminOnly, (req, res) => {
+    settings.resetPlans();
+    res.redirect(303, '/admin/configuracoes?ok=padrao');
+  });
+
+  app.post('/admin/configuracoes/pix', needLogin, adminOnly, (req, res) => {
+    const r = settings.saveEfi(req.body);
+    // Os segredos digitados não voltam para a tela, nem quando dá erro.
+    if (r.error) return settingsPage(req, res, { pixError: r.error }, 400);
+    res.redirect(303, `/admin/configuracoes?ok=${r.switched ? 'ambiente' : 'pix'}#cobranca`);
+  });
+
+  app.post('/admin/configuracoes/pix/apagar', needLogin, adminOnly, (req, res) => {
+    settings.clearEfi();
+    res.redirect(303, '/admin/configuracoes?ok=apagado#cobranca');
+  });
+
+  // Confere as credenciais na Efí e cadastra o endereço do aviso de pagamento.
+  app.post('/admin/configuracoes/pix/testar', needLogin, adminOnly, wrap(async (req, res) => {
+    const t = settings.webhookTarget();
+    if (!t.provider || typeof t.provider.check !== 'function') {
+      return settingsPage(req, res, { pixError: 'A cobrança pela Efí não está ligada. Preencha e salve os dados antes de testar.' }, 409);
+    }
+    try {
+      await t.provider.check();
+    } catch (err) {
+      return settingsPage(req, res, { pixError: `A Efí não aceitou: ${err.message.replace(/^Efí: /, '')}` }, 502);
+    }
+    const base = webhookBase(req);
+    if (t.source !== 'tela' || !t.hmac) {
+      return settingsPage(req, res, { pixResult: 'As credenciais funcionam. O aviso de pagamento destas credenciais do .env se cadastra com npm run efi:webhook.' });
+    }
+    if (!base.startsWith('https://')) {
+      return settingsPage(req, res, { pixResult: 'As credenciais funcionam. O aviso de pagamento só pode ser cadastrado com o sistema em https (preencha PUBLIC_URL).' });
+    }
+    try {
+      await t.provider.registerWebhook(`${base}?hmac=${encodeURIComponent(t.hmac)}&ignorar=`);
+    } catch (err) {
+      return settingsPage(req, res, { pixError: `As credenciais funcionam, mas a Efí não cadastrou o aviso de pagamento: ${err.message.replace(/^Efí: /, '')}` }, 502);
+    }
+    settingsPage(req, res, { pixResult: 'Tudo certo: a Efí aceitou as credenciais e o aviso de pagamento foi cadastrado.' });
+  }));
+
+  app.get('/admin/lojas', needLogin, adminOnly, (req, res) => {
+    const month = monthKey(cfg.now());
+    const shops = db.prepare(`SELECT u.id, u.name, u.shop_name, u.email, u.created_at,
+        (SELECT COUNT(*) FROM users m WHERE m.owner_id = u.id) AS members,
+        (SELECT quotes_created FROM usage g WHERE g.account_id = u.id AND g.month = ?) AS quotes
+      FROM users u WHERE u.owner_id IS NULL ORDER BY u.id`).all(month)
+      .map((s) => ({ ...s, planId: billing.planOf(s.id), sub: billing.subOf(s.id) }));
+    send(res, {
+      title: 'Lojas', user: req.user,
+      body: v.adminShops({ shops, plans: ps().plans, saved: ADMIN_OK[req.query.ok] || null }),
+    });
+  });
+
+  app.post('/admin/lojas/:id/plano', needLogin, adminOnly, (req, res) => {
+    const shop = db.prepare('SELECT id FROM users WHERE id = ? AND owner_id IS NULL').get(Number(req.params.id));
+    if (!shop) return notFound(req, res);
+    const action = String(req.body.acao || '');
+    if (action === 'gratis') billing.setManual(shop.id, 'gratis', null);
+    else if (action === 'pro_sem_fim') billing.setManual(shop.id, 'pro', null);
+    else if (action === 'pro_dias') {
+      const days = Number(req.body.dias);
+      if (!(Number.isInteger(days) && days > 0 && days <= 3660)) return res.redirect(303, '/admin/lojas');
+      billing.addDays(shop.id, 'pro', days);
+    }
+    res.redirect(303, '/admin/lojas?ok=loja');
   });
 
   // ---------- Link do fornecedor (sem login) ----------
