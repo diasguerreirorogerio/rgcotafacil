@@ -134,7 +134,9 @@ No Docker: `docker compose run --rm app node src/plano.js email@loja.com pro 30`
 O sistema usa a API Pix da Efí: cria uma cobrança imediata (`PUT /v2/cob/:txid`), mostra o QR Code
 (`GET /v2/loc/:id/qrcode`) e recebe o aviso de pagamento pelo webhook. O aviso só diz qual cobrança olhar:
 o sistema confirma consultando a própria Efí (`GET /v2/cob/:txid`) antes de liberar o plano, então um aviso
-falso não ativa nada. O botão "Já paguei, verificar" faz a mesma consulta, caso o aviso atrase.
+falso não ativa nada. A tela do Pix mostra quanto tempo falta e confere sozinha a cada 5 segundos (no máximo
+uma consulta à Efí a cada 10 segundos por cobrança); quando o pagamento chega, ela muda para "Pagamento
+recebido". O servidor também confere todas as cobranças pendentes a cada 2 minutos, caso um aviso se perca.
 Documentação da Efí: https://dev.efipay.com.br/docs/api-pix
 
 O jeito mais simples é pela tela: **Admin > Configurações > Cobrança por Pix (Efí)**. Preencha os dados

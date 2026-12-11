@@ -22,7 +22,7 @@ class BillingUnavailable extends Error {}
  * provider, plans e chargeMinutes podem ser valores ou funções: com funções, uma mudança feita na
  * área de administração vale na hora, sem reiniciar.
  */
-function billingService(db, { provider: providerOpt = null, plans: plansOpt, now = () => new Date(), chargeMinutes: minutesOpt = 60 } = {}) {
+function billingService(db, { provider: providerOpt = null, plans: plansOpt, now = () => new Date(), chargeMinutes: minutesOpt = 60, checkGapMs = 10000 } = {}) {
   const value = (v) => (typeof v === 'function' ? v() : v);
   const getProvider = () => value(providerOpt) || null;
   const getPlans = () => value(plansOpt);
@@ -37,6 +37,7 @@ function billingService(db, { provider: providerOpt = null, plans: plansOpt, now
     openPayment: db.prepare(`SELECT * FROM payments WHERE account_id = ? AND plan = ? AND status = 'pendente'
       AND expires_at > ? ORDER BY id DESC LIMIT 1`),
     recent: db.prepare('SELECT * FROM payments WHERE account_id = ? ORDER BY id DESC LIMIT ?'),
+    pending: db.prepare(`SELECT * FROM payments WHERE status = 'pendente'`),
   };
 
   const subOf = (accountId) => q.sub.get(accountId) || null;
@@ -102,6 +103,33 @@ function billingService(db, { provider: providerOpt = null, plans: plansOpt, now
     return q.byTxid.get(payment.txid);
   }
 
+  // Última consulta à Efí de cada cobrança, para a tela que confere sozinha não consultar a cada segundo.
+  const lastCheck = new Map();
+
+  /**
+   * Consulta usada pela tela do Pix enquanto espera o pagamento: no máximo uma ida à Efí a cada
+   * `checkGapMs` por cobrança. Erro na consulta não derruba a tela: devolve a linha como está.
+   */
+  async function check(payment) {
+    if (!payment || payment.status !== 'pendente') return payment;
+    const t = Date.now();
+    if (t - (lastCheck.get(payment.id) || 0) < checkGapMs) return payment;
+    lastCheck.set(payment.id, t);
+    try { return (await refresh(payment)) || payment; } catch (err) { console.error(err); return payment; }
+  }
+
+  /** Confere todas as cobranças pendentes, caso um aviso de pagamento da Efí tenha se perdido. */
+  async function reconcile() {
+    let changed = 0;
+    for (const p of q.pending.all()) {
+      try {
+        const after = await refresh(p);
+        if (after && after.status !== 'pendente') { changed++; lastCheck.delete(p.id); }
+      } catch (err) { console.error(err); }
+    }
+    return changed;
+  }
+
   /**
    * Aviso de Pix recebido. O corpo do aviso só diz qual cobrança olhar: a confirmação
    * vem de uma consulta à própria Efí, para um aviso falso não ativar plano.
@@ -133,7 +161,7 @@ function billingService(db, { provider: providerOpt = null, plans: plansOpt, now
 
   return {
     get provider() { return getProvider(); },
-    subOf, planOf, startCharge, confirmPaid, refresh, handleWebhook, setManual, addDays,
+    subOf, planOf, startCharge, confirmPaid, refresh, check, reconcile, handleWebhook, setManual, addDays,
     payment: (id, accountId) => q.payment.get(id, accountId),
     recentPayments: (accountId, n = 5) => q.recent.all(accountId, n),
   };

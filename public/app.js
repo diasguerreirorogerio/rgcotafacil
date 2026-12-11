@@ -1,5 +1,5 @@
 'use strict';
-// Pequenas ajudas na tela. Tudo funciona sem JavaScript, menos copiar, imprimir e o total ao vivo.
+// Pequenas ajudas na tela. Tudo funciona sem JavaScript, menos copiar, imprimir, o total ao vivo e a tela do Pix se atualizar sozinha.
 (function () {
   const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
   const parse = (s) => {
@@ -49,6 +49,38 @@
       reader.readAsDataURL(file);
     });
   });
+
+  // Tela do Pix: contagem regressiva e consulta sozinha do pagamento; quando muda, recarrega.
+  const pix = document.querySelector('[data-pix]');
+  if (pix) {
+    const timer = pix.querySelector('[data-timer]');
+    const end = Date.now() + Number(pix.dataset.left || 0) * 1000;
+    const two = (n) => String(n).padStart(2, '0');
+    const fmt = (sec) => {
+      const h = Math.floor(sec / 3600); const m = Math.floor((sec % 3600) / 60); const r = sec % 60;
+      return h ? `${h}:${two(m)}:${two(r)}` : `${two(m)}:${two(r)}`;
+    };
+    let busy = false; let stopped = false;
+    const ask = () => {
+      if (busy || stopped) return;
+      busy = true;
+      fetch(pix.dataset.pix, { headers: { accept: 'application/json' }, cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d && d.status !== 'pendente') { stopped = true; window.location.reload(); } })
+        .catch(() => {})
+        .finally(() => { busy = false; });
+    };
+    const tick = () => {
+      const left = Math.max(0, Math.round((end - Date.now()) / 1000));
+      timer.textContent = left ? `Expira em ${fmt(left)}` : 'Tempo esgotado';
+      timer.classList.toggle('ending', left < 60);
+      if (!left) { clearInterval(clockId); setTimeout(ask, 2000); }
+    };
+    const clockId = setInterval(tick, 1000);
+    tick();
+    setInterval(ask, 5000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) ask(); });
+  }
 
   // Total ao vivo na tela do fornecedor.
   const form = document.querySelector('form[data-total]');

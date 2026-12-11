@@ -490,7 +490,7 @@ function plansPage({ account, plans, isOwner, billing, payments, limitHit, error
       <td data-l="Situação">${{ pendente: 'Aguardando pagamento', paga: `Pago em ${fmtDateTime(p.paid_at)}`, expirada: 'Venceu sem pagamento' }[p.status]}</td></tr>`)}</tbody></table></div></div>` : ''}`;
 }
 
-function paymentPage({ payment: p, plan, account, checked }) {
+function paymentPage({ payment: p, plan, account, secondsLeft = 0 }) {
   const head = html`<div class="top"><div><a class="lab" href="/planos">← Planos</a><h1>Pagar com Pix</h1>
     <p class="mute">Plano ${plan ? plan.label : p.plan} por ${p.days} dias: <b>${R(p.amount_cents)}</b></p></div></div>`;
   if (p.status === 'paga') {
@@ -501,16 +501,25 @@ function paymentPage({ payment: p, plan, account, checked }) {
     return html`${head}<div class="card empty"><h2>Este Pix venceu</h2><p class="mute">Gere um novo para assinar.</p>
       <form method="post" action="/planos/assinar"><button class="pri" type="submit">Gerar novo Pix</button></form></div>`;
   }
-  return html`${head}<div class="card pix">
+  return html`${head}<div class="card pix" data-pix="/planos/pagamento/${p.id}/situacao" data-left="${secondsLeft}">
     ${p.qr_image ? html`<img class="qr" src="${p.qr_image}" alt="QR Code do Pix" width="240" height="240">` : ''}
     <div>
-      <p>Abra o app do seu banco, escolha pagar com Pix e leia o QR Code, ou copie o código abaixo.</p>
+      <p class="timer" role="timer" aria-live="off" data-timer>Expira em ${clock(secondsLeft)}</p>
+      <p>Abra o app do seu banco, escolha <b>Pix › Ler QR Code</b> ou <b>Pix copia e cola</b>.</p>
       <pre class="code">${p.copia_e_cola}</pre>
-      <div class="acts"><button class="sm" type="button" data-copy="${p.copia_e_cola}">Copiar código Pix</button></div>
-      <p class="hint">Vale até ${fmtDateTime(p.expires_at)}. O plano libera sozinho assim que o banco confirma o pagamento.</p>
-      ${checked ? html`<p class="mute">Ainda não recebemos a confirmação. Se você acabou de pagar, espere alguns segundos.</p>` : ''}
-      <form method="post" action="/planos/pagamento/${p.id}/verificar"><button class="ghost" type="submit">Já paguei, verificar</button></form>
+      <div class="acts"><button class="pri" type="button" data-copy="${p.copia_e_cola}">Copiar código Pix</button></div>
+      <p class="wait" role="status" aria-live="polite"><span class="pulse" aria-hidden="true"></span> Aguardando a confirmação do banco…</p>
+      <p class="hint">O plano libera sozinho assim que o banco confirma, e esta tela se atualiza. Não precisa fazer mais nada.</p>
+      <noscript><p class="hint">Depois de pagar, recarregue esta página.</p></noscript>
     </div></div>`;
+}
+
+/** Segundos em "mm:ss" (ou "h:mm:ss" acima de uma hora). */
+function clock(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); const r = s % 60;
+  const two = (n) => String(n).padStart(2, '0');
+  return h ? `${h}:${two(m)}:${two(r)}` : `${two(m)}:${two(r)}`;
 }
 
 function teamPage({ account, members, invites, baseUrl, shop, error, values = {} }) {
