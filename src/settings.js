@@ -56,7 +56,7 @@ function parsePlanForm(body) {
   else if (gv.label.toLowerCase() === pv.label.toLowerCase()) error = 'Os dois planos precisam de nomes diferentes.';
   else if (gv.quotesPerMonth === undefined || pv.quotesPerMonth === undefined) error = 'Cotações por mês: use um número inteiro, ou deixe em branco para sem limite.';
   else if (gv.users === undefined || pv.users === undefined) error = 'Acessos: use um número inteiro de 1 a 1000 (o dono conta como um).';
-  else if (!(pv.priceCents >= 100 && pv.priceCents <= 1000000)) error = `Preço do ${pv.label}: use um valor entre R$ 1,00 e R$ 10.000,00, como 39,90.`;
+  else if (!(pv.priceCents >= 1 && pv.priceCents <= 1000000)) error = `Preço do ${pv.label}: use um valor entre R$ 0,01 e R$ 10.000,00, como 39,90.`;
   else if (pv.days === undefined) error = `Dias do ${pv.label}: use um número inteiro de 1 a 3660.`;
   else if (value.renewWindowDays === undefined) error = 'Aviso de renovação: use um número de 0 a 60 dias.';
   else if (value.chargeMinutes === undefined) error = 'Validade do Pix: use um número de 5 a 1440 minutos.';

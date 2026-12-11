@@ -102,7 +102,9 @@ test('formulário de planos: confere os números e aceita em branco como sem lim
   assert.deepEqual(ok.value.pro, { label: 'Premium', priceCents: 5990, days: 31, quotesPerMonth: null, users: 8 });
   assert.deepEqual(ok.value.gratis, { label: 'Básico', quotesPerMonth: 2, users: 1 });
   assert.equal(ok.value.plansEnabled, true);
-  assert.match(parsePlanForm(nested({ ...PLAN_FORM, 'pro[price]': '0,50' })).error, /Preço/);
+  assert.equal(parsePlanForm(nested({ ...PLAN_FORM, 'pro[price]': '0,01' })).value.pro.priceCents, 1);
+  assert.match(parsePlanForm(nested({ ...PLAN_FORM, 'pro[price]': '0,00' })).error, /Preço.*R\$ 0,01/);
+  assert.match(parsePlanForm(nested({ ...PLAN_FORM, 'pro[price]': '10.000,01' })).error, /Preço/);
   assert.match(parsePlanForm(nested({ ...PLAN_FORM, 'gratis[users]': '0' })).error, /Acessos/);
   assert.match(parsePlanForm(nested({ ...PLAN_FORM, 'gratis[quotes]': 'muitas' })).error, /Cotações/);
   assert.match(parsePlanForm(nested({ ...PLAN_FORM, 'pro[label]': 'básico' })).error, /nomes diferentes/);
