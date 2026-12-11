@@ -70,6 +70,76 @@ const MIGRATIONS = [
   CREATE INDEX idx_invites_quote ON invites(quote_id);
   CREATE INDEX idx_suppliers_user ON suppliers(user_id);
   `,
+  // 2: histórico de preços, alerta de aumento, planos, equipe e pagamentos.
+  `
+  ALTER TABLE users ADD COLUMN owner_id INTEGER REFERENCES users(id) ON DELETE CASCADE;
+  ALTER TABLE users ADD COLUMN price_alert_pct INTEGER NOT NULL DEFAULT 10;
+  ALTER TABLE quotes ADD COLUMN closed_at TEXT;
+  UPDATE quotes SET closed_at = datetime('now') WHERE status = 'encerrada';
+  CREATE TABLE price_history (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    quote_id INTEGER REFERENCES quotes(id) ON DELETE SET NULL,
+    quote_title TEXT NOT NULL,
+    item_key TEXT NOT NULL,
+    item_name TEXT NOT NULL,
+    unit TEXT NOT NULL,
+    qty REAL NOT NULL,
+    supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
+    supplier_name TEXT NOT NULL,
+    price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
+    bought INTEGER NOT NULL DEFAULT 0,
+    recorded_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_history_item ON price_history(account_id, item_key, recorded_at);
+  CREATE INDEX idx_history_quote ON price_history(quote_id);
+  CREATE TABLE usage (
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    month TEXT NOT NULL,
+    quotes_created INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (account_id, month)
+  );
+  CREATE TABLE subscriptions (
+    account_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    plan TEXT NOT NULL,
+    current_period_end TEXT,
+    source TEXT NOT NULL DEFAULT 'pix',
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE payments (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL,
+    txid TEXT NOT NULL UNIQUE,
+    plan TEXT NOT NULL,
+    days INTEGER NOT NULL,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    status TEXT NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente', 'paga', 'expirada')),
+    copia_e_cola TEXT NOT NULL DEFAULT '',
+    qr_image TEXT NOT NULL DEFAULT '',
+    end_to_end_id TEXT,
+    expires_at TEXT NOT NULL,
+    paid_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_payments_account ON payments(account_id, id);
+  CREATE TABLE team_invites (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL COLLATE NOCASE,
+    token TEXT NOT NULL UNIQUE,
+    expires_at INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_users_owner ON users(owner_id);
+  `,
+  // 3: cotações que já estavam encerradas entram no histórico.
+  (db) => {
+    const { recordQuoteHistory } = require('./history');
+    const closed = db.prepare("SELECT id, user_id FROM quotes WHERE status = 'encerrada'").all();
+    for (const q of closed) recordQuoteHistory(db, q.id, q.user_id);
+  },
 ];
 
 function openDb(file) {
@@ -85,7 +155,8 @@ function migrate(db) {
   const current = db.pragma('user_version', { simple: true });
   for (let v = current; v < MIGRATIONS.length; v++) {
     db.transaction(() => {
-      db.exec(MIGRATIONS[v]);
+      const m = MIGRATIONS[v];
+      if (typeof m === 'function') m(db); else db.exec(m);
       db.pragma(`user_version = ${v + 1}`);
     })();
   }
