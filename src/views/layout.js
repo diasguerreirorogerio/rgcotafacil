@@ -1,38 +1,85 @@
 'use strict';
 
-const { html } = require('./html');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const { html, raw } = require('./html');
 
-function page({ title, user, body, flash, bare = false }) {
+// Muda a cada versão do CSS/JS, para o navegador não usar o arquivo antigo guardado.
+const ASSET_V = (() => {
+  try {
+    const dir = path.join(__dirname, '..', '..', 'public');
+    const h = crypto.createHash('sha1');
+    for (const f of ['style.css', 'app.js']) h.update(fs.readFileSync(path.join(dir, f)));
+    return h.digest('hex').slice(0, 8);
+  } catch { return '1'; }
+})();
+
+// Ícones simples em traço, na cor do texto ao redor.
+const ICONS = {
+  cotacoes: '<path d="M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1Z"/><path d="M8 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2"/><path d="M9 11h6M9 15h4"/>',
+  produtos: '<path d="M4 8l8-4 8 4-8 4-8-4Z"/><path d="M4 8v8l8 4 8-4V8"/><path d="M12 12v8"/>',
+  fornecedores: '<path d="M3 7h11v9H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/>',
+  historico: '<path d="M4 19h16"/><path d="M6 15l4-4 3 3 5-6"/>',
+  economia: '<circle cx="12" cy="12" r="8"/><path d="M14.5 9.5c-.4-.9-1.4-1.5-2.5-1.5-1.5 0-2.5.8-2.5 2s1 1.7 2.5 2 2.5.8 2.5 2-1 2-2.5 2c-1.2 0-2.2-.6-2.6-1.6M12 6.5V8m0 8v1.5"/>',
+  conta: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.5 3.6-5.5 7-5.5s6.2 2 7 5.5"/>',
+  admin: '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3Z"/><path d="M9 12l2 2 4-4"/>',
+};
+const icon = (name) => raw(`<svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`);
+
+const NAV = [
+  ['cotacoes', '/cotacoes', 'Cotações', ['/cotacoes']],
+  ['produtos', '/produtos', 'Produtos', ['/produtos']],
+  ['fornecedores', '/fornecedores', 'Fornecedores', ['/fornecedores']],
+  ['historico', '/historico', 'Histórico', ['/historico']],
+  ['economia', '/economia', 'Economia', ['/economia']],
+  ['conta', '/conta', 'Conta', ['/conta', '/planos', '/equipe']],
+];
+
+function activeKey(current, isAdmin) {
+  const p = String(current || '').split('?')[0];
+  if (isAdmin && p.startsWith('/admin')) return 'admin';
+  const hit = NAV.find(([, , , prefixes]) => prefixes.some((x) => p === x || p.startsWith(x.endsWith('/') ? x : `${x}/`)));
+  return hit ? hit[0] : '';
+}
+
+function page({ title, user, body, flash, bare = false, path: current = '' }) {
+  const on = activeKey(current, user && user.isAdmin);
+  const link = (key, href, label) => html`<a href="${href}"${on === key ? html` aria-current="page"` : ''}>${icon(key)}<span>${label}</span></a>`;
+  const showNav = !bare && user;
   return html`<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title ? `${title} · ` : ''}Cota Fácil</title>
-<link rel="stylesheet" href="/static/style.css">
-<script src="/static/app.js" defer></script>
+<meta name="theme-color" content="#1f6feb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f141b" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/style.css?v=${ASSET_V}">
+<script src="/static/app.js?v=${ASSET_V}" defer></script>
 </head>
 <body>
-<header class="band site"><div class="wrap">
-  <a class="logo" href="${user ? '/cotacoes' : '/'}"><i></i>Cota Fácil</a>
-  ${!bare && user ? html`<nav class="menu" aria-label="Menu">
-    <a href="/cotacoes">Cotações</a>
-    <a href="/produtos">Produtos</a>
-    <a href="/fornecedores">Fornecedores</a>
-    <a href="/historico">Histórico</a>
-    <a href="/economia">Economia</a>
-    <a href="/conta">Conta</a>
-    ${user.isAdmin ? html`<a href="/admin">Admin</a>` : ''}
-    <form method="post" action="/sair"><button class="sm ghost" type="submit">Sair</button></form>
+<header class="site">
+  <div class="bar wrap">
+    <a class="logo" href="${user ? '/cotacoes' : '/'}" aria-label="Cota Fácil, página inicial">RG<span>Cota Fácil</span></a>
+    ${user ? html`<div class="toolbar">
+      <span class="whoami">${user.shop_name || user.name || ''}</span>
+      ${user.isAdmin && !bare ? html`<a class="btn secondary sm admin-link${on === 'admin' ? ' on' : ''}" href="/admin">${icon('admin')}<span>Admin</span></a>` : ''}
+      <form method="post" action="/sair"><button class="sm ghost" type="submit">Sair</button></form>
+    </div>` : bare ? '' : html`<div class="toolbar"><a class="small" href="/entrar">Entrar</a></div>`}
+  </div>
+  ${showNav ? html`<nav class="mainnav wrap" aria-label="Menu">
+    ${NAV.map(([key, href, label]) => link(key, href, label))}
   </nav>` : ''}
-</div></header>
-<main class="band"><div class="wrap">
+</header>
+<main class="wrap">
 ${flash ? html`<p class="flash" role="status">${flash}</p>` : ''}
 ${body}
-</div></main>
-<footer class="band"><div class="wrap">Cota Fácil</div></footer>
+</main>
+<footer class="wrap"><span class="logo sm">RG<span>Cota Fácil</span></span><span>Cotação de compras com vários fornecedores</span></footer>
 </body>
 </html>`;
 }
 
-module.exports = { page };
+module.exports = { page, activeKey };
