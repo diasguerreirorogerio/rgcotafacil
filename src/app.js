@@ -8,7 +8,7 @@ const { compare } = require('./core/comparison');
 const { priceAlerts, productSummary, supplierStats } = require('./core/history');
 const { recordQuoteHistory, clearQuoteHistory, lastPaidFor, historyRows } = require('./history');
 const {
-  defaultPlans, monthKey, canCreateQuote, seatAllowed, shouldRenew, daysLeft,
+  defaultPlans, monthKey, canCreateQuote, seatAllowed, shouldRenew, daysLeft, fromSql,
 } = require('./core/plans');
 const { billingService, BillingUnavailable } = require('./billing/service');
 const { settingsStore } = require('./settings');
@@ -30,6 +30,8 @@ function createApp(db, config = {}) {
     inviteDays: config.inviteDays ?? 7,
     // Quem entra na área de administração. Vazio: o primeiro dono de conta cadastrado.
     adminEmails: (config.adminEmails || []).map((e) => String(e).trim().toLowerCase()).filter(Boolean),
+    // Intervalo mínimo entre consultas à Efí feitas pela tela do Pix.
+    pixCheckMs: config.pixCheckMs ?? 10000,
   };
   const app = express();
   const sessions = sessionStore(db, { days: cfg.sessionDays, secure: cfg.cookieSecure });
@@ -50,6 +52,7 @@ function createApp(db, config = {}) {
   const ps = () => settings.planSettings();
   const billing = billingService(db, {
     provider: () => settings.provider(), plans: () => ps().plans, now: cfg.now, chargeMinutes: () => ps().chargeMinutes,
+    checkGapMs: cfg.pixCheckMs,
   });
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -460,18 +463,25 @@ function createApp(db, config = {}) {
     next();
   };
 
-  app.get('/planos/pagamento/:pid', needLogin, loadPayment, (req, res) => {
+  const secondsLeft = (p) => Math.max(0, Math.floor((fromSql(p.expires_at).getTime() - cfg.now().getTime()) / 1000));
+
+  // Abrir a tela também confere na Efí, então quem está sem JavaScript vê o pagamento ao recarregar.
+  app.get('/planos/pagamento/:pid', needLogin, loadPayment, wrap(async (req, res) => {
+    const payment = await billing.check(req.payment);
     send(res, {
       title: 'Pagar com Pix', user: req.user,
-      body: v.paymentPage({ payment: req.payment, plan: ps().plans[req.payment.plan], account: accountInfo(req.user.account_id), checked: req.query.verificado }),
+      body: v.paymentPage({ payment, plan: ps().plans[payment.plan], account: accountInfo(req.user.account_id), secondsLeft: secondsLeft(payment) }),
     });
-  });
-
-  // "Já paguei": consulta a Efí, caso o aviso de pagamento ainda não tenha chegado.
-  app.post('/planos/pagamento/:pid/verificar', needLogin, loadPayment, wrap(async (req, res) => {
-    try { await billing.refresh(req.payment); } catch (err) { console.error(err); }
-    res.redirect(303, `/planos/pagamento/${req.payment.id}?verificado=1`);
   }));
+
+  // A tela do Pix pergunta aqui a cada poucos segundos e se atualiza sozinha quando o pagamento chega.
+  app.get('/planos/pagamento/:pid/situacao', needLogin, loadPayment, wrap(async (req, res) => {
+    const p = await billing.check(req.payment);
+    res.set('Cache-Control', 'no-store');
+    res.json({ status: p.status, segundos: p.status === 'pendente' ? secondsLeft(p) : 0 });
+  }));
+
+  app.reconcilePayments = () => billing.reconcile();
 
   // ---------- Equipe (acessos extras) ----------
 

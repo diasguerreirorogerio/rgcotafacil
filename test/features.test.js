@@ -4,6 +4,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { startApp, quoteWithAnswers } = require('./helpers');
 const { efiProvider } = require('../src/billing/efi');
+const { openDb } = require('../src/db');
+const { defaultPlans } = require('../src/core/plans');
+const { billingService } = require('../src/billing/service');
 
 const signup = (req, email = 'ana@exemplo.com') => req('/cadastro', {
   method: 'POST', form: { name: 'Ana', shop_name: 'Mercadinho São Jorge', email, password: 'senha-forte-1' },
@@ -166,21 +169,57 @@ test('assinar o Pro com Pix da Efí: QR Code, aviso de pagamento e cotações se
   } finally { await t.close(); }
 });
 
-test('"Já paguei" consulta a Efí quando o aviso não chegou', async () => {
+test('tela do Pix: tem contagem regressiva, não tem botão "Já paguei" e confere sozinha na Efí', async () => {
   const efi = fakeEfiTransport();
   const provider = efiProvider({ sandbox: true, clientId: 'a', clientSecret: 'b', pixKey: 'k', webhookHmac: HMAC, webhookIps: [] }, { transport: efi.transport });
-  const t = await startApp({ billingProvider: provider });
+  const t = await startApp({ billingProvider: provider, pixCheckMs: 0 });
   try {
     await signup(t.req);
     const payPath = (await t.req('/planos/assinar', { method: 'POST' })).location;
-    let r = await t.req(`${payPath}/verificar`, { method: 'POST' });
-    r = await t.req(r.location);
-    assert.match(r.text, /Ainda não recebemos a confirmação/);
-    efi.pay(t.db.prepare('SELECT txid FROM payments').get().txid);
+    let r = await t.req(payPath);
+    assert.match(r.text, /data-pix="\/planos\/pagamento\/\d+\/situacao"/);
+    assert.match(r.text, /Expira em (59:5\d|1:00:00)/);
+    assert.match(r.text, /Aguardando a confirmação do banco/);
+    assert.doesNotMatch(r.text, /Já paguei/);
     r = await t.req(`${payPath}/verificar`, { method: 'POST' });
-    r = await t.req(r.location);
+    assert.equal(r.status, 404);
+
+    r = await t.req(`${payPath}/situacao`);
+    let d = JSON.parse(r.text);
+    assert.equal(d.status, 'pendente');
+    assert.ok(d.segundos > 3500 && d.segundos <= 3600);
+
+    // Sem aviso nenhum da Efí: a consulta da tela já encontra o pagamento.
+    efi.pay(t.db.prepare('SELECT txid FROM payments').get().txid);
+    r = await t.req(`${payPath}/situacao`);
+    d = JSON.parse(r.text);
+    assert.deepEqual(d, { status: 'paga', segundos: 0 });
+    r = await t.req(payPath);
     assert.match(r.text, /Pagamento recebido/);
+
+    // Outra loja não vê a cobrança.
+    const other = t.browser();
+    await signup(other, 'outra@exemplo.com');
+    r = await other(`${payPath}/situacao`);
+    assert.equal(r.status, 404);
   } finally { await t.close(); }
+});
+
+test('conferência periódica: acha Pix pago sem aviso e não consulta a Efí demais pela tela', async () => {
+  const efi = fakeEfiTransport();
+  const provider = efiProvider({ sandbox: true, clientId: 'a', clientSecret: 'b', pixKey: 'k', webhookHmac: HMAC, webhookIps: [] }, { transport: efi.transport });
+  const db = openDb(':memory:');
+  const billing = billingService(db, { provider, plans: defaultPlans(), checkGapMs: 60000 });
+  db.prepare("INSERT INTO users (email, name, password_hash, shop_name) VALUES ('a@b.c', 'A', 'x', 'Loja')").run();
+  const p = await billing.startCharge(1, 'pro');
+  assert.equal((await billing.check(p)).status, 'pendente');
+  efi.pay(p.txid);
+  // Dentro do intervalo, a tela não volta à Efí.
+  assert.equal((await billing.check(billing.payment(p.id, 1))).status, 'pendente');
+  assert.equal(await billing.reconcile(), 1);
+  assert.equal(billing.payment(p.id, 1).status, 'paga');
+  assert.equal(await billing.reconcile(), 0);
+  db.close();
 });
 
 test('equipe: Grátis só o dono; Pro chama até 5; acesso extra vê as mesmas cotações e é bloqueado se o plano vencer', async () => {

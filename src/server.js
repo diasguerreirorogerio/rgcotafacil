@@ -25,6 +25,10 @@ const port = Number(env.PORT) || 3000;
 const host = env.HOST || undefined;
 const server = app.listen(port, host, () => console.log(`Cota Fácil rodando em ${host || 'todas as interfaces'}, porta ${port}`));
 
-const stop = () => server.close(() => { db.close(); process.exit(0); });
+// A cada 2 minutos confere na Efí as cobranças pendentes, caso um aviso de pagamento se perca.
+const reconcile = setInterval(() => { app.reconcilePayments().catch((err) => console.error(err)); }, 2 * 60 * 1000);
+reconcile.unref();
+
+const stop = () => { clearInterval(reconcile); server.close(() => { db.close(); process.exit(0); }); };
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);

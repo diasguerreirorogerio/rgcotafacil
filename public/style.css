@@ -142,6 +142,12 @@ footer{font-size:13px;color:var(--mute);padding-block:0 32px}
 .price small{font-size:15px;font-weight:400;color:var(--mute)}
 .pix{display:grid;grid-template-columns:auto minmax(0,1fr);gap:24px;align-items:start}
 .qr{background:#fff;border-radius:12px;padding:8px;max-width:100%;height:auto}
+p.timer{margin:0 0 8px;font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+p.timer.ending{color:#b91c1c}
+p.wait{display:flex;align-items:center;gap:8px;color:var(--mute);margin:12px 0 0}
+.pulse{width:10px;height:10px;border-radius:50%;background:#16a34a;animation:pulse 1.2s infinite;flex:none}
+@keyframes pulse{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.pulse{animation:none}}
 pre.code{font:13px/1.4 ui-monospace,monospace;overflow-wrap:anywhere;white-space:pre-wrap}
 tr.paid td{background:var(--accs)}
 .chart{margin:0 0 18px}
