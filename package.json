@@ -7,7 +7,9 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "test": "node --test",
-    "exemplo": "node src/seed.js"
+    "exemplo": "node src/seed.js",
+    "plano": "node src/plano.js",
+    "efi:webhook": "node src/efi-webhook.js"
   },
   "repository": {
     "type": "git",

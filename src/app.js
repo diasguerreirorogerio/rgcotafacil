@@ -5,6 +5,12 @@ const express = require('express');
 const { hashPassword, verifyPassword, newToken, sessionStore, loginLimiter } = require('./auth');
 const { quoteRepo } = require('./repo');
 const { compare } = require('./core/comparison');
+const { priceAlerts, productSummary, supplierStats } = require('./core/history');
+const { recordQuoteHistory, clearQuoteHistory, lastPaidFor, historyRows } = require('./history');
+const {
+  defaultPlans, monthKey, canCreateQuote, seatAllowed, shouldRenew, daysLeft,
+} = require('./core/plans');
+const { billingService, BillingUnavailable } = require('./billing/service');
 const { parseMoney, parseQty, UNITS } = require('./core/money');
 const { page } = require('./views/layout');
 const v = require('./views/pages');
@@ -18,11 +24,40 @@ function createApp(db, config = {}) {
     cookieSecure: config.cookieSecure ?? false,
     sessionDays: config.sessionDays ?? 30,
     trustProxy: config.trustProxy ?? false,
+    plansEnabled: config.plansEnabled ?? true,
+    plans: config.plans || defaultPlans(),
+    now: config.now || (() => new Date()),
+    chargeMinutes: config.chargeMinutes ?? 60,
+    renewWindowDays: config.renewWindowDays ?? 5,
+    inviteDays: config.inviteDays ?? 7,
   };
   const app = express();
   const sessions = sessionStore(db, { days: cfg.sessionDays, secure: cfg.cookieSecure });
   const limiter = loginLimiter();
   const repo = quoteRepo(db);
+  const billing = billingService(db, {
+    provider: config.billingProvider || null, plans: cfg.plans, now: cfg.now, chargeMinutes: cfg.chargeMinutes,
+  });
+  const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+  // Situação do plano da loja de quem está logado.
+  const UNLIMITED = { id: 'livre', label: 'Sem limites', quotesPerMonth: null, users: Infinity, priceCents: 0 };
+  const accountInfo = (accountId) => {
+    const sub = billing.subOf(accountId);
+    const planId = billing.planOf(accountId);
+    const limits = cfg.plansEnabled ? cfg.plans[planId] : UNLIMITED;
+    const used = (db.prepare('SELECT quotes_created FROM usage WHERE account_id = ? AND month = ?')
+      .get(accountId, monthKey(cfg.now())) || {}).quotes_created || 0;
+    const members = db.prepare('SELECT COUNT(*) AS c FROM users WHERE owner_id = ?').get(accountId).c;
+    return {
+      planId, limits, sub, used, members, plansEnabled: cfg.plansEnabled,
+      daysLeft: daysLeft(sub, cfg.now()),
+      renew: cfg.plansEnabled && shouldRenew(sub, cfg.now(), cfg.renewWindowDays),
+      canCreate: canCreateQuote(limits, used),
+    };
+  };
+  const memberIndex = (user) => db.prepare('SELECT COUNT(*) AS c FROM users WHERE owner_id = ? AND id < ?').get(user.owner_id, user.id).c;
+  const seatOk = (user) => !user.owner_id || seatAllowed(accountInfo(user.owner_id).limits, memberIndex(user));
 
   app.disable('x-powered-by');
   if (cfg.trustProxy) app.set('trust proxy', cfg.trustProxy);
@@ -35,6 +70,17 @@ function createApp(db, config = {}) {
     });
     next();
   });
+  // Aviso de Pix pago, enviado pela Efí. Fica antes da checagem de origem porque vem de fora.
+  // A URL cadastrada na Efí leva ?hmac=...&ignorar= ; a rota /pix cobre o caso de cadastrar sem o ignorar.
+  const webhook = wrap(async (req, res) => {
+    const provider = billing.provider;
+    if (!provider || typeof provider.verifyWebhook !== 'function') return res.status(404).send('');
+    if (!provider.verifyWebhook({ query: req.query, ip: req.ip, headers: req.headers })) return res.status(403).send('');
+    await billing.handleWebhook(provider.parseWebhook(req.body));
+    res.status(200).send('200');
+  });
+  app.post(['/cobranca/efi', '/cobranca/efi/pix'], express.json({ limit: '100kb' }), webhook);
+
   app.use('/static', express.static(path.join(__dirname, '..', 'public'), { maxAge: '1h' }));
   app.use(express.urlencoded({ extended: true, limit: '200kb', parameterLimit: 5000 }));
 
@@ -50,8 +96,15 @@ function createApp(db, config = {}) {
     next();
   });
   app.use(sessions.middleware);
+  // Acesso extra de uma loja que voltou ao plano Grátis fica bloqueado até a loja assinar de novo.
+  app.use((req, res, next) => {
+    if (req.user && !seatOk(req.user)) { req.user = null; req.seatBlocked = true; }
+    next();
+  });
 
   const send = (res, opts, status = 200) => res.status(status).type('html').send(String(page(opts)));
+  const ownerOnly = (req, res, next) => (req.user.owner_id ? res.redirect('/planos') : next());
+  const SEAT_MSG = 'O plano da loja não inclui mais este acesso. Peça para o dono da conta assinar o plano Pro.';
   const baseUrl = (req) => cfg.publicUrl || `${req.protocol}://${req.get('host')}`;
   const today = () => new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
   const needLogin = (req, res, next) => (req.user ? next() : res.redirect('/entrar'));
@@ -64,7 +117,10 @@ function createApp(db, config = {}) {
 
   app.get('/entrar', (req, res) => {
     if (req.user) return res.redirect('/cotacoes');
-    send(res, { title: 'Entrar', body: v.authPage({ mode: 'entrar', allowSignup: cfg.allowSignup }) });
+    send(res, {
+      title: 'Entrar',
+      body: v.authPage({ mode: 'entrar', allowSignup: cfg.allowSignup, error: req.seatBlocked ? SEAT_MSG : null }),
+    });
   });
 
   app.post('/entrar', (req, res) => {
@@ -74,11 +130,12 @@ function createApp(db, config = {}) {
       title: 'Entrar', body: v.authPage({ mode: 'entrar', error: msg, values: { email }, allowSignup: cfg.allowSignup }),
     }, status);
     if (limiter.blocked(req.ip, email)) return fail('Muitas tentativas. Espere alguns minutos e tente de novo.', 429);
-    const user = db.prepare('SELECT id, password_hash FROM users WHERE email = ?').get(email);
+    const user = db.prepare('SELECT id, owner_id, password_hash FROM users WHERE email = ?').get(email);
     if (!user || !verifyPassword(password, user.password_hash)) {
       limiter.fail(req.ip, email);
       return fail('E-mail ou senha não conferem.', 401);
     }
+    if (!seatOk(user)) return fail(SEAT_MSG, 403);
     limiter.reset(req.ip, email);
     sessions.login(res, user.id);
     res.redirect('/cotacoes');
@@ -119,20 +176,29 @@ function createApp(db, config = {}) {
         (SELECT COUNT(*) FROM items i WHERE i.quote_id = q.id) AS item_count,
         (SELECT COUNT(*) FROM invites i WHERE i.quote_id = q.id) AS invited,
         (SELECT COUNT(*) FROM invites i WHERE i.quote_id = q.id AND i.responded_at IS NOT NULL) AS responded
-      FROM quotes q WHERE q.user_id = ? ORDER BY q.id DESC`).all(req.user.id);
-    send(res, { title: 'Cotações', user: req.user, body: v.quotesList({ quotes }) });
+      FROM quotes q WHERE q.user_id = ? ORDER BY q.id DESC`).all(req.user.account_id);
+    send(res, { title: 'Cotações', user: req.user, body: v.quotesList({ quotes, account: accountInfo(req.user.account_id) }) });
   });
 
   app.post('/cotacoes', needLogin, (req, res) => {
     const title = clean(req.body.title, 100) || 'Cotação sem nome';
-    const r = db.prepare('INSERT INTO quotes (user_id, title) VALUES (?, ?)').run(req.user.id, title);
-    res.redirect(`/cotacoes/${r.lastInsertRowid}`);
+    const accountId = req.user.account_id;
+    // Conta e cria na mesma transação, para duas abas não passarem do limite juntas.
+    const id = db.transaction(() => {
+      if (!accountInfo(accountId).canCreate) return null;
+      const r = db.prepare('INSERT INTO quotes (user_id, title) VALUES (?, ?)').run(accountId, title);
+      db.prepare(`INSERT INTO usage (account_id, month, quotes_created) VALUES (?, ?, 1)
+        ON CONFLICT(account_id, month) DO UPDATE SET quotes_created = quotes_created + 1`).run(accountId, monthKey(cfg.now()));
+      return r.lastInsertRowid;
+    })();
+    if (!id) return res.redirect('/planos?motivo=limite');
+    res.redirect(`/cotacoes/${id}`);
   });
 
   // Carrega a cotação do usuário logado em req.data (ou 404).
   const loadQuote = (req, res, next) => {
     const id = Number(req.params.id);
-    const data = Number.isInteger(id) ? repo.load(id, req.user.id) : null;
+    const data = Number.isInteger(id) ? repo.load(id, req.user.account_id) : null;
     if (!data) return notFound(req, res);
     req.data = data;
     next();
@@ -145,7 +211,7 @@ function createApp(db, config = {}) {
   };
 
   app.get('/cotacoes/:id', needLogin, loadQuote, (req, res) => {
-    const book = db.prepare('SELECT id, name FROM suppliers WHERE user_id = ? ORDER BY name').all(req.user.id);
+    const book = db.prepare('SELECT id, name FROM suppliers WHERE user_id = ? ORDER BY name').all(req.user.account_id);
     quotePage(req, res, 'lista', () => v.quoteEdit(req.data, { baseUrl: baseUrl(req), book, shop: req.user.shop_name }));
   });
 
@@ -157,7 +223,17 @@ function createApp(db, config = {}) {
 
   app.post('/cotacoes/:id/status', needLogin, loadQuote, (req, res) => {
     const status = req.body.status === 'encerrada' ? 'encerrada' : 'aberta';
-    db.prepare('UPDATE quotes SET status = ? WHERE id = ?').run(status, req.data.quote.id);
+    const id = req.data.quote.id;
+    db.transaction(() => {
+      if (status === 'encerrada') {
+        db.prepare(`UPDATE quotes SET status = 'encerrada', closed_at = COALESCE(closed_at, datetime('now')) WHERE id = ?`).run(id);
+        // Os preços escolhidos entram no histórico como comprados.
+        recordQuoteHistory(db, id, req.user.account_id);
+      } else {
+        db.prepare(`UPDATE quotes SET status = 'aberta', closed_at = NULL WHERE id = ?`).run(id);
+        clearQuoteHistory(db, id);
+      }
+    })();
     back(req, res);
   });
 
@@ -203,13 +279,13 @@ function createApp(db, config = {}) {
   app.post('/cotacoes/:id/convites', needLogin, loadQuote, (req, res) => {
     let supplierId = null;
     if (req.body.supplier_id) {
-      const s = db.prepare('SELECT id FROM suppliers WHERE id = ? AND user_id = ?').get(Number(req.body.supplier_id), req.user.id);
+      const s = db.prepare('SELECT id FROM suppliers WHERE id = ? AND user_id = ?').get(Number(req.body.supplier_id), req.user.account_id);
       supplierId = s ? s.id : null;
     } else {
       const name = clean(req.body.name, 80);
       if (name) {
         supplierId = db.prepare('INSERT INTO suppliers (user_id, name, phone) VALUES (?, ?, ?)')
-          .run(req.user.id, name, clean(req.body.phone, 30)).lastInsertRowid;
+          .run(req.user.account_id, name, clean(req.body.phone, 30)).lastInsertRowid;
       }
     }
     if (supplierId) {
@@ -225,7 +301,11 @@ function createApp(db, config = {}) {
   });
 
   app.get('/cotacoes/:id/comparacao', needLogin, loadQuote, (req, res) => {
-    quotePage(req, res, 'comparacao', (cmp) => v.comparison(req.data, cmp));
+    const { quote, items, offers } = req.data;
+    const pct = req.user.price_alert_pct;
+    const lastPaid = lastPaidFor(db, req.user.account_id, { excludeQuoteId: quote.id, until: quote.closed_at });
+    const alerts = priceAlerts(items, offers, lastPaid, pct);
+    quotePage(req, res, 'comparacao', (cmp) => v.comparison(req.data, cmp, { alerts, pct }));
   });
 
   // Escolhe de qual fornecedor comprar um item. Escolher o menor preço volta ao automático.
@@ -265,13 +345,13 @@ function createApp(db, config = {}) {
 
   app.get('/fornecedores', needLogin, (req, res) => {
     const suppliers = db.prepare(`SELECT s.*, (SELECT COUNT(*) FROM invites i WHERE i.supplier_id = s.id) AS uses
-      FROM suppliers s WHERE s.user_id = ? ORDER BY s.name`).all(req.user.id);
+      FROM suppliers s WHERE s.user_id = ? ORDER BY s.name`).all(req.user.account_id);
     send(res, { title: 'Fornecedores', user: req.user, body: v.suppliersBook({ suppliers }) });
   });
 
   app.post('/fornecedores', needLogin, (req, res) => {
     const name = clean(req.body.name, 80);
-    if (name) db.prepare('INSERT INTO suppliers (user_id, name, phone) VALUES (?, ?, ?)').run(req.user.id, name, clean(req.body.phone, 30));
+    if (name) db.prepare('INSERT INTO suppliers (user_id, name, phone) VALUES (?, ?, ?)').run(req.user.account_id, name, clean(req.body.phone, 30));
     res.redirect('/fornecedores');
   });
 
@@ -279,7 +359,7 @@ function createApp(db, config = {}) {
     const name = clean(req.body.name, 80);
     if (name) {
       db.prepare('UPDATE suppliers SET name = ?, phone = ? WHERE id = ? AND user_id = ?')
-        .run(name, clean(req.body.phone, 30), Number(req.params.sid), req.user.id);
+        .run(name, clean(req.body.phone, 30), Number(req.params.sid), req.user.account_id);
     }
     res.redirect('/fornecedores');
   });
@@ -287,8 +367,162 @@ function createApp(db, config = {}) {
   app.post('/fornecedores/:sid/excluir', needLogin, (req, res) => {
     // Só apaga quem não está em nenhuma cotação, para não sumir com respostas.
     db.prepare(`DELETE FROM suppliers WHERE id = ? AND user_id = ?
-      AND NOT EXISTS (SELECT 1 FROM invites WHERE supplier_id = suppliers.id)`).run(Number(req.params.sid), req.user.id);
+      AND NOT EXISTS (SELECT 1 FROM invites WHERE supplier_id = suppliers.id)`).run(Number(req.params.sid), req.user.account_id);
     res.redirect('/fornecedores');
+  });
+
+  // ---------- Histórico de preços ----------
+
+  app.get('/historico', needLogin, (req, res) => {
+    const products = productSummary(historyRows(db, req.user.account_id));
+    send(res, { title: 'Histórico de preços', user: req.user, body: v.historyIndex({ products }) });
+  });
+
+  app.get('/historico/produto', needLogin, (req, res) => {
+    const key = String(req.query.k || '').slice(0, 300);
+    const rows = historyRows(db, req.user.account_id, key);
+    if (!rows.length) return notFound(req, res);
+    send(res, { title: rows[rows.length - 1].item_name, user: req.user, body: v.historyItem({ rows, stats: supplierStats(rows) }) });
+  });
+
+  // ---------- Conta: alerta de preço ----------
+
+  app.get('/conta', needLogin, (req, res) => {
+    send(res, {
+      title: 'Conta', user: req.user,
+      body: v.accountPage({ user: req.user, account: accountInfo(req.user.account_id), saved: req.query.ok ? 'Alterações salvas.' : null }),
+    });
+  });
+
+  app.post('/conta/alerta', needLogin, (req, res) => {
+    const n = Math.round(Number(String(req.body.pct ?? '').replace(',', '.')));
+    if (Number.isFinite(n) && n >= 0 && n <= 100) {
+      db.prepare('UPDATE users SET price_alert_pct = ? WHERE id = ?').run(n, req.user.account_id);
+    }
+    res.redirect('/conta?ok=1');
+  });
+
+  // ---------- Planos e pagamento ----------
+
+  const plansPage = (req, res, extra = {}, status = 200) => {
+    const account = accountInfo(req.user.account_id);
+    send(res, {
+      title: 'Planos', user: req.user,
+      body: v.plansPage({
+        account, plans: cfg.plans, isOwner: !req.user.owner_id, billing: billing.provider ? billing.provider.label : null,
+        payments: billing.recentPayments(req.user.account_id), limitHit: req.query.motivo === 'limite', ...extra,
+      }),
+    }, status);
+  };
+
+  app.get('/planos', needLogin, (req, res) => plansPage(req, res));
+
+  app.post('/planos/assinar', needLogin, ownerOnly, wrap(async (req, res) => {
+    if (!cfg.plansEnabled) return res.redirect('/planos');
+    try {
+      const p = await billing.startCharge(req.user.account_id, 'pro');
+      res.redirect(303, `/planos/pagamento/${p.id}`);
+    } catch (err) {
+      if (!(err instanceof BillingUnavailable)) console.error(err);
+      const msg = err instanceof BillingUnavailable
+        ? 'A assinatura ainda não está disponível: o pagamento por Pix não foi configurado neste servidor.'
+        : 'Não deu para gerar o Pix agora. Tente de novo em alguns minutos.';
+      plansPage(req, res, { error: msg }, err instanceof BillingUnavailable ? 503 : 502);
+    }
+  }));
+
+  const loadPayment = (req, res, next) => {
+    const p = billing.payment(Number(req.params.pid), req.user.account_id);
+    if (!p) return notFound(req, res);
+    req.payment = p;
+    next();
+  };
+
+  app.get('/planos/pagamento/:pid', needLogin, loadPayment, (req, res) => {
+    send(res, {
+      title: 'Pagar com Pix', user: req.user,
+      body: v.paymentPage({ payment: req.payment, plan: cfg.plans[req.payment.plan], account: accountInfo(req.user.account_id), checked: req.query.verificado }),
+    });
+  });
+
+  // "Já paguei": consulta a Efí, caso o aviso de pagamento ainda não tenha chegado.
+  app.post('/planos/pagamento/:pid/verificar', needLogin, loadPayment, wrap(async (req, res) => {
+    try { await billing.refresh(req.payment); } catch (err) { console.error(err); }
+    res.redirect(303, `/planos/pagamento/${req.payment.id}?verificado=1`);
+  }));
+
+  // ---------- Equipe (acessos extras) ----------
+
+  const teamPage = (req, res, extra = {}, status = 200) => {
+    const members = db.prepare('SELECT id, name, email, created_at FROM users WHERE owner_id = ? ORDER BY id').all(req.user.account_id);
+    const invites = db.prepare('SELECT * FROM team_invites WHERE account_id = ? AND expires_at > ? ORDER BY id')
+      .all(req.user.account_id, Date.now());
+    send(res, {
+      title: 'Equipe', user: req.user,
+      body: v.teamPage({ account: accountInfo(req.user.account_id), members, invites, baseUrl: baseUrl(req), shop: req.user.shop_name, ...extra }),
+    }, status);
+  };
+
+  app.get('/equipe', needLogin, ownerOnly, (req, res) => teamPage(req, res));
+
+  app.post('/equipe/convites', needLogin, ownerOnly, (req, res) => {
+    const name = clean(req.body.name, 80);
+    const email = clean(req.body.email, 120).toLowerCase();
+    const acc = accountInfo(req.user.account_id);
+    const pending = db.prepare('SELECT COUNT(*) AS c FROM team_invites WHERE account_id = ? AND expires_at > ?').get(req.user.account_id, Date.now()).c;
+    let error = null;
+    if (acc.members + pending + 1 >= acc.limits.users) error = acc.planId === 'pro' || !cfg.plansEnabled
+      ? `O plano ${acc.limits.label} permite até ${acc.limits.users} acessos, contando o seu.`
+      : 'O plano Grátis tem só o seu acesso. Assine o Pro para chamar mais pessoas.';
+    else if (!name) error = 'Preencha o nome.';
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) error = 'Confira o e-mail.';
+    else if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) error = 'Já existe uma conta com esse e-mail.';
+    if (error) return teamPage(req, res, { error, values: { name, email } }, 400);
+    db.prepare('DELETE FROM team_invites WHERE account_id = ? AND email = ?').run(req.user.account_id, email);
+    db.prepare('INSERT INTO team_invites (account_id, name, email, token, expires_at) VALUES (?, ?, ?, ?, ?)')
+      .run(req.user.account_id, name, email, newToken(24), Date.now() + cfg.inviteDays * 86400000);
+    res.redirect('/equipe');
+  });
+
+  app.post('/equipe/convites/:iid/cancelar', needLogin, ownerOnly, (req, res) => {
+    db.prepare('DELETE FROM team_invites WHERE id = ? AND account_id = ?').run(Number(req.params.iid), req.user.account_id);
+    res.redirect('/equipe');
+  });
+
+  app.post('/equipe/:uid/remover', needLogin, ownerOnly, (req, res) => {
+    db.prepare('DELETE FROM users WHERE id = ? AND owner_id = ?').run(Number(req.params.uid), req.user.account_id);
+    res.redirect('/equipe');
+  });
+
+  // Quem recebeu o convite cria a própria senha. Sem login.
+  const inviteByToken = (token) => db.prepare(`SELECT t.*, o.shop_name FROM team_invites t JOIN users o ON o.id = t.account_id
+    WHERE t.token = ? AND t.expires_at > ?`).get(String(token || ''), Date.now());
+
+  app.get('/convite/:token', (req, res) => {
+    const inv = inviteByToken(req.params.token);
+    if (!inv) return notFound(req, res);
+    send(res, { title: 'Entrar na equipe', body: v.joinPage({ invite: inv }) });
+  });
+
+  app.post('/convite/:token', (req, res) => {
+    const inv = inviteByToken(req.params.token);
+    if (!inv) return notFound(req, res);
+    const name = clean(req.body.name, 80) || inv.name;
+    const password = String(req.body.password || '');
+    const acc = accountInfo(inv.account_id);
+    let error = null;
+    if (password.length < 8) error = 'A senha precisa ter pelo menos 8 caracteres.';
+    else if (acc.members + 1 >= acc.limits.users) error = 'A loja não tem mais acessos livres no plano atual. Fale com quem mandou o convite.';
+    else if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(inv.email)) error = 'Já existe uma conta com esse e-mail.';
+    if (error) return send(res, { title: 'Entrar na equipe', body: v.joinPage({ invite: inv, error, name }) }, 400);
+    const uid = db.transaction(() => {
+      const r = db.prepare('INSERT INTO users (name, shop_name, email, password_hash, owner_id) VALUES (?, ?, ?, ?, ?)')
+        .run(name, inv.shop_name, inv.email, hashPassword(password), inv.account_id);
+      db.prepare('DELETE FROM team_invites WHERE id = ?').run(inv.id);
+      return r.lastInsertRowid;
+    })();
+    sessions.login(res, uid);
+    res.redirect('/cotacoes');
   });
 
   // ---------- Link do fornecedor (sem login) ----------

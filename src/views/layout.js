@@ -18,6 +18,8 @@ function page({ title, user, body, flash, bare = false }) {
   ${!bare && user ? html`<nav class="menu" aria-label="Menu">
     <a href="/cotacoes">Cotações</a>
     <a href="/fornecedores">Fornecedores</a>
+    <a href="/historico">Histórico</a>
+    <a href="/conta">Conta</a>
     <form method="post" action="/sair"><button class="sm ghost" type="submit">Sair</button></form>
   </nav>` : ''}
 </div></header>

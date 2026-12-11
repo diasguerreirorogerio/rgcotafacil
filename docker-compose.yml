@@ -10,10 +10,31 @@ services:
       TRUST_PROXY: ${TRUST_PROXY:-false}
       ALLOW_SIGNUP: ${ALLOW_SIGNUP:-true}
       SESSION_DAYS: ${SESSION_DAYS:-30}
+      PLANS_ENABLED: ${PLANS_ENABLED:-true}
+      FREE_QUOTES_PER_MONTH: ${FREE_QUOTES_PER_MONTH:-5}
+      FREE_USERS: ${FREE_USERS:-1}
+      PRO_PRICE: ${PRO_PRICE:-39,90}
+      PRO_DAYS: ${PRO_DAYS:-30}
+      PRO_USERS: ${PRO_USERS:-5}
+      RENEW_WARNING_DAYS: ${RENEW_WARNING_DAYS:-5}
+      BILLING_PROVIDER: ${BILLING_PROVIDER:-nenhum}
+      PIX_EXPIRES_MINUTES: ${PIX_EXPIRES_MINUTES:-60}
+      EFI_SANDBOX: ${EFI_SANDBOX:-true}
+      EFI_CLIENT_ID: ${EFI_CLIENT_ID:-}
+      EFI_CLIENT_SECRET: ${EFI_CLIENT_SECRET:-}
+      EFI_CERT_PATH: ${EFI_CERT_PATH:-}
+      EFI_CERT_PASSWORD: ${EFI_CERT_PASSWORD:-}
+      EFI_PIX_KEY: ${EFI_PIX_KEY:-}
+      EFI_WEBHOOK_HMAC: ${EFI_WEBHOOK_HMAC:-}
+      EFI_WEBHOOK_IPS: ${EFI_WEBHOOK_IPS:-}
     ports:
-      - "${PORT:-3000}:3000"
+      # Só a própria máquina acessa; o proxy com https (Caddy, Nginx) fica na frente.
+      # Para abrir em todas as interfaces, use BIND_ADDRESS=0.0.0.0 no .env.
+      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-3000}:3000"
     volumes:
       - cotafacil-dados:/app/data
+      # Certificado .p12 da Efí (só leitura). A pasta fica fora do Git.
+      - ./certificados:/app/certificados:ro
 
 volumes:
   cotafacil-dados:
