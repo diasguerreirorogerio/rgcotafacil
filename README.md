@@ -70,7 +70,7 @@ npm test
 
 ```bash
 cp .env.example .env   # ajuste se quiser
-docker compose up -d --build
+docker compose up -d --build   # fica em 127.0.0.1:3000; o proxy com https vai na frente
 docker compose run --rm app node src/seed.js   # opcional: conta de exemplo
 ```
 

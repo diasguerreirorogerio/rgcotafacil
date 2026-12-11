@@ -28,7 +28,9 @@ services:
       EFI_WEBHOOK_HMAC: ${EFI_WEBHOOK_HMAC:-}
       EFI_WEBHOOK_IPS: ${EFI_WEBHOOK_IPS:-}
     ports:
-      - "${PORT:-3000}:3000"
+      # Só a própria máquina acessa; o proxy com https (Caddy, Nginx) fica na frente.
+      # Para abrir em todas as interfaces, use BIND_ADDRESS=0.0.0.0 no .env.
+      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-3000}:3000"
     volumes:
       - cotafacil-dados:/app/data
       # Certificado .p12 da Efí (só leitura). A pasta fica fora do Git.

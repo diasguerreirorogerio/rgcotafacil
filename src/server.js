@@ -16,7 +16,9 @@ const app = createApp(db, {
 });
 
 const port = Number(env.PORT) || 3000;
-const server = app.listen(port, () => console.log(`Cota Fácil rodando na porta ${port}`));
+// HOST=127.0.0.1 deixa o app acessível só pela própria máquina (por exemplo, atrás de um proxy).
+const host = env.HOST || undefined;
+const server = app.listen(port, host, () => console.log(`Cota Fácil rodando em ${host || 'todas as interfaces'}, porta ${port}`));
 
 const stop = () => server.close(() => { db.close(); process.exit(0); });
 process.on('SIGTERM', stop);
