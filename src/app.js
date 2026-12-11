@@ -143,7 +143,7 @@ function createApp(db, config = {}) {
     return !!first && first.id === user.id;
   }
 
-  const send = (res, opts, status = 200) => res.status(status).type('html').send(String(page(opts)));
+  const send = (res, opts, status = 200) => res.status(status).type('html').send(String(page({ path: res.req.originalUrl, ...opts })));
   const ownerOnly = (req, res, next) => (req.user.owner_id ? res.redirect('/planos') : next());
   const SEAT_MSG = 'O plano da loja não inclui mais este acesso. Peça para o dono da conta assinar um plano com mais acessos.';
   const baseUrl = (req) => cfg.publicUrl || `${req.protocol}://${req.get('host')}`;

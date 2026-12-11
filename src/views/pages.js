@@ -14,9 +14,22 @@ const histLink = (key) => `/historico/produto?k=${encodeURIComponent(key)}`;
 
 // ---------- Entrar e cadastro ----------
 
+function authPitch(signup) {
+  return html`<div class="pitch">
+    <p class="eyebrow">Cotação de compras</p>
+    <h2>${signup ? 'Compre melhor sem planilha e sem ligar para cada fornecedor.' : 'Seus fornecedores respondem, você compara e compra pelo menor preço.'}</h2>
+    <p class="mute">Para pequenos comércios que compram de vários fornecedores.</p>
+    <ul>
+      <li><span>Monte a lista uma vez e mande o link pelo WhatsApp. O fornecedor responde sem criar conta.</span></li>
+      <li><span>Os preços aparecem lado a lado, com o menor de cada item marcado.</span></li>
+      <li><span>Os pedidos saem prontos para cada fornecedor, e o histórico mostra quando um preço sobe.</span></li>
+    </ul>
+  </div>`;
+}
+
 function authPage({ mode, error, values = {}, allowSignup }) {
   const signup = mode === 'cadastro';
-  return html`<div class="auth card">
+  return html`<div class="authwrap">${authPitch(signup)}<div class="auth card">
     <h1>${signup ? 'Criar conta' : 'Entrar'}</h1>
     <p class="mute">${signup
       ? 'Monte sua lista, mande o link para os fornecedores e compare os preços.'
@@ -35,7 +48,7 @@ function authPage({ mode, error, values = {}, allowSignup }) {
     ${signup
       ? html`<p class="hint">Já tem conta? <a href="/entrar">Entrar</a></p>`
       : allowSignup ? html`<p class="hint">Ainda não tem conta? <a href="/cadastro">Criar conta</a></p>` : ''}
-  </div>`;
+  </div></div>`;
 }
 
 // ---------- Lista de cotações ----------
@@ -61,13 +74,19 @@ function quotesList({ quotes, account }) {
   const rows = quotes.map((q) => html`<li class="qrow">
     <a href="/cotacoes/${q.id}"><b>${q.title}</b></a>
     <span class="mute">${plural(q.item_count, 'item', 'itens')} · ${q.responded} de ${q.invited} fornecedores responderam</span>
+    ${q.invited ? html`<span class="meter" aria-hidden="true"><i data-w="${Math.round(q.responded / q.invited * 100)}"></i></span>` : ''}
     <span class="badge${q.status === 'aberta' ? ' ok' : ''}">${q.status === 'aberta' ? 'Aberta' : 'Encerrada'}</span>
   </li>`);
   return html`<div class="top"><div><h1>Cotações</h1><p class="mute">Cada cotação é uma lista de compras que você manda para os fornecedores.</p></div></div>
   <div class="grid2">
     <div class="card">
       ${quotes.length ? html`<ul class="qlist">${rows}</ul>`
-        : html`<div class="empty"><h2>Nenhuma cotação ainda</h2><p class="mute">Crie a primeira ao lado.</p></div>`}
+        : html`<div class="empty"><h2>Nenhuma cotação ainda</h2><p class="mute">Dê um nome à primeira cotação e siga estes passos.</p>
+          <ol class="steps">
+            <li><b>Monte a lista</b><span>Digite os produtos, cole uma lista do WhatsApp ou use os produtos que você já cotou.</span></li>
+            <li><b>Chame os fornecedores</b><span>Cada um recebe um link pelo WhatsApp e responde os preços sem criar conta.</span></li>
+            <li><b>Compare e gere os pedidos</b><span>O menor preço de cada item vem marcado, e os pedidos saem prontos para enviar.</span></li>
+          </ol></div>`}
     </div>
     <aside class="card">
       <h2>Nova cotação</h2>
