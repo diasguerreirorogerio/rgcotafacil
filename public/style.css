@@ -175,3 +175,14 @@ label.check input{width:auto;min-height:0;margin:0}
 input.days{width:72px;min-height:36px}
 code{font:13px/1.4 ui-monospace,monospace;overflow-wrap:anywhere}
 section.card{scroll-margin-top:16px}
+details.pick{margin-top:14px}
+details.pick form{padding-bottom:14px}
+.plist{display:grid;gap:2px;max-height:360px;overflow-y:auto;margin:4px 0 12px}
+.prow{display:grid;grid-template-columns:auto minmax(0,1fr) 84px 64px;gap:10px;align-items:center;font-size:15px;color:var(--ink);padding:4px 0;border-top:1px solid var(--line)}
+.prow input[type=checkbox]{width:auto;min-height:0;margin:0}
+.prow .nm{overflow-wrap:anywhere}
+.row.prodrow{grid-template-columns:minmax(0,1fr) 92px 124px auto;border-top:1px solid var(--line);padding:8px 0}
+.two.tight{margin:0;gap:8px}
+.chart rect.col{fill:var(--acc)}
+.top nav.acts{align-self:end}
+@media(max-width:560px){.row.prodrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.row.prodrow .nm,.row.prodrow .acts{grid-column:1/-1}.prow{grid-template-columns:auto minmax(0,1fr) 72px}.prow .small{display:none}}

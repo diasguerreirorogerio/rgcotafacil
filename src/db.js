@@ -148,6 +148,44 @@ const MIGRATIONS = [
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   `,
+  // 5: confirmação de e-mail, nova senha, prazo das cotações e lista de produtos.
+  `
+  ALTER TABLE users ADD COLUMN email_confirmed_at TEXT;
+  UPDATE users SET email_confirmed_at = created_at;
+  CREATE TABLE email_tokens (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('senha', 'confirmar')),
+    token_hash TEXT NOT NULL UNIQUE,
+    email TEXT NOT NULL DEFAULT '',
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_email_tokens_user ON email_tokens(user_id, kind);
+  ALTER TABLE quotes ADD COLUMN deadline_at TEXT;
+  CREATE TABLE products (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    item_key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL,
+    qty REAL NOT NULL CHECK (qty > 0),
+    used_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (account_id, item_key)
+  );
+  `,
+  // 6: os produtos das cotações que já existem entram na lista de produtos.
+  (db) => {
+    const { rememberProducts } = require('./products');
+    const rows = db.prepare(`SELECT q.user_id AS account_id, i.name, i.qty, i.unit FROM items i
+      JOIN quotes q ON q.id = i.quote_id ORDER BY i.id`).all();
+    const byAccount = new Map();
+    for (const r of rows) {
+      if (!byAccount.has(r.account_id)) byAccount.set(r.account_id, []);
+      byAccount.get(r.account_id).push(r);
+    }
+    for (const [accountId, items] of byAccount) rememberProducts(db, accountId, items);
+  },
 ];
 
 function openDb(file) {

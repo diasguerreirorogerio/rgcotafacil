@@ -2,19 +2,15 @@
 
 const { html } = require('./html');
 const { formatBRL: R, formatQty, formatQtyNumber, centsToInput, lineTotal, UNITS } = require('../core/money');
-const { waLink, inviteText, orderText } = require('../core/whatsapp');
+const { waLink, inviteText, reminderText, orderText } = require('../core/whatsapp');
+const { spDeadlineText } = require('../core/dates');
+const { plural, fmtDate, fmtDateTime, options, errorBox } = require('./helpers');
 
 const PRAZOS = ['Mesmo dia', '1 dia', '2 dias', '3 dias', '5 dias', '7 dias'];
 const CONDICOES = ['À vista no Pix', 'Boleto 7 dias', 'Boleto 14 dias', 'Boleto 28 dias', 'Boleto 28/56 dias', 'Cartão'];
 
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-// Datas do banco estão em UTC ("AAAA-MM-DD HH:MM:SS"); mostra no fuso de São Paulo.
-const asDate = (sql) => new Date(`${String(sql).replace(' ', 'T')}Z`);
-const fmtDate = (sql) => (sql ? asDate(sql).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '');
-const fmtDateTime = (sql) => (sql ? asDate(sql).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }) : '');
 const signed = (n) => `${n > 0 ? '+' : ''}${n}%`;
 const histLink = (key) => `/historico/produto?k=${encodeURIComponent(key)}`;
-const options = (list, value) => list.map((o) => html`<option${o === value ? html` selected` : ''}>${o}</option>`);
 
 // ---------- Entrar e cadastro ----------
 
@@ -35,6 +31,7 @@ function authPage({ mode, error, values = {}, allowSignup }) {
       ${signup ? html`<p class="hint">Pelo menos 8 caracteres.</p>` : ''}
       <button class="pri" type="submit">${signup ? 'Criar conta' : 'Entrar'}</button>
     </form>
+    ${signup ? '' : html`<p class="hint"><a href="/esqueci-senha">Esqueci minha senha</a></p>`}
     ${signup
       ? html`<p class="hint">Já tem conta? <a href="/entrar">Entrar</a></p>`
       : allowSignup ? html`<p class="hint">Ainda não tem conta? <a href="/cadastro">Criar conta</a></p>` : ''}
@@ -85,7 +82,13 @@ function quotesList({ quotes, account }) {
 
 // ---------- Cabeçalho de uma cotação ----------
 
-function quoteHeader({ quote, items, invites, offers }, cmp, tab) {
+function deadlineLine(quote, now) {
+  if (!quote.deadline_at || quote.status !== 'aberta') return '';
+  const passed = new Date(`${quote.deadline_at.replace(' ', 'T')}Z`) <= (now || new Date());
+  return passed ? html` · <b>Prazo encerrado</b> (${spDeadlineText(quote.deadline_at)})` : html` · Prazo: ${spDeadlineText(quote.deadline_at)}`;
+}
+
+function quoteHeader({ quote, items, invites, offers }, cmp, tab, { now } = {}) {
   const tabs = [['lista', 'Lista e fornecedores', ''], ['comparacao', 'Comparação', '/comparacao'], ['pedidos', 'Pedidos', '/pedidos']];
   let read;
   if (!offers.length || !items.length) {
@@ -103,7 +106,7 @@ function quoteHeader({ quote, items, invites, offers }, cmp, tab) {
       <a class="lab" href="/cotacoes">← Cotações</a>
       <h1>${quote.title}</h1>
       <p class="mute">${plural(items.length, 'item', 'itens')} · ${offers.length} de ${invites.length} fornecedores responderam
-        ${quote.status === 'encerrada' ? html` · <b>Encerrada</b>` : ''}</p>
+        ${quote.status === 'encerrada' ? html` · <b>Encerrada</b>` : ''}${deadlineLine(quote, now)}</p>
     </div>
     <div class="read">${read}</div>
   </div>
@@ -114,9 +117,47 @@ function quoteHeader({ quote, items, invites, offers }, cmp, tab) {
 
 // ---------- Lista de compras e fornecedores ----------
 
-function quoteEdit(data, { baseUrl, book, shop }) {
+function productPicker(quote, products) {
+  if (!products.length) return '';
+  return html`<details class="pick" id="produtos"><summary>Adicionar da sua lista de produtos (${products.length})</summary>
+    <form method="post" action="/cotacoes/${quote.id}/itens/da-lista">
+      <div class="plist">${products.map((p) => html`<label class="prow">
+        <input type="checkbox" name="pick" value="${p.id}"><span class="nm">${p.name}</span>
+        <input name="qty[p${p.id}]" inputmode="decimal" value="${formatQtyNumber(p.qty)}" aria-label="Quantidade de ${p.name}"><span class="mute small">${p.unit}</span>
+      </label>`)}</div>
+      <div class="acts"><button class="pri" type="submit">Adicionar marcados</button><a class="btn sm ghost" href="/produtos">Ver a lista de produtos</a></div>
+    </form></details>`;
+}
+
+function pasteForm(quote) {
+  return html`<details class="pick" id="colar"><summary>Colar uma lista</summary>
+    <form method="post" action="/cotacoes/${quote.id}/itens/colar" class="stackform">
+      <label>Um produto por linha. Pode copiar do bloco de notas, do WhatsApp ou de uma planilha (produto, quantidade e unidade).
+        <textarea name="lista" rows="6" maxlength="50000" required placeholder="${'20 pacotes de Café 500 g\n10 fd Arroz 5 kg\nÓleo de soja; 12; caixa\nSabão em pó'}"></textarea></label>
+      <p class="hint">Sem quantidade, entra 1. Sem unidade conhecida, entra "unidade". Depois dá para corrigir na lista.</p>
+      <div class="acts"><button class="pri" type="submit">Adicionar à lista</button></div>
+    </form></details>`;
+}
+
+function deadlineBox(quote, deadline) {
+  if (quote.status !== 'aberta') return '';
+  return html`<div class="status-box" id="prazo">
+    <p class="mute">${deadline.text
+      ? (deadline.passed ? html`O prazo terminou ${deadline.text}. Os links não aceitam mais respostas. Mude o prazo para reabrir.`
+        : html`Os fornecedores podem responder até <b>${deadline.text}</b>. Depois disso, o link fecha sozinho.`)
+      : 'Sem prazo: os fornecedores respondem enquanto a cotação estiver aberta. Com prazo, o link fecha sozinho na hora marcada.'}</p>
+    <form method="post" action="/cotacoes/${quote.id}/prazo" class="inline">
+      <label class="grow">Prazo para responder<input type="datetime-local" name="deadline" value="${deadline.input}" required></label>
+      <button class="ghost" type="submit">${deadline.text ? 'Mudar prazo' : 'Marcar prazo'}</button>
+    </form>
+    ${deadline.text ? html`<form method="post" action="/cotacoes/${quote.id}/prazo"><input type="hidden" name="acao" value="tirar"><button class="sm ghost" type="submit">Tirar prazo</button></form>` : ''}
+  </div>`;
+}
+
+function quoteEdit(data, { baseUrl, book, shop, products = [], deadline = { input: '', text: '', passed: false } }) {
   const { quote, items, invites } = data;
   const open = quote.status === 'aberta';
+  const canAnswer = open && !deadline.passed;
   const rows = items.map((it) => html`<div class="row">
     <input class="nm" name="items[i${it.id}][name]" aria-label="Produto" value="${it.name}" required maxlength="120">
     <input name="items[i${it.id}][qty]" inputmode="decimal" aria-label="Quantidade de ${it.name}" value="${formatQtyNumber(it.qty)}" required>
@@ -128,7 +169,9 @@ function quoteEdit(data, { baseUrl, book, shop }) {
   const available = book.filter((s) => !invited.has(s.id));
   const sups = invites.map((inv) => {
     const link = `${baseUrl}/c/${inv.token}`;
-    const text = inviteText({ shop, title: quote.title, supplierName: inv.name, link });
+    const dl = deadline.passed ? '' : deadline.text;
+    const text = inviteText({ shop, title: quote.title, supplierName: inv.name, link, deadline: dl });
+    const remind = !inv.responded_at && canAnswer ? reminderText({ shop, title: quote.title, supplierName: inv.name, link, deadline: dl }) : null;
     return html`<div class="sup">
       <div class="t"><div><b>${inv.name}</b><div class="mute small">${inv.phone || 'sem WhatsApp'}</div></div>
         <span class="badge${inv.responded_at ? ' ok' : ''}">${inv.responded_at ? 'Respondeu' : 'Aguardando'}</span></div>
@@ -136,6 +179,8 @@ function quoteEdit(data, { baseUrl, book, shop }) {
       <div class="acts">
         <button class="sm ghost" type="button" data-copy="${text}">Copiar convite</button>
         <a class="btn sm" href="${waLink(inv.phone, text)}" target="_blank" rel="noopener">Enviar pelo WhatsApp</a>
+        ${remind ? html`<a class="btn sm ghost" href="${waLink(inv.phone, remind)}" target="_blank" rel="noopener">Lembrar pelo WhatsApp</a>
+          <button class="sm ghost" type="button" data-copy="${remind}">Copiar lembrete</button>` : ''}
         <form method="post" action="/cotacoes/${quote.id}/convites/${inv.id}/remover" data-confirm="Tirar ${inv.name} desta cotação? As respostas dele somem.">
           <button class="sm ghost" type="submit">Remover</button></form>
       </div>
@@ -155,11 +200,15 @@ function quoteEdit(data, { baseUrl, book, shop }) {
       <div class="acts end"><button class="ghost" type="submit">Salvar alterações</button></div>
     </form>` : html`<p class="mute">A lista está vazia. Adicione o primeiro item abaixo.</p>`}
     <form method="post" action="/cotacoes/${quote.id}/itens/novo" class="row add">
-      <input class="nm" name="name" placeholder="Novo produto, ex.: Sabão em pó 1 kg" aria-label="Novo produto" required maxlength="120">
+      <input class="nm" name="name" placeholder="Novo produto, ex.: Sabão em pó 1 kg" aria-label="Novo produto" required maxlength="120"${products.length ? html` list="produtos-salvos"` : ''}>
       <input name="qty" inputmode="decimal" placeholder="Qtd" aria-label="Quantidade do novo produto" required>
       <select name="unit" aria-label="Unidade do novo produto">${options(UNITS, 'unidade')}</select>
       <button class="pri" type="submit">Adicionar</button>
     </form>
+    ${products.length ? html`<datalist id="produtos-salvos">${products.map((p) => html`<option value="${p.name}">`)}</datalist>` : ''}
+    ${productPicker(quote, products)}
+    ${pasteForm(quote)}
+    ${deadlineBox(quote, deadline)}
     <div class="status-box">
       ${open
         ? html`<p class="mute">Enquanto a cotação estiver aberta, os fornecedores podem responder e mudar os preços.
@@ -168,6 +217,9 @@ function quoteEdit(data, { baseUrl, book, shop }) {
         : html`<p class="mute">Cotação encerrada: os links dos fornecedores não aceitam mais respostas, e os preços escolhidos estão no <a href="/historico">histórico</a>.
             Reabrir tira esta cotação do histórico até encerrar de novo.</p>
           <form method="post" action="/cotacoes/${quote.id}/status"><input type="hidden" name="status" value="aberta"><button class="ghost" type="submit">Reabrir cotação</button></form>`}
+      ${items.length ? html`<form method="post" action="/cotacoes/${quote.id}/repetir" class="acts">
+        <label class="check"><input type="checkbox" name="fornecedores" checked> Chamar os mesmos fornecedores</label>
+        <button class="ghost" type="submit">Repetir cotação</button></form>` : ''}
       <form method="post" action="/cotacoes/${quote.id}/excluir" data-confirm="Excluir a cotação “${quote.title}” e todas as respostas?">
         <button class="ghost danger" type="submit">Excluir cotação</button></form>
     </div>
@@ -175,6 +227,7 @@ function quoteEdit(data, { baseUrl, book, shop }) {
   <aside class="card">
     <h2>Fornecedores</h2>
     <p class="mute">Cada fornecedor recebe um link pelo WhatsApp e responde sem criar conta.</p>
+    ${open && deadline.passed ? html`<p class="error">O prazo terminou: os links não aceitam mais respostas.</p>` : ''}
     ${sups.length ? sups : html`<p class="mute">Nenhum fornecedor nesta cotação ainda.</p>`}
     ${available.length ? html`<form method="post" action="/cotacoes/${quote.id}/convites" class="addsup">
       <label class="full">Chamar fornecedor já cadastrado<select name="supplier_id">${available.map((s) => html`<option value="${s.id}">${s.name}</option>`)}</select></label>
@@ -250,7 +303,9 @@ function comparison(data, cmp, { alerts = [], pct = 0 } = {}) {
 
   return html`${alertsCard(alerts, pct)}<div class="card"><div class="scroll"><table class="cmp"><thead><tr><th>Produto</th>${head}</tr></thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>
     <p class="hint">O menor preço de cada item vem marcado. Toque em outro preço para comprar aquele item de outro fornecedor.${cmp.missing ? ` ${cmp.missing === 1 ? '1 item está' : `${cmp.missing} itens estão`} sem nenhuma oferta.` : ''}</p>
-    ${pending.length ? html`<p class="hint">${pending.map((p) => p.name).join(', ')} ainda não ${pending.length === 1 ? 'respondeu' : 'responderam'}.</p>` : ''}
+    ${pending.length ? html`<p class="hint">${pending.map((p) => p.name).join(', ')} ainda não ${pending.length === 1 ? 'respondeu' : 'responderam'}.
+      ${quote.status === 'aberta' ? html`<a href="/cotacoes/${quote.id}">Mandar um lembrete</a>` : ''}</p>` : ''}
+    <p class="hint"><a href="/cotacoes/${quote.id}/comparacao.csv">Baixar a comparação em planilha (CSV)</a></p>
     ${Object.keys(data.picks).length ? html`<form method="post" action="/cotacoes/${quote.id}/escolha/limpar"><button class="sm ghost" type="submit">Voltar para os menores preços</button></form>` : ''}
   </div>
   <div class="card split">${split}<div class="bars">${bars}</div>
@@ -299,8 +354,8 @@ function printOrder(data, g, { shop, today }) {
 
 // ---------- Tela do fornecedor (sem login) ----------
 
-function supplierForm({ invite, items, prices }, { saved, error }) {
-  const open = invite.status === 'aberta';
+function supplierForm({ invite, items, prices }, { saved, error, closed = null, deadline = '' }) {
+  const open = !closed;
   const rows = items.map((it) => {
     const p = prices[it.id];
     return html`<div class="fi">
@@ -317,7 +372,9 @@ function supplierForm({ invite, items, prices }, { saved, error }) {
       Informe o preço por unidade de compra.</p>
     ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}
     ${error ? html`<p class="error" role="alert">${error}</p>` : ''}
-    ${!open ? html`<p class="error">Esta cotação foi encerrada e não aceita mais respostas.</p>` : ''}
+    ${closed === 'encerrada' ? html`<p class="error">Esta cotação foi encerrada e não aceita mais respostas.</p>` : ''}
+    ${closed === 'prazo' ? html`<p class="error">O prazo para responder terminou ${deadline}. Fale com a loja se ainda quiser mandar preços.</p>` : ''}
+    ${open && deadline ? html`<p class="flash">Responda até ${deadline}.</p>` : ''}
     <form method="post" data-total>
       ${rows}
       <datalist id="prazos">${PRAZOS.map((p) => html`<option value="${p}">`)}</datalist>
@@ -375,7 +432,8 @@ function historyIndex({ products }) {
       <td class="n" data-l="Variação">${p.change == null ? html`<span class="mute">primeira compra</span>`
         : html`<span class="${p.change > 0 ? 'up' : p.change < 0 ? 'down' : ''}">${signed(p.change)}</span>`}</td>
     </tr>`)}</tbody></table></div>
-    <p class="hint">A variação compara a última compra com a anterior. Produtos com o mesmo nome e a mesma unidade são tratados como um só.</p></div>`;
+    <p class="hint">A variação compara a última compra com a anterior. Produtos com o mesmo nome e a mesma unidade são tratados como um só.</p>
+    <p class="hint"><a href="/historico.csv">Baixar o histórico em planilha (CSV)</a> · <a href="/economia">Ver quanto você economizou</a></p></div>`;
 }
 
 // Gráfico simples em SVG: uma linha por fornecedor, com os preços em ordem de data.
@@ -585,8 +643,32 @@ function billingStatus(efi) {
   return html`<span class="badge">Desligada</span>${efi.error ? html` <span class="mute">${efi.error}</span>` : ''}`;
 }
 
-function adminHome({ conf, shops, pro, quotes, paid, efi }) {
+// Colunas com as contas novas de cada dia.
+function signupChart(days) {
+  const W = 640; const H = 160; const P = { l: 28, r: 8, t: 10, b: 24 };
+  const max = Math.max(1, ...days.map((d) => d.n));
+  const bw = (W - P.l - P.r) / days.length;
+  const y = (n) => P.t + (1 - n / max) * (H - P.t - P.b);
+  const label = (day) => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
+  return html`<figure class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Contas novas por dia nos últimos 30 dias">
+    <line class="axis" x1="${P.l}" y1="${H - P.b}" x2="${W - P.r}" y2="${H - P.b}"/>
+    <text class="tick" x="${P.l - 6}" y="${y(max) + 4}" text-anchor="end">${max}</text>
+    <text class="tick" x="${P.l - 6}" y="${H - P.b + 4}" text-anchor="end">0</text>
+    ${days.map((d, i) => html`<rect class="col" x="${(P.l + i * bw + 2).toFixed(1)}" y="${y(d.n).toFixed(1)}" width="${Math.max(bw - 4, 1).toFixed(1)}" height="${(H - P.b - y(d.n)).toFixed(1)}"><title>${label(d.day)}: ${plural(d.n, 'conta nova', 'contas novas')}</title></rect>`)}
+    <text class="tick" x="${P.l}" y="${H - 6}">${label(days[0].day)}</text>
+    <text class="tick" x="${W - P.r}" y="${H - 6}" text-anchor="end">${label(days[days.length - 1].day)}</text>
+  </svg></figure>`;
+}
+
+function mailStatus(mail) {
+  if (mail.active) return html`<b>Ligado</b>, mandando como ${mail.from}${mail.source === 'env' ? ' (pelo arquivo .env)' : ''}.`;
+  if (mail.error) return html`<b>Desligado:</b> ${mail.error}`;
+  return html`<b>Desligado.</b> Sem e-mail, ninguém recebe link de nova senha nem confirma o e-mail no cadastro.`;
+}
+
+function adminHome({ conf, shops, pro, quotes, paid, efi, mail, days = [], proShops = [], pixPaid = [], allPaid = { n: 0, total: 0 }, unconfirmed = 0 }) {
   const { gratis: g, pro: p } = conf.plans;
+  const newIn30 = days.reduce((a, d) => a + d.n, 0);
   return html`<div class="top"><div><h1>Administração</h1><p class="mute">Visão geral do Cota Fácil neste servidor.</p></div></div>
   ${adminNav('inicio')}
   <div class="kpis">
@@ -605,7 +687,24 @@ function adminHome({ conf, shops, pro, quotes, paid, efi }) {
       <a class="btn ghost" href="/admin/configuracoes">Mudar planos</a>
     </div>
     <aside class="card"><h2>Cobrança por Pix</h2><p>${billingStatus(efi)}</p>
-      <a class="btn ghost" href="/admin/configuracoes#cobranca">Configurar</a></aside>
+      <a class="btn ghost" href="/admin/configuracoes#cobranca">Configurar</a>
+      <h2>E-mail</h2><p>${mailStatus(mail)}</p>
+      ${mail.active && unconfirmed ? html`<p class="mute">${plural(unconfirmed, 'loja ainda não confirmou', 'lojas ainda não confirmaram')} o e-mail.</p>` : ''}
+      <a class="btn ghost" href="/admin/configuracoes#email">Configurar</a></aside>
+  </div>
+  ${days.length ? html`<div class="card"><h2>Contas novas por dia</h2>
+    <p class="mute">${plural(newIn30, 'loja nova', 'lojas novas')} nos últimos 30 dias.</p>${signupChart(days)}</div>` : ''}
+  <div class="grid2">
+    <div class="card"><h2>Pix recebidos</h2>
+      <p class="mute">${plural(allPaid.n, 'pagamento', 'pagamentos')} desde o começo, somando ${R(allPaid.total)}.</p>
+      ${pixPaid.length ? html`<div class="scroll"><table class="stack"><thead><tr><th>Data</th><th>Loja</th><th class="n">Valor</th></tr></thead>
+        <tbody>${pixPaid.map((x) => html`<tr><td data-l="Data">${fmtDateTime(x.paid_at)}</td><td data-l="Loja">${x.shop_name}</td><td class="n" data-l="Valor">${R(x.amount_cents)}</td></tr>`)}</tbody></table></div>
+        <p class="hint">Os 20 mais recentes.</p>` : html`<p class="mute">Nenhum Pix recebido ainda.</p>`}
+    </div>
+    <aside class="card"><h2>Lojas no ${p.label}</h2>
+      ${proShops.length ? html`<ul class="plain">${proShops.map((x) => html`<li><b>${x.shop_name}</b> <span class="mute small">${x.current_period_end ? `até ${fmtDate(x.current_period_end)}` : 'sem vencimento'}</span></li>`)}</ul>`
+        : html`<p class="mute">Nenhuma loja no ${p.label} agora.</p>`}
+      <a class="btn ghost" href="/admin/lojas">Ver todas as lojas</a></aside>
   </div>`;
 }
 
@@ -645,7 +744,52 @@ function planFields(conf, values) {
     <label class="check"><input type="checkbox" name="plans_enabled"${enabled ? html` checked` : ''}> Aplicar os limites dos planos (desmarcado, todas as lojas usam sem limite)</label>`;
 }
 
-function adminSettings({ conf, efi, webhookUrl, saved, planError, planValues, pixError, pixResult }) {
+function mailSection({ mail, adminEmail, mailError, mailResult, mailValues }) {
+  const val = (k, d) => (mailValues && mailValues[k] != null ? mailValues[k] : d);
+  const sec = val('security', mail.security);
+  const mode = val('mode', mail.mode);
+  return html`<section class="card" id="email"><h2>E-mail</h2>
+    <p>${mailStatus(mail)}</p>
+    <p class="mute">O sistema usa este e-mail para mandar o link de nova senha e o link de confirmação de quem cria conta.
+      Funciona com qualquer serviço que ofereça SMTP: o Gmail (com uma senha de app), o Outlook, o e-mail do seu domínio ou serviços como Brevo e Amazon SES.</p>
+    ${mail.source === 'env' ? html`<p class="mute">Hoje o e-mail vem do arquivo .env do servidor. Se salvar aqui, passa a valer o que estiver nesta tela.</p>` : ''}
+    ${mailError ? html`<p class="error" role="alert">${mailError}</p>` : ''}
+    ${mailResult ? html`<p class="flash" role="status">${mailResult}</p>` : ''}
+    <form method="post" action="/admin/configuracoes/email" class="stackform" autocomplete="off">
+      <div class="two">
+        <label>Envio de e-mail<select name="mode">
+          <option value="nenhum"${mode !== 'smtp' ? html` selected` : ''}>Desligado</option>
+          <option value="smtp"${mode === 'smtp' ? html` selected` : ''}>Ligado (SMTP)</option></select></label>
+        <label>Remetente<input name="from" maxlength="200" value="${val('from', mail.from)}" placeholder="Cota Fácil &lt;nao-responda@seudominio.com.br&gt;" spellcheck="false"></label>
+      </div>
+      <div class="two">
+        <label>Servidor SMTP<input name="host" maxlength="200" value="${val('host', mail.host)}" placeholder="smtp.gmail.com" spellcheck="false"></label>
+        <div class="two tight">
+          <label>Segurança<select name="security">
+            <option value="ssl"${sec === 'ssl' ? html` selected` : ''}>SSL (porta 465)</option>
+            <option value="starttls"${sec === 'starttls' ? html` selected` : ''}>STARTTLS (porta 587)</option>
+            <option value="nenhuma"${sec === 'nenhuma' ? html` selected` : ''}>Nenhuma</option></select></label>
+          <label>Porta<input name="port" inputmode="numeric" maxlength="5" value="${val('port', mail.port)}"></label>
+        </div>
+      </div>
+      <div class="two">
+        <label>Usuário<input name="user" maxlength="200" value="${val('user', mail.user)}" autocomplete="off" spellcheck="false"></label>
+        <label>Senha<input name="pass" type="password" autocomplete="new-password" placeholder="${mail.hasPass ? '•••••• (gravada; deixe em branco para manter)' : ''}"></label>
+      </div>
+      <p class="hint">No Gmail, use smtp.gmail.com, SSL na porta 465, o seu e-mail como usuário e uma senha de app (não a senha normal da conta).
+        A senha fica guardada cifrada e nunca aparece de volta nesta tela.</p>
+      <div class="acts"><button class="pri" type="submit">Salvar e-mail</button></div>
+    </form>
+    <div class="acts end">
+      <form method="post" action="/admin/configuracoes/email/testar"><button class="ghost" type="submit">Mandar um e-mail de teste para ${adminEmail}</button></form>
+      ${mail.saved ? html`<form method="post" action="/admin/configuracoes/email/apagar" data-confirm="Apagar o e-mail gravado por esta tela?"><button class="sm ghost danger" type="submit">Apagar e-mail</button></form>` : ''}
+    </div>
+  </section>`;
+}
+
+function adminSettings({
+  conf, efi, webhookUrl, saved, planError, planValues, pixError, pixResult, mail, adminEmail, mailError, mailResult, mailValues,
+}) {
   const secretField = (name, label, has, type = 'password') => html`<label>${label}
     <input name="${name}" type="${type}" autocomplete="off" spellcheck="false" placeholder="${has ? '•••••• (gravado; deixe em branco para manter)' : ''}"></label>`;
   return html`<div class="top"><div><h1>Configurações</h1><p class="mute">O que mudar aqui vale na hora, sem reiniciar o servidor.</p></div></div>
@@ -703,15 +847,30 @@ function adminSettings({ conf, efi, webhookUrl, saved, planError, planValues, pi
       <form method="post" action="/admin/configuracoes/pix/testar"><button class="ghost" type="submit">Testar na Efí e cadastrar o aviso</button></form>
       ${efi.saved ? html`<form method="post" action="/admin/configuracoes/pix/apagar" data-confirm="Apagar as credenciais da Efí gravadas por esta tela?"><button class="sm ghost danger" type="submit">Apagar credenciais</button></form>` : ''}
     </div>
-  </section>`;
+  </section>
+  ${mail ? mailSection({ mail, adminEmail, mailError, mailResult, mailValues }) : ''}`;
 }
 
-function adminShops({ shops, plans, saved }) {
+function resetLinkBox({ shop, link }) {
+  const text = `Olá, ${shop.name}! Para criar uma nova senha no Cota Fácil, abra este link (vale 24 horas): ${link}`;
+  return html`<div class="card" role="status"><h2>Link de nova senha para ${shop.shop_name}</h2>
+    <p class="link">${link}</p>
+    <div class="acts"><button class="sm" type="button" data-copy="${text}">Copiar mensagem</button>
+      <a class="btn sm ghost" href="${waLink('', text)}" target="_blank" rel="noopener">Abrir no WhatsApp</a></div>
+    <p class="hint">O link vale 24 horas e só pode ser usado uma vez. Nada é enviado por aqui: você manda a mensagem.</p></div>`;
+}
+
+function adminShops({ shops, plans, saved, mailOn = false, resetLink = null }) {
   const rows = shops.map((s) => {
     const label = plans[s.planId] ? plans[s.planId].label : s.planId;
     const until = s.planId === 'pro' && s.sub ? (s.sub.current_period_end ? `até ${fmtDate(s.sub.current_period_end)}` : 'sem vencimento') : '';
     return html`<tr>
-      <td data-l="Loja"><b>${s.shop_name}</b><br><span class="mute small">${s.name} · ${s.email}</span></td>
+      <td data-l="Loja"><b>${s.shop_name}</b><br><span class="mute small">${s.name} · ${s.email}</span>
+        ${s.email_confirmed_at ? '' : html`<br><span class="badge">e-mail não confirmado</span>`}
+        <div class="acts">
+          <form method="post" action="/admin/lojas/${s.id}/senha"><button class="sm ghost" type="submit">Link de nova senha</button></form>
+          ${s.email_confirmed_at ? '' : html`<form method="post" action="/admin/lojas/${s.id}/confirmar-email"><button class="sm ghost" type="submit">Marcar e-mail como confirmado</button></form>`}
+        </div></td>
       <td data-l="Plano">${label} <span class="mute small">${until}</span></td>
       <td class="n" data-l="Cotações no mês">${s.quotes || 0}</td>
       <td class="n" data-l="Acessos">${s.members + 1}</td>
@@ -726,12 +885,17 @@ function adminShops({ shops, plans, saved }) {
   return html`<div class="top"><div><h1>Lojas</h1><p class="mute">Mude o plano de uma loja na mão, sem pagamento (cortesia, teste ou acerto).</p></div></div>
   ${adminNav('lojas')}
   ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}
+  ${resetLink ? resetLinkBox(resetLink) : ''}
+  ${mailOn ? '' : html`<p class="hint">O envio de e-mail está desligado. Quem esqueceu a senha pede ajuda a você, e você manda o link de nova senha.</p>`}
   <div class="card"><div class="scroll"><table class="stack"><thead><tr><th>Loja</th><th>Plano</th><th class="n">Cotações no mês</th><th class="n">Acessos</th><th>Mudar plano</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
     <p class="hint">Dar dias soma ao vencimento atual (ou conta de hoje, se já venceu).</p></div>`;
 }
 
 module.exports = {
+  ...require('./account'),
+  ...require('./products'),
+  errorBox,
   authPage, quotesList, quoteHeader, quoteEdit, comparison, orders, printOrder, supplierForm, suppliersBook, notFound,
   historyIndex, historyItem, accountPage, plansPage, paymentPage, teamPage, joinPage, adminHome, adminSettings, adminShops,
 };

@@ -4,6 +4,7 @@ const { openDb } = require('./db');
 const { createApp } = require('./app');
 const { billingConfigFromEnv } = require('./config');
 const { keyFor } = require('./core/secret');
+const { mailFromEnv } = require('./settings');
 
 const env = process.env;
 const dbPath = env.DATABASE_PATH || 'data/cotafacil.db';
@@ -17,6 +18,8 @@ const app = createApp(db, {
   cookieSecure: env.COOKIE_SECURE === 'true',
   sessionDays: Number(env.SESSION_DAYS) || 30,
   trustProxy: env.TRUST_PROXY === 'true' ? 1 : false,
+  // E-mail para nova senha e confirmação (SMTP_*). A tela de administração vale mais que o .env.
+  mail: mailFromEnv(env),
   ...billingConfigFromEnv(env),
 });
 

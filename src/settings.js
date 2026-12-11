@@ -10,6 +10,7 @@ const crypto = require('node:crypto');
 const { seal, open, SecretUnreadable } = require('./core/secret');
 const { parseMoney } = require('./core/money');
 const { efiProvider } = require('./billing/efi');
+const { parseAddress, isEmail } = require('./mail/smtp');
 
 const SECRET_FIELDS = ['clientId', 'clientSecret', 'cert', 'certPassword', 'webhookHmac'];
 const MAX_CERT_BYTES = 64 * 1024;
@@ -81,7 +82,23 @@ function checkCertificate(pfx, passphrase) {
  * envProvider: meio de pagamento montado pelo .env (ou null), usado até a cobrança ser salva pela tela.
  * key: chave de 32 bytes para os segredos. efiTransport: só para testes.
  */
-function settingsStore(db, { key, defaults, envProvider = null, efiTransport } = {}) {
+const SECURITY = ['ssl', 'starttls', 'nenhuma'];
+const DEFAULT_PORT = { ssl: 465, starttls: 587, nenhuma: 25 };
+
+/** E-mail pelo .env (SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS, SMTP_FROM). null se faltar algo. */
+function mailFromEnv(env = {}) {
+  const host = String(env.SMTP_HOST || '').trim();
+  const from = String(env.SMTP_FROM || '').trim();
+  if (!host || !from) return null;
+  const security = SECURITY.includes(env.SMTP_SECURE) ? env.SMTP_SECURE : 'ssl';
+  const port = Number(env.SMTP_PORT) || DEFAULT_PORT[security];
+  return { host, port, security, user: String(env.SMTP_USER || ''), pass: String(env.SMTP_PASS || ''), from };
+}
+
+/**
+ * envMail: e-mail montado pelo .env (veja mailFromEnv), usado até o e-mail ser salvo pela tela.
+ */
+function settingsStore(db, { key, defaults, envProvider = null, efiTransport, envMail = null } = {}) {
   const q = {
     get: db.prepare('SELECT value, updated_at FROM settings WHERE key = ?'),
     set: db.prepare(`INSERT INTO settings (key, value, updated_at) VALUES (?, ?, datetime('now'))
@@ -251,11 +268,82 @@ function settingsStore(db, { key, defaults, envProvider = null, efiTransport } =
     return { provider: c.provider, hmac: e && !e.unreadable ? e.secrets.webhookHmac : null, source: c.source };
   }
 
+  // ---------- E-mail (SMTP) ----------
+
+  function mailSaved() {
+    const saved = read('email');
+    if (!saved) return null;
+    const v = saved.value;
+    let secrets = {};
+    let unreadable = null;
+    try { secrets = open(v.secrets, key); } catch (err) {
+      if (!(err instanceof SecretUnreadable)) throw err;
+      unreadable = err.message;
+    }
+    return { ...v, secrets, unreadable, updatedAt: saved.updatedAt };
+  }
+
+  /** Configuração para enviar, ou null se o envio de e-mail estiver desligado. */
+  function mailConfig() {
+    const m = mailSaved();
+    if (!m) return envMail;
+    if (m.mode !== 'smtp' || m.unreadable || !m.host || !m.from) return null;
+    if (m.user && !m.secrets.pass) return null;
+    return { host: m.host, port: m.port, security: m.security, user: m.user || '', pass: m.secrets.pass || '', from: m.from };
+  }
+
+  function mailView() {
+    const m = mailSaved();
+    const active = !!mailConfig();
+    if (!m) {
+      const e = envMail || {};
+      return {
+        saved: false, source: envMail ? 'env' : null, mode: envMail ? 'smtp' : 'nenhum', active,
+        host: e.host || '', port: e.port || 465, security: e.security || 'ssl', user: e.user || '', from: e.from || '', hasPass: !!e.pass, error: null,
+      };
+    }
+    let error = null;
+    if (m.unreadable) error = m.unreadable;
+    else if (m.mode === 'smtp' && m.user && !m.secrets.pass) error = 'Falta a senha do e-mail.';
+    return {
+      saved: true, source: 'tela', mode: m.mode, active, host: m.host || '', port: m.port, security: m.security, user: m.user || '',
+      from: m.from || '', hasPass: !!m.secrets.pass, error, updatedAt: m.updatedAt,
+    };
+  }
+
+  /** Salva o e-mail. Senha em branco mantém a gravada. Devolve { ok } ou { error }. */
+  function saveMail(body) {
+    const b = body || {};
+    const mode = b.mode === 'smtp' ? 'smtp' : 'nenhum';
+    const prev = mailSaved();
+    const secrets = prev && !prev.unreadable ? { ...prev.secrets } : {};
+    const security = SECURITY.includes(b.security) ? b.security : 'ssl';
+    const host = clean(b.host, 200).toLowerCase();
+    const portRaw = clean(b.port, 5);
+    const port = portRaw ? Number(portRaw) : DEFAULT_PORT[security];
+    const user = clean(b.user, 200);
+    const pass = String(b.pass ?? '').slice(0, 300);
+    const from = clean(b.from, 200).replace(/[\r\n]/g, '');
+    if (pass) secrets.pass = pass;
+    if (mode === 'smtp') {
+      if (!/^[a-z0-9.-]+$/.test(host)) return { error: 'Servidor: use só o endereço, como smtp.gmail.com.' };
+      if (!(Number.isInteger(port) && port >= 1 && port <= 65535)) return { error: 'Porta: use um número, como 465 ou 587.' };
+      if (!isEmail(parseAddress(from).address)) return { error: 'Remetente: use um e-mail, como Cota Fácil <nao-responda@seudominio.com.br>.' };
+      if (user && !secrets.pass) return { error: 'Preencha a senha do e-mail.' };
+    }
+    write('email', { mode, host, port, security, user, from, secrets: seal(user ? secrets : {}, key) });
+    return { ok: true };
+  }
+
+  /** Apaga o e-mail salvo pela tela: volta a valer o .env. */
+  function clearMail() { q.del.run('email'); }
+
   return {
+    mailConfig, mailView, saveMail, clearMail,
     planSettings, savePlans, resetPlans,
     provider: () => current().provider,
     efiView, saveEfi, clearEfi, webhookTarget,
   };
 }
 
-module.exports = { settingsStore, parsePlanForm, checkCertificate };
+module.exports = { settingsStore, parsePlanForm, checkCertificate, mailFromEnv };
