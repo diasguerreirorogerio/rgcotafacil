@@ -32,6 +32,20 @@ const ACTION_TEXT = {
   equipe_convite: 'convidou alguém para a equipe',
   equipe_papel: 'mudou o papel de alguém da equipe',
   equipe_removido: 'tirou alguém da equipe',
+  pedido_enviado_limite: 'marcou o pedido como enviado, dentro do limite de aprovação',
+  pedido_confirmado: 'o fornecedor confirmou o pedido pelo portal',
+  frete_alterado: 'anotou frete e pedido mínimo de um fornecedor',
+  limite_aprovacao: 'mudou o limite de aprovação',
+  conta_lancada: 'lançou uma conta a pagar',
+  conta_paga: 'marcou uma conta como paga',
+  conta_reaberta: 'desfez o pagamento de uma conta',
+  conta_alterada: 'mudou uma conta a pagar',
+  conta_apagada: 'apagou uma conta a pagar',
+  portal_ligado: 'ligou o portal de um fornecedor',
+  portal_novo_link: 'trocou o link do portal de um fornecedor',
+  portal_desligado: 'desligou o portal de um fornecedor',
+  duas_etapas_ligada: 'ligou a verificação em duas etapas',
+  duas_etapas_desligada: 'desligou a verificação em duas etapas',
 };
 
 /** user: { id, name, account_id }. detail: texto curto que completa a ação. */

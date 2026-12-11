@@ -14,6 +14,11 @@ const words = (s) => new Set(itemKey(s, '').replace(/\|$/, '')
 
 /** Produto da loja mais parecido com o nome da nota (mesmas palavras), ou null. */
 function suggestProduct(products, line) {
+  // Mesmo código de barras (EAN) é o mesmo produto, mesmo com nome diferente.
+  if (line.ean) {
+    const byCode = products.find((p) => p.barcode && p.barcode === line.ean);
+    if (byCode) return byCode;
+  }
   const exact = products.find((p) => p.item_key === itemKey(line.name, line.unit || p.unit) && (!line.unit || p.unit === line.unit));
   if (exact) return exact;
   const a = words(line.name);
@@ -82,6 +87,7 @@ function confirmImport(db, imp, { choices, supplier, by }) {
       price_cents, bought, recorded_at, source, nfe_id) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'nfe', ?)`);
     const title = `Nota fiscal ${imp.number || ''}`.trim();
     const fresh = [];
+    const codes = [];
     let n = 0;
     imp.items.forEach((line, i) => {
       const c = choices[i] || { action: 'ignorar' };
@@ -95,9 +101,14 @@ function confirmImport(db, imp, { choices, supplier, by }) {
         fresh.push({ name, unit, qty: line.qty, category: c.category || '' });
       }
       ins.run(imp.account_id, imp.store_id, title, itemKey(name, unit), name, unit, line.qty, supplierId, supplierName, price, imp.issued_at, imp.id);
+      if (line.ean) codes.push([line.ean, itemKey(name, unit)]);
       n++;
     });
     if (fresh.length) rememberProducts(db, imp.account_id, fresh);
+    // O código de barras da nota fica no produto (só se ele ainda não tinha um), para ler pela câmera depois.
+    const setCode = db.prepare(`UPDATE products SET barcode = ? WHERE account_id = ? AND item_key = ? AND barcode = ''
+      AND NOT EXISTS (SELECT 1 FROM products p2 WHERE p2.account_id = ? AND p2.barcode = ?)`);
+    for (const [ean, key] of codes) setCode.run(ean, imp.account_id, key, imp.account_id, ean);
     db.prepare(`UPDATE nfe_imports SET status = 'importada', imported_at = datetime('now'), supplier_id = ?, created_by = ? WHERE id = ?`)
       .run(supplierId, by, imp.id);
     return n;

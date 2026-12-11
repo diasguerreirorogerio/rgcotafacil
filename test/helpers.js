@@ -28,7 +28,7 @@ async function startApp(config = {}) {
       return { status: res.status, location: res.headers.get('location'), text };
     };
   };
-  return { db, server, base, browser, req: browser(), close: () => new Promise((r) => server.close(r)) };
+  return { app, db, server, base, browser, req: browser(), close: () => new Promise((r) => server.close(r)) };
 }
 
 /** Cria conta, cotação com itens e fornecedores, e faz os fornecedores responderem. Devolve o caminho da cotação. */

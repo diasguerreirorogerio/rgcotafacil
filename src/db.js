@@ -329,6 +329,77 @@ const MIGRATIONS = [
   ALTER TABLE price_history ADD COLUMN source TEXT NOT NULL DEFAULT 'cotacao';
   ALTER TABLE price_history ADD COLUMN nfe_id INTEGER REFERENCES nfe_imports(id) ON DELETE CASCADE;
   `,
+  // 8: frete e pedido mínimo, estoque e código de barras, aprovação por valor, contas a pagar,
+  // portal do fornecedor, resumo semanal e verificação em duas etapas. Só acrescenta colunas e tabelas:
+  // nada do que já existe muda de valor.
+  `
+  ALTER TABLE invites ADD COLUMN freight_cents INTEGER CHECK (freight_cents >= 0);
+  ALTER TABLE invites ADD COLUMN min_order_cents INTEGER CHECK (min_order_cents >= 0);
+  ALTER TABLE invites ADD COLUMN free_freight_cents INTEGER CHECK (free_freight_cents >= 0);
+
+  ALTER TABLE orders ADD COLUMN freight_cents INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE orders ADD COLUMN payment TEXT NOT NULL DEFAULT '';
+  ALTER TABLE orders ADD COLUMN approved_by TEXT NOT NULL DEFAULT '';
+  ALTER TABLE orders ADD COLUMN supplier_seen_at TEXT;
+  ALTER TABLE orders ADD COLUMN supplier_confirmed_at TEXT;
+
+  ALTER TABLE products ADD COLUMN barcode TEXT NOT NULL DEFAULT '';
+  ALTER TABLE products ADD COLUMN stock_qty REAL;
+  ALTER TABLE products ADD COLUMN min_qty REAL;
+  ALTER TABLE products ADD COLUMN stock_updated_at TEXT;
+  CREATE INDEX idx_products_barcode ON products(account_id, barcode);
+
+  ALTER TABLE suppliers ADD COLUMN portal_token TEXT;
+  CREATE UNIQUE INDEX idx_suppliers_portal ON suppliers(portal_token) WHERE portal_token IS NOT NULL;
+
+  ALTER TABLE users ADD COLUMN approval_limit_cents INTEGER;
+  ALTER TABLE users ADD COLUMN weekly_email INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE users ADD COLUMN totp_secret TEXT NOT NULL DEFAULT '';
+  ALTER TABLE users ADD COLUMN totp_enabled_at TEXT;
+  ALTER TABLE users ADD COLUMN totp_last_step INTEGER NOT NULL DEFAULT 0;
+
+  CREATE TABLE recovery_codes (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL,
+    used_at TEXT
+  );
+  CREATE INDEX idx_recovery_user ON recovery_codes(user_id);
+
+  CREATE TABLE login_challenges (
+    id INTEGER PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE payables (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    order_id INTEGER REFERENCES orders(id) ON DELETE CASCADE,
+    supplier_name TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    due_on TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+    installment INTEGER NOT NULL DEFAULT 1,
+    installments INTEGER NOT NULL DEFAULT 1,
+    paid_at TEXT,
+    paid_by TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_payables_due ON payables(account_id, due_on);
+  CREATE INDEX idx_payables_order ON payables(order_id);
+
+  CREATE TABLE weekly_digests (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    week TEXT NOT NULL,
+    sent_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (user_id, week)
+  );
+  `,
 ];
 
 function openDb(file) {
