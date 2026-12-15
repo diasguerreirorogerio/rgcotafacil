@@ -106,4 +106,62 @@
     };
     form.addEventListener('input', update);
   }
+  // Código de barras pela câmera: só aparece onde o navegador sabe ler (Chrome no Android, por exemplo).
+  // Sem isso, o campo continua aceitando o código digitado ou de um leitor USB.
+  const scanForm = document.querySelector('form[data-scanform]');
+  if (scanForm && 'BarcodeDetector' in window && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    const btn = scanForm.querySelector('[data-scan]');
+    const box = scanForm.querySelector('[data-scanner]');
+    const video = box && box.querySelector('video');
+    const msg = scanForm.querySelector('[data-scan-msg]');
+    const stopBtn = scanForm.querySelector('[data-scan-stop]');
+    const field = scanForm.elements.code;
+    let stream = null; let timer = null;
+    const say = (t) => { if (msg) msg.textContent = t; };
+    const stop = () => {
+      if (timer) clearInterval(timer);
+      timer = null;
+      if (stream) stream.getTracks().forEach((tr) => tr.stop());
+      stream = null;
+      if (box) box.hidden = true;
+      if (btn) btn.hidden = false;
+    };
+    if (btn && box && video && field) {
+      btn.hidden = false;
+      btn.addEventListener('click', async () => {
+        let detector;
+        try { detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'itf'] }); } catch { detector = new window.BarcodeDetector(); }
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+        } catch {
+          say('Não deu para abrir a câmera. Libere a câmera para este site ou digite o código.');
+          return;
+        }
+        video.srcObject = stream;
+        await video.play().catch(() => {});
+        box.hidden = false; btn.hidden = true;
+        say('Aponte a câmera para o código de barras.');
+        timer = setInterval(async () => {
+          try {
+            const found = await detector.detect(video);
+            const hit = found.map((f) => String(f.rawValue || '').replace(/\D/g, '')).find((c) => c.length >= 8 && c.length <= 14);
+            if (hit) {
+              stop();
+              field.value = hit;
+              say(`Código ${hit} lido.`);
+              if (navigator.vibrate) navigator.vibrate(80);
+              scanForm.requestSubmit ? scanForm.requestSubmit() : scanForm.submit();
+            }
+          } catch { /* quadro ainda não pronto */ }
+        }, 300);
+      });
+      if (stopBtn) stopBtn.addEventListener('click', () => { stop(); say(''); });
+      window.addEventListener('pagehide', stop);
+    }
+  }
+
+  // App no celular: registra o service worker (guarda só estilo, script e a página sem internet).
+  if ('serviceWorker' in navigator && window.isSecureContext) {
+    window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
+  }
 })();

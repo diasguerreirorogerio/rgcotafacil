@@ -34,12 +34,27 @@ const messages = {
     text: `Olá, ${name}!\n\nPara confirmar o e-mail da conta da ${shop} no Cota Fácil, abra este link:\n${link}\n\n`
       + `O link vale 3 dias. Se você não criou esta conta, ignore este e-mail.${SIGN}`,
   }),
-  supplierReplied: ({ name, supplier, title, link, kept = false }) => ({
+  // alerts: [{ name, price, last, change }] preços que vieram bem acima da última compra (já em texto: "R$ 10,00").
+  supplierReplied: ({ name, supplier, title, link, kept = false, alerts = [] }) => ({
     subject: kept ? `${supplier} respondeu ao pedido de desconto` : `${supplier} respondeu a cotação “${title}”`,
     text: `Olá, ${name}!\n\n${kept
       ? `${supplier} respondeu ao pedido de desconto da cotação “${title}” e manteve os preços.`
-      : `${supplier} mandou os preços da cotação “${title}”.`}\n\nVeja a comparação:\n${link}\n\n`
+      : `${supplier} mandou os preços da cotação “${title}”.`}\n\n`
+      + (alerts.length ? `Preços bem acima da última compra:\n${alerts.map((a) => `- ${a.name}: ${a.price} (+${a.change}% sobre ${a.last})`).join('\n')}\n\n` : '')
+      + `Veja a comparação:\n${link}\n\n`
       + `Para não receber mais estes avisos, desligue em Conta, no Cota Fácil.${SIGN}`,
+  }),
+  approvalRequested: ({ name, who, title, total, link }) => ({
+    subject: `${who} pediu aprovação da compra “${title}”`,
+    text: `Olá, ${name}!\n\n${who} pediu sua aprovação para a compra “${title}”${total ? ` (${total})` : ''}.\n\n`
+      + `Confira os pedidos e aprove os que estiverem certos:\n${link}\n\n`
+      + `Para não receber mais estes avisos, desligue o aviso por e-mail em Conta, no Cota Fácil.${SIGN}`,
+  }),
+  // lines: linhas já prontas do resumo (texto). Só é mandado quando há algo para contar.
+  weekly: ({ name, shop, period, lines, link }) => ({
+    subject: `Resumo da semana no Cota Fácil: ${shop}`,
+    text: `Olá, ${name}!\n\nO resumo da ${shop} de ${period}:\n\n${lines.join('\n')}\n\n${link ? `Abra o Cota Fácil:\n${link}\n\n` : ''}`
+      + `Para não receber mais o resumo, desligue em Conta, no Cota Fácil.${SIGN}`,
   }),
   test: () => ({
     subject: 'Teste de e-mail do Cota Fácil',

@@ -22,6 +22,8 @@ const { perms, INVITE_ROLES, ROLE_LABEL, roleOf } = require('./core/roles');
 const { storesOf, storeLimit, storeAllowed } = require('./stores');
 const { logActivity, listActivity } = require('./activity');
 const { ordersOfQuote, sendOrder, saveCheck, ratingsFor } = require('./orders');
+const { splitPlan, freightFor } = require('./core/split');
+const { registerExtras } = require('./extras');
 const { parseNfe, NfeError } = require('./core/nfe');
 const nfeImport = require('./nfe-import');
 const { nextRun, validRule, describeRule } = require('./core/recurrence');
@@ -60,8 +62,10 @@ function createApp(db, config = {}) {
   const limiter = loginLimiter();
   const repo = quoteRepo(db);
   // Planos e cobrança: o que foi salvo na área de administração vale mais que o .env.
+  // Chave dos segredos guardados no banco (credenciais da Efí e chaves da verificação em duas etapas).
+  const secretKey = config.secretKey || keyFor({});
   const settings = settingsStore(db, {
-    key: config.secretKey || keyFor({}),
+    key: secretKey,
     defaults: {
       plans: config.plans || defaultPlans(),
       plansEnabled: config.plansEnabled ?? true,
@@ -161,10 +165,11 @@ function createApp(db, config = {}) {
   });
 
   // Quem tem acesso só de leitura não muda nada: só sai, troca de loja e liga ou desliga os próprios avisos.
-  const READ_ONLY_OK = ['/sair', '/loja', '/conta/avisos'];
+  const READ_ONLY_OK = ['/sair', '/loja', '/conta/avisos', '/conta/resumo'];
   app.use((req, res, next) => {
     if (req.method !== 'POST' || !req.user || !req.user.perms.readOnly) return next();
-    if (READ_ONLY_OK.includes(req.path) || req.path.startsWith('/c/') || req.path.startsWith('/convite/')) return next();
+    if (READ_ONLY_OK.includes(req.path) || req.path.startsWith('/conta/seguranca') || req.path.startsWith('/c/')
+      || req.path.startsWith('/f/') || req.path.startsWith('/convite/')) return next();
     forbidden(req, res, 'Seu acesso é só de leitura. Peça para o dono da conta mudar seu papel na equipe se precisar alterar algo.');
   });
 
@@ -247,6 +252,7 @@ function createApp(db, config = {}) {
     if (req.user) return res.redirect('/cotacoes');
     send(res, {
       title: 'Entrar',
+      flash: req.query.ok === 'senha' ? 'Senha nova salva. Entre com ela e com o código do aplicativo autenticador.' : null,
       body: v.authPage({ mode: 'entrar', allowSignup: cfg.allowSignup, error: req.seatBlocked ? SEAT_MSG : null }),
     });
   });
@@ -258,13 +264,15 @@ function createApp(db, config = {}) {
       title: 'Entrar', body: v.authPage({ mode: 'entrar', error: msg, values: { email }, allowSignup: cfg.allowSignup }),
     }, status);
     if (limiter.blocked(req.ip, email)) return fail('Muitas tentativas. Espere alguns minutos e tente de novo.', 429);
-    const user = db.prepare('SELECT id, owner_id, password_hash FROM users WHERE email = ?').get(email);
+    const user = db.prepare('SELECT id, owner_id, password_hash, totp_enabled_at FROM users WHERE email = ?').get(email);
     if (!user || !verifyPassword(password, user.password_hash)) {
       limiter.fail(req.ip, email);
       return fail('E-mail ou senha não conferem.', 401);
     }
     if (!seatOk(user)) return fail(SEAT_MSG, 403);
     limiter.reset(req.ip, email);
+    // Com a verificação em duas etapas ligada, a senha certa ainda não entra: falta o código do aplicativo.
+    if (user.totp_enabled_at) return extras.startChallenge(req, res, user);
     sessions.login(res, user.id);
     res.redirect('/cotacoes');
   });
@@ -392,7 +400,7 @@ function createApp(db, config = {}) {
 
   const resetRow = (token) => {
     const row = tokens.find(token, 'senha');
-    const user = row && db.prepare('SELECT id, name, email, owner_id FROM users WHERE id = ?').get(row.user_id);
+    const user = row && db.prepare('SELECT id, name, email, owner_id, totp_enabled_at FROM users WHERE id = ?').get(row.user_id);
     return user ? { row, user } : null;
   };
 
@@ -422,6 +430,8 @@ function createApp(db, config = {}) {
     resetLimiter.reset(req.ip, r.user.email);
     limiter.reset(req.ip, r.user.email);
     if (!seatOk(r.user)) return res.redirect('/entrar');
+    // O link de nova senha não pula a verificação em duas etapas.
+    if (r.user.totp_enabled_at) return res.redirect('/entrar?ok=senha');
     sessions.login(res, r.user.id);
     res.redirect('/cotacoes?ok=senha');
   });
@@ -446,9 +456,22 @@ function createApp(db, config = {}) {
       FROM quotes q WHERE q.user_id = ? AND q.store_id = ? ORDER BY q.id DESC`).all(req.user.account_id, store.id) : [];
     const account = accountInfo(req.user.account_id);
     const ok = { senha: 'Senha nova salva.', loja: store ? `Agora você está na loja ${store.name}.` : null }[req.query.ok] || null;
+    // Alerta de preço também na lista: quantos preços das cotações abertas subiram além do limite.
+    const pct = req.user.price_alert_pct;
+    const open = quotes.filter((q) => q.status === 'aberta' && q.responded);
+    if (pct > 0 && open.length) {
+      const lastPaid = lastPaidFor(db, req.user.account_id);
+      for (const q of open) {
+        const data = repo.load(q.id, req.user.account_id);
+        q.alerts = priceAlerts(data.items, data.offers, lastPaid, pct).length;
+      }
+    }
     send(res, {
       title: 'Cotações', user: req.user, flash: ok,
-      body: v.quotesList({ quotes, account, user: req.user, storeBlocked: !storeOk(req.user, store) }),
+      body: v.quotesList({
+        quotes, account, user: req.user, storeBlocked: !storeOk(req.user, store),
+        restock: extras.restockCount(req.user), approvals: req.user.perms.approve ? extras.approvalCount(req.user) : 0,
+      }),
     });
   });
 
@@ -509,6 +532,9 @@ function createApp(db, config = {}) {
     entregue: 'Pedido marcado como entregue. Confira os itens quando puder.',
     conferido: 'Conferência salva. A avaliação do fornecedor já foi atualizada.',
     desfeito: 'Envio desfeito. O pedido voltou a ser só um rascunho.',
+    frete: 'Frete e pedido mínimo salvos.',
+    divisao: 'Pronto: a escolha agora é a divisão mais barata com o frete.',
+    codigo: 'Produto adicionado pelo código de barras.',
     recorrencia: 'Repetição automática ligada. A cotação nova aparece na lista no dia marcado, pronta para você mandar.',
     recorrencia_off: 'Repetição automática desligada.',
   };
@@ -519,6 +545,8 @@ function createApp(db, config = {}) {
     recorrencia: 'Escolha a frequência e o dia da repetição.',
     desconto: 'Escreva o que você quer pedir ao fornecedor, ou o total que você espera.',
     desconto_dobrado: 'Já existe um pedido de desconto esperando resposta deste fornecedor.',
+    codigo: 'Confira o código de barras: use só os números, de 8 a 14 dígitos.',
+    limite: 'Este pedido passa do limite de valor que você pode aprovar. Peça aprovação.',
   };
   const quotePage = (req, res, tab, body) => {
     const cmp = cmpOf(req.data);
@@ -544,6 +572,7 @@ function createApp(db, config = {}) {
       baseUrl: baseUrl(req), book, shop: shopName(req.user, req.data.quote), products,
       categories: categoryChoices(usedCategories(db, req.user.account_id)), perms: req.user.perms,
       recurrence: recurrenceOf(req.data.quote),
+      scanCode: /^\d{8,14}$/.test(String(req.query.novo_codigo || '')) ? req.query.novo_codigo : null,
       activity: req.user.perms.seeLog ? listActivity(db, req.user.account_id, { quoteId: req.data.quote.id, limit: 20 }) : null,
       deadline: { input: sqlToSpInput(req.data.quote.deadline_at), text: spDeadlineText(req.data.quote.deadline_at), passed: deadlinePassed(req.data.quote) },
     }));
@@ -724,7 +753,44 @@ function createApp(db, config = {}) {
     quotePage(req, res, 'comparacao', (cmp) => v.comparison(req.data, cmp, {
       alerts, pct, ratings: ratingsFor(db, req.user.account_id), counters: countersOf(quote.id),
       baseUrl: baseUrl(req), shop: shopName(req.user, quote), canAsk: quote.status === 'aberta',
+      plan: splitPlan(items, offers, cmp.perItem), canEdit: req.user.perms.edit && quote.status === 'aberta',
     }));
+  });
+
+  // Frete, pedido mínimo e frete grátis de um fornecedor numa cotação (em branco: não informado).
+  const moneyOrNull = (v) => (String(v ?? '').trim() === '' ? null : parseMoney(v));
+  const saveTerms = (inviteId, body) => {
+    if (!('freight' in body) && !('min_order' in body) && !('free_freight' in body)) return;
+    db.prepare('UPDATE invites SET freight_cents = ?, min_order_cents = ?, free_freight_cents = ? WHERE id = ?')
+      .run(moneyOrNull(body.freight), moneyOrNull(body.min_order), moneyOrNull(body.free_freight), inviteId);
+  };
+
+  app.post('/cotacoes/:id/convites/:inviteId/frete', needLogin, loadQuote, (req, res) => {
+    const inv = req.data.invites.find((i) => i.id === Number(req.params.inviteId));
+    if (inv) {
+      saveTerms(inv.id, req.body);
+      log(req, 'frete_alterado', { detail: inv.name });
+    }
+    back(req, res, '/comparacao?ok=frete#frete');
+  });
+
+  // Usa a divisão mais barata contando frete e pedido mínimo: vira a escolha da comparação.
+  app.post('/cotacoes/:id/divisao', needLogin, loadQuote, (req, res) => {
+    const { items, offers } = req.data;
+    const cmp = compare(items, offers, {});
+    const plan = splitPlan(items, offers, cmp.perItem);
+    if (plan.best && !plan.same) {
+      const bestOf = new Map(cmp.perItem.filter((r) => r.best).map((r) => [r.item.id, r.best.offerId]));
+      db.transaction(() => {
+        db.prepare('DELETE FROM picks WHERE quote_id = ?').run(req.data.quote.id);
+        const ins = db.prepare('INSERT INTO picks (quote_id, item_id, invite_id) VALUES (?, ?, ?)');
+        for (const [itemId, offerId] of plan.best.assign) {
+          if (bestOf.get(itemId) !== offerId) ins.run(req.data.quote.id, itemId, offerId);
+        }
+      })();
+      log(req, 'escolha_alterada', { detail: `melhor divisão com frete, ${R(plan.best.total)}` });
+    }
+    back(req, res, '/comparacao?ok=divisao');
   });
 
   // ---------- Contraproposta (pedir desconto) ----------
@@ -928,6 +994,7 @@ function createApp(db, config = {}) {
   app.get('/cotacoes/:id/pedidos', needLogin, loadQuote, (req, res) => {
     quotePage(req, res, 'pedidos', (cmp) => v.orders(req.data, cmp, {
       shop: shopName(req.user, req.data.quote), today: today(), saved: ordersOfQuote(db, req.data.quote.id), perms: req.user.perms,
+      canSend: (total) => canSend(req.user, total), limit: req.user.approval_limit_cents,
     }));
   });
 
@@ -935,18 +1002,32 @@ function createApp(db, config = {}) {
 
   // Quem compra pede; quem aprova marca o pedido como enviado (é a aprovação).
   app.post('/cotacoes/:id/aprovacao', needLogin, loadQuote, (req, res) => {
+    const already = !!req.data.quote.approval_requested_at;
     db.prepare(`UPDATE quotes SET approval_requested_at = datetime('now'), approval_requested_by = ? WHERE id = ?`).run(req.user.name, req.data.quote.id);
     log(req, 'aprovacao_pedida');
+    if (!already) extras.notifyApprovers(req, req.data.quote, cmpOf(req.data));
     back(req, res, '/pedidos?ok=aprovacao');
   });
 
-  app.post('/cotacoes/:id/pedidos/:inviteId/enviar', needLogin, loadQuote, needApprove, (req, res) => {
+  // Aprovação por valor: quem aprova pode tudo; quem compra marca como enviado pedidos até o limite do dono.
+  const canSend = (user, total) => user.perms.approve
+    || (user.perms.edit && user.approval_limit_cents != null && total <= user.approval_limit_cents);
+
+  app.post('/cotacoes/:id/pedidos/:inviteId/enviar', needLogin, loadQuote, (req, res) => {
     const cmp = cmpOf(req.data);
     const g = cmp.orders.find((o) => o.offer.id === Number(req.params.inviteId));
     if (!g) return back(req, res, '/pedidos');
-    const id = sendOrder(db, req.data.quote.id, g, { by: req.user.name, now: cfg.now() });
+    const full = g.total + freightFor(g.offer, g.total);
+    if (!canSend(req.user, full)) {
+      if (req.user.perms.edit && req.user.approval_limit_cents != null) return back(req, res, `/pedidos?erro=limite#pedido-${g.offer.id}`);
+      return needApprove(req, res);
+    }
+    const id = sendOrder(db, req.data.quote.id, { ...g, quoteTitle: req.data.quote.title }, {
+      by: req.user.name, now: cfg.now(), approvedBy: req.user.perms.approve ? req.user.name : '',
+      accountId: req.user.account_id, storeId: req.data.quote.store_id,
+    });
     if (id) {
-      log(req, 'pedido_enviado', { detail: `${g.offer.name}, ${R(g.total)}` });
+      log(req, req.user.perms.approve ? 'pedido_enviado' : 'pedido_enviado_limite', { detail: `${g.offer.name}, ${R(full)}` });
       const sent = new Set(db.prepare('SELECT invite_id FROM orders WHERE quote_id = ?').all(req.data.quote.id).map((o) => o.invite_id));
       if (cmp.orders.every((o) => sent.has(o.offer.id))) {
         db.prepare(`UPDATE quotes SET approval_requested_at = NULL, approval_requested_by = '' WHERE id = ?`).run(req.data.quote.id);
@@ -983,7 +1064,7 @@ function createApp(db, config = {}) {
     const score = Number(req.body.score);
     saveCheck(db, req.order, {
       received, score: Number.isInteger(score) && score >= 1 && score <= 5 ? score : null,
-      note: clean(req.body.note, 500), by: req.user.name, now: cfg.now(),
+      note: clean(req.body.note, 500), by: req.user.name, now: cfg.now(), accountId: req.user.account_id,
     });
     const missing = db.prepare('SELECT COUNT(*) AS c FROM order_lines WHERE order_id = ? AND qty_received < qty').get(req.order.id).c;
     log(req, 'pedido_conferido', { detail: `${supplierOf(req.order)}${missing ? `, ${missing} ${missing === 1 ? 'item faltando' : 'itens faltando'}` : ', tudo certo'}` });
@@ -1012,7 +1093,13 @@ function createApp(db, config = {}) {
   app.get('/fornecedores', needLogin, (req, res) => {
     const suppliers = db.prepare(`SELECT s.*, (SELECT COUNT(*) FROM invites i WHERE i.supplier_id = s.id) AS uses
       FROM suppliers s WHERE s.user_id = ? ORDER BY s.name`).all(req.user.account_id);
-    send(res, { title: 'Fornecedores', user: req.user, body: v.suppliersBook({ suppliers, ratings: ratingsFor(db, req.user.account_id) }) });
+    send(res, {
+      title: 'Fornecedores', user: req.user,
+      flash: { portal: 'Link do portal pronto. Copie e mande ao fornecedor.', portal_off: 'Portal desligado. O link antigo não abre mais.' }[req.query.ok] || null,
+      body: v.suppliersBook({
+        suppliers, ratings: ratingsFor(db, req.user.account_id), baseUrl: baseUrl(req), shop: req.user.shop_name, canEdit: req.user.perms.edit,
+      }),
+    });
   });
 
   app.post('/fornecedores', needLogin, (req, res) => {
@@ -1105,7 +1192,17 @@ function createApp(db, config = {}) {
     const qty = parseQty(req.body.qty) ?? p.qty;
     const category = req.body.category === undefined ? p.category : cleanCategory(req.body.category);
     const key = itemKey(name, unit);
+    // Código de barras, estoque e mínimo: em branco, deixa de controlar.
+    const code = String(req.body.barcode ?? p.barcode).replace(/\D/g, '');
+    const barcode = /^\d{8,14}$/.test(code) ? code : '';
+    const qtyOrNull = (v, old) => (v === undefined ? old : String(v).trim() === '' ? null : (parseQty(v) ?? (String(v).trim() === '0' ? 0 : old)));
+    const stock = qtyOrNull(req.body.stock_qty, p.stock_qty);
+    const min = qtyOrNull(req.body.min_qty, p.min_qty);
     db.transaction(() => {
+      if (barcode) db.prepare(`UPDATE products SET barcode = '' WHERE account_id = ? AND barcode = ? AND id != ?`).run(req.user.account_id, barcode, p.id);
+      db.prepare(`UPDATE products SET barcode = ?, min_qty = ?, stock_qty = ?,
+        stock_updated_at = CASE WHEN COALESCE(stock_qty, -1) != COALESCE(?, -1) THEN datetime('now') ELSE stock_updated_at END WHERE id = ?`)
+        .run(barcode, min, stock, stock, p.id);
       // Se o nome novo já existe na lista, os dois viram um só.
       db.prepare('DELETE FROM products WHERE account_id = ? AND item_key = ? AND id != ?').run(req.user.account_id, key, p.id);
       db.prepare('UPDATE products SET name = ?, unit = ?, qty = ?, item_key = ?, category = ? WHERE id = ?').run(name, unit, qty, key, category, p.id);
@@ -1137,6 +1234,7 @@ function createApp(db, config = {}) {
       title: 'Conta', user: req.user,
       body: v.accountPage({
         user: req.user, account: accountInfo(req.user.account_id), saved: req.query.ok ? 'Alterações salvas.' : null, mailOn: mail.enabled(),
+        error: req.query.erro === 'limite' ? 'Confira o valor do limite de aprovação (por exemplo 500,00) ou deixe em branco.' : null,
       }),
     });
   });
@@ -1418,7 +1516,7 @@ function createApp(db, config = {}) {
   // ---------- Equipe (acessos extras) ----------
 
   const teamPage = (req, res, extra = {}, status = 200) => {
-    const members = db.prepare('SELECT id, name, email, role, store_id, created_at FROM users WHERE owner_id = ? ORDER BY id').all(req.user.account_id);
+    const members = db.prepare('SELECT id, name, email, role, store_id, created_at, totp_enabled_at FROM users WHERE owner_id = ? ORDER BY id').all(req.user.account_id);
     const invites = db.prepare('SELECT * FROM team_invites WHERE account_id = ? AND expires_at > ? ORDER BY id')
       .all(req.user.account_id, Date.now());
     send(res, {
@@ -1531,6 +1629,7 @@ function createApp(db, config = {}) {
     ambiente: 'Cobrança salva. Como o ambiente mudou, envie o Client ID, o Client Secret e o certificado deste ambiente.',
     apagado: 'Cobrança apagada da tela. Agora vale o que estiver no arquivo .env do servidor.',
     loja: 'Plano da loja alterado.',
+    duas_etapas: 'Verificação em duas etapas desligada para essa loja. O dono entra só com a senha e pode ligar de novo em Conta.',
     email: 'E-mail salvo.',
     email_apagado: 'E-mail apagado da tela. Agora vale o que estiver no arquivo .env do servidor.',
     confirmado: 'E-mail da loja marcado como confirmado.',
@@ -1657,7 +1756,7 @@ function createApp(db, config = {}) {
 
   const shopsPage = (req, res, extra = {}) => {
     const month = monthKey(cfg.now());
-    const shops = db.prepare(`SELECT u.id, u.name, u.shop_name, u.email, u.created_at, u.email_confirmed_at,
+    const shops = db.prepare(`SELECT u.id, u.name, u.shop_name, u.email, u.created_at, u.email_confirmed_at, u.totp_enabled_at,
         (SELECT COUNT(*) FROM users m WHERE m.owner_id = u.id) AS members,
         (SELECT quotes_created FROM usage g WHERE g.account_id = u.id AND g.month = ?) AS quotes
       FROM users u WHERE u.owner_id IS NULL ORDER BY u.id`).all(month)
@@ -1738,8 +1837,19 @@ function createApp(db, config = {}) {
     const people = db.prepare(`SELECT name, email FROM users WHERE COALESCE(owner_id, id) = ? AND notify_email = 1
       AND (store_id IS NULL OR store_id = ?)`).all(invite.user_id, invite.store_id);
     const link = `${baseUrl(req)}/cotacoes/${invite.quote_id}/comparacao`;
+    // Preços desta resposta que vieram bem acima da última compra (o mesmo alerta da comparação).
+    let alerts = [];
+    const owner = db.prepare('SELECT price_alert_pct FROM users WHERE id = ?').get(invite.user_id);
+    if (!kept && owner && owner.price_alert_pct > 0) {
+      const data = repo.load(invite.quote_id, invite.user_id);
+      const mine = data ? data.offers.filter((o) => o.id === invite.id) : [];
+      if (mine.length) {
+        alerts = priceAlerts(data.items, mine, lastPaidFor(db, invite.user_id, { excludeQuoteId: invite.quote_id }), owner.price_alert_pct)
+          .map((a) => ({ name: a.item.name, price: R(a.price), last: R(a.last.price_cents), change: a.change }));
+      }
+    }
     for (const p of people) {
-      const msg = messages.supplierReplied({ name: p.name, supplier: invite.name, title: invite.title, link, kept });
+      const msg = messages.supplierReplied({ name: p.name, supplier: invite.name, title: invite.title, link, kept, alerts });
       mail.send({ to: p.email, ...msg }).catch((err) => console.error('Aviso de resposta não enviado:', err.message));
     }
   };
@@ -1779,6 +1889,7 @@ function createApp(db, config = {}) {
       for (const [itemId, cents] of Object.entries(prices)) ins.run(invite.id, Number(itemId), cents);
       db.prepare(`UPDATE invites SET delivery = ?, payment = ?, note = ?, responded_at = datetime('now') WHERE id = ?`)
         .run(clean(req.body.delivery, 60), clean(req.body.payment, 60), clean(req.body.note, 500), invite.id);
+      saveTerms(invite.id, req.body);
       // Escolhas manuais que apontavam para itens que este fornecedor tirou deixam de valer.
       db.prepare(`DELETE FROM picks WHERE invite_id = ? AND item_id NOT IN (SELECT item_id FROM prices WHERE invite_id = ?)`)
         .run(invite.id, invite.id);
@@ -1792,6 +1903,14 @@ function createApp(db, config = {}) {
     notifyReply(req, invite);
     res.redirect(`/c/${encodeURIComponent(req.params.token)}?ok=1`);
   });
+
+  // Reposição, aprovações, contas a pagar, portal do fornecedor, código de barras, app no celular,
+  // resumo semanal e verificação em duas etapas.
+  const extras = registerExtras(app, {
+    db, cfg, send, v, repo, needLogin, needApprove, ownerOnly, adminOnly, loadQuote, notFound, forbidden, log, back, baseUrl, clean,
+    mail, messages, sessions, limiter, accountInfo, createQuote, limitRedirect, addItems, seatOk, secretKey, logActivity, SEAT_MSG,
+  });
+  app.sendWeeklyDigests = (opts) => extras.sendWeeklyDigests(opts);
 
   app.use(notFound);
   // eslint-disable-next-line no-unused-vars

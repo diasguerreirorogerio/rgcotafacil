@@ -36,7 +36,7 @@ function reminderText({ shop, title, supplierName, link, deadline }) {
 }
 
 /** Texto do pedido de compra para mandar ao fornecedor. lines: [{ item, price, subtotal }] */
-function orderText({ shop, title, supplierName, lines, total, delivery, payment }) {
+function orderText({ shop, title, supplierName, lines, total, delivery, payment, freight = 0 }) {
   const body = lines
     .map(({ item, price, subtotal }) => `• ${formatQty(item.qty, item.unit)} de ${item.name}, a ${formatBRL(price)} (${formatBRL(subtotal)})`)
     .join('\n');
@@ -44,7 +44,7 @@ function orderText({ shop, title, supplierName, lines, total, delivery, payment 
   return `Olá, ${supplierName}! Aqui é do ${shop}.\n`
     + `Segue o pedido da cotação “${title}”:\n\n`
     + `${body}\n\n`
-    + `Total: ${formatBRL(total)}\n`
+    + (freight > 0 ? `Produtos: ${formatBRL(total)}\nFrete: ${formatBRL(freight)}\nTotal com frete: ${formatBRL(total + freight)}\n` : `Total: ${formatBRL(total)}\n`)
     + (terms ? `${terms}\n` : '')
     + '\nPode confirmar, por favor?';
 }

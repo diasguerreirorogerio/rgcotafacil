@@ -443,3 +443,44 @@ fieldset.nfl .two { margin: 8px 0 0; }
   .orders { display: block; }
   .orders .card { margin-bottom: 18px; }
 }
+
+/* ---------- frete, reposição, contas a pagar, portal, código de barras, duas etapas ---------- */
+.badge.warn { background: var(--warn-bg); border-color: var(--warn-line); color: var(--text); }
+.badge.warn::before { background: var(--warn-line); }
+.btn .dot { font-style: normal; font-size: 11px; font-weight: 700; line-height: 1; min-width: 18px; padding: 3px 5px; border-radius: 99px; background: var(--danger); color: #fff; text-align: center; margin-left: 4px; }
+.three { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 10px 0; }
+@media (min-width: 560px) { .three { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+details.terms { margin: 10px 0; }
+details.terms > summary, details.pick > summary { cursor: pointer; font-weight: 600; }
+.freightrow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 8px; align-items: end; margin-top: 8px; }
+.freightrow label { font-size: 12px; }
+@media (max-width: 559px) { .freightrow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.stockrow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: end; margin-top: 8px; }
+.stockrow label { font-size: 12px; }
+.ckrow.restock { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 640px) { .ckrow.restock { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.6fr) 150px; } }
+.stackform { display: grid; gap: 10px; }
+.sup.pay.late .r .small, .up { color: var(--danger); }
+.sup.pay details { margin-top: 6px; }
+.sup.pay .acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; margin-top: 8px; }
+.calhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.calhead h2 { margin: 0; font-size: 16px; text-transform: capitalize; }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; margin: 10px 0; }
+.cal .wd { font-size: 11px; color: var(--muted); text-align: center; text-transform: uppercase; }
+.cal .day { min-height: 46px; border: 1px solid var(--line); border-radius: 6px; padding: 3px; font-size: 11px; display: flex; flex-direction: column; gap: 2px; }
+.cal .day.empty { border: 0; }
+.cal .day .n { color: var(--muted); }
+.cal .day b { font-size: 10px; overflow-wrap: anywhere; }
+.cal .day small { color: var(--ok); }
+.cal .day.due { background: var(--soft); }
+.cal .day.late { background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); }
+.cal .day.today { outline: 2px solid var(--brand); outline-offset: -2px; }
+.scanner { margin: 8px 0; display: grid; gap: 8px; }
+.scanner video { width: 100%; max-height: 260px; border-radius: var(--radius); background: #000; object-fit: cover; }
+.portal { margin-top: 8px; }
+.portal .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.portal a { overflow-wrap: anywhere; }
+pre.digest, pre.codes { white-space: pre-wrap; font-family: var(--mono); font-size: 13px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin: 0 0 10px; }
+pre.codes { font-size: 16px; letter-spacing: .04em; }
+p.key b { font-family: var(--mono); font-size: 18px; letter-spacing: .06em; overflow-wrap: anywhere; }
+.card.narrow { max-width: 440px; margin: 8px auto; }

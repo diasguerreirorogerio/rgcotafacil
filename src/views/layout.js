@@ -23,18 +23,20 @@ const ICONS = {
   historico: '<path d="M4 19h16"/><path d="M6 15l4-4 3 3 5-6"/>',
   economia: '<circle cx="12" cy="12" r="8"/><path d="M14.5 9.5c-.4-.9-1.4-1.5-2.5-1.5-1.5 0-2.5.8-2.5 2s1 1.7 2.5 2 2.5.8 2.5 2-1 2-2.5 2c-1.2 0-2.2-.6-2.6-1.6M12 6.5V8m0 8v1.5"/>',
   relatorios: '<path d="M5 20V10M10 20V4M15 20v-7M20 20v-11"/>',
+  contas: '<rect x="4" y="5" width="16" height="15" rx="1.5"/><path d="M4 9h16M8 3v4M16 3v4M8 13h3M8 16h6"/>',
   conta: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.5 3.6-5.5 7-5.5s6.2 2 7 5.5"/>',
   admin: '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3Z"/><path d="M9 12l2 2 4-4"/>',
 };
 const icon = (name) => raw(`<svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`);
 
 const NAV = [
-  ['cotacoes', '/cotacoes', 'Cotações', ['/cotacoes', '/recorrencias']],
+  ['cotacoes', '/cotacoes', 'Cotações', ['/cotacoes', '/recorrencias', '/reposicao', '/aprovacoes']],
   ['produtos', '/produtos', 'Produtos', ['/produtos']],
   ['fornecedores', '/fornecedores', 'Fornecedores', ['/fornecedores']],
   ['historico', '/historico', 'Histórico', ['/historico', '/notas']],
   ['economia', '/economia', 'Economia', ['/economia']],
   ['relatorios', '/relatorios', 'Relatórios', ['/relatorios']],
+  ['contas', '/contas', 'A pagar', ['/contas']],
   ['conta', '/conta', 'Conta', ['/conta', '/planos', '/equipe', '/lojas', '/atividade']],
 ];
 
@@ -62,6 +64,11 @@ function page({ title, user, body, flash, bare = false, path: current = '' }) {
 <meta name="theme-color" content="#1f6feb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f141b" media="(prefers-color-scheme: dark)">
 <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cota Fácil">
 <link rel="stylesheet" href="/static/style.css?v=${ASSET_V}">
 <script src="/static/app.js?v=${ASSET_V}" defer></script>
 </head>
@@ -92,4 +99,4 @@ ${body}
 </html>`;
 }
 
-module.exports = { page, activeKey };
+module.exports = { page, activeKey, assetVersion: () => ASSET_V };

@@ -88,9 +88,44 @@ pronto para mandar no WhatsApp ou imprimir.
   Os preços entram no histórico como compra, com a data da emissão, e nos relatórios (não entram na Economia, que compara
   cotações). A mesma nota não entra duas vezes, e dá para desfazer a importação.
 
+### Compras, estoque, contas e segurança
+
+- **Frete e pedido mínimo:** no link da cotação, o fornecedor pode informar frete, pedido mínimo e a partir de quanto o
+  frete é grátis (a loja também pode anotar na comparação). A comparação mostra a divisão de hoje com o frete, avisa quem
+  ficou abaixo do mínimo e sugere a divisão mais barata somando o frete. "Usar esta divisão" muda a escolha. O pedido
+  enviado guarda o frete.
+- **Alerta de preço:** além da comparação, a lista de cotações mostra "preços subiram" nas cotações abertas, e o e-mail de
+  resposta do fornecedor lista os preços bem acima da última compra (o limite em % fica em Conta).
+- **Estoque e reposição:** em Produtos, cada produto pode ter código de barras, estoque atual e estoque mínimo. A conferência
+  da entrega soma no estoque. Em Cotações > Reposição aparecem os produtos no mínimo e os que já passaram do intervalo de
+  costume entre as compras (a partir de 3 compras); os marcados viram uma cotação nova, sem mandar nada a ninguém.
+  O estoque é da conta toda, não separado por loja.
+- **Aprovação por valor:** em Conta, o dono define um limite. Quem compra marca como enviado sozinho os pedidos até esse
+  valor (com frete); acima dele, pede aprovação. Sem limite, tudo continua precisando de aprovação, como antes. Quem aprova
+  vê as pendências em Cotações > Compras para aprovar e, com o e-mail configurado, recebe um aviso.
+- **Contas a pagar:** ao marcar um pedido como enviado, as parcelas entram em A pagar pela condição de pagamento que o
+  fornecedor informou ("Pix", "28/56 dias", "3x"...). Quando a condição não é entendida, a parcela vence no dia com um aviso
+  para conferir. Dá para lançar contas à mão, marcar como paga, mudar vencimento e valor, ver o calendário do mês e baixar
+  a planilha. Pedidos enviados antes desta versão não geram parcelas.
+- **Portal do fornecedor:** em Fornecedores, "Criar link do portal" gera um link sem senha em que o fornecedor vê todas as
+  cotações e pedidos que a loja mandou para ele e confirma os pedidos. Dá para trocar o link ou desligar.
+- **Código de barras:** na cotação, "Adicionar pelo código de barras" aceita leitor USB, digitação ou a câmera do celular
+  (nos navegadores que leem código de barras, como o Chrome no Android; precisa de HTTPS). Código desconhecido pede o nome
+  e fica guardado no produto. A importação de NF-e também guarda o código (EAN) dos produtos.
+- **App no celular:** o site pode ser instalado na tela inicial (manifesto e service worker). O app guarda só o estilo, o
+  script e a página "sem internet"; as telas com dados sempre vêm do servidor. Precisa de HTTPS. Os ícones saem de
+  `node scripts/make-icons.js`.
+- **Resumo semanal:** toda segunda de manhã, dono e aprovadores recebem por e-mail o resumo da semana (compras, economia,
+  cotações abertas, entregas e contas). Só com o envio de e-mail configurado, só quando há o que contar, e cada pessoa
+  desliga em Conta > Resumo semanal, onde também vê como fica.
+- **Verificação em duas etapas:** opcional para cada pessoa, em Conta. Usa um aplicativo autenticador (código de 6 números)
+  e dá 8 códigos de recuperação. Quem perde o celular entra com um código de recuperação; o dono desliga para alguém da
+  equipe e quem administra desliga para o dono de uma loja. O segredo fica cifrado no banco.
+
 O sistema não manda mensagens para fornecedores. O WhatsApp abre com o texto pronto e quem manda é o lojista.
-Os únicos e-mails que o sistema manda são o link de confirmação de e-mail, o de nova senha e o aviso de resposta
-de fornecedor (para quem deixou ligado), e só depois que o envio de e-mail é configurado (veja abaixo).
+Os únicos e-mails que o sistema manda são o link de confirmação de e-mail, o de nova senha, o aviso de resposta
+de fornecedor, o aviso de pedido de aprovação e o resumo semanal (para quem deixou ligado), e só depois que o envio
+de e-mail é configurado (veja abaixo).
 
 ## Tecnologia escolhida e por quê
 
@@ -272,7 +307,8 @@ cotafacil.seudominio.com.br {
 src/
   core/         regras de negócio sem banco nem tela (dinheiro, comparação, WhatsApp, histórico, planos,
                 segredos, datas, lista colada, planilha, economia, categorias, papéis, recorrência,
-                avaliação, relatórios, leitura da NF-e)
+                avaliação, relatórios, leitura da NF-e, frete e divisão, condição de pagamento,
+                reposição, código do aplicativo autenticador)
   billing/      assinatura: serviço de pagamentos e a integração com o Pix da Efí
   mail/         envio de e-mail por SMTP e os textos dos e-mails
   views/        páginas HTML
@@ -286,13 +322,17 @@ src/
   stores.js     lojas (filiais) da conta
   activity.js   registro de atividade
   nfe-import.js conferência e gravação da NF-e importada
+  extras.js     reposição, aprovações, contas a pagar, portal do fornecedor, código de barras,
+                app no celular, resumo semanal e verificação em duas etapas
+  digest.js     dados e texto do resumo semanal
   config.js     planos e cobrança a partir das variáveis de ambiente
   settings.js   planos, cobrança e e-mail salvos na área de administração (valem mais que o .env)
   plano.js      script para mudar o plano de uma loja na mão
   efi-webhook.js  script para cadastrar o aviso de pagamento na Efí
   seed.js       conta de exemplo
   server.js     início do servidor
-public/         CSS e JavaScript da tela
+public/         CSS, JavaScript da tela e ícones
+scripts/        gera os ícones PNG do app no celular
 test/           testes
 ```
 
