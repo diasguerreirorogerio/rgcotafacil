@@ -1,0 +1,325 @@
+'use strict';
+
+// Rotas da ficha do fornecedor, sugestão de fornecedores, agenda de entregas, orçamento por categoria,
+// conversa da equipe na cotação, busca e exportar os dados da conta.
+
+const { historyRows } = require('./history');
+const { categoryMap, usedCategories, listProducts } = require('./products');
+const { ratingsFor } = require('./orders');
+const { itemKey } = require('./core/history');
+const { suggestSuppliers } = require('./core/suggest');
+const { sumByCategory, budgetStatus } = require('./core/budget');
+const { terms, matches } = require('./core/search');
+const { cleanCategory, categoryChoices } = require('./core/categories');
+const { parseMoney, lineTotal, formatBRL: R } = require('./core/money');
+const { addDays } = require('./core/payterms');
+const { spDay, spMonth, shiftMonth, isMonth, spMonthRange } = require('./core/dates');
+const views = require('./views/gestao');
+
+const inList = (ids) => ids.map(() => '?').join(',') || 'NULL';
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function registerGestao(app, ctx) {
+  const {
+    db, cfg, send, needLogin, needApprove, loadQuote, notFound, forbidden, log, back, clean, logActivity,
+  } = ctx;
+  const today = () => spDay(cfg.now());
+
+  // ---------- Sugestão de fornecedores ----------
+
+  /** Quem já cotou ou vendeu os produtos da cotação e ainda não foi chamado (nem está arquivado). */
+  const suggestionsFor = (user, data) => {
+    if (!data.items.length) return [];
+    const keys = data.items.map((it) => itemKey(it.name, it.unit));
+    const active = db.prepare('SELECT id, name FROM suppliers WHERE user_id = ? AND archived_at IS NULL').all(user.account_id);
+    const names = new Map(active.map((s) => [s.id, s.name]));
+    if (!names.size) return [];
+    const rows = db.prepare(`SELECT item_key, supplier_id, supplier_name, bought, recorded_at FROM price_history
+      WHERE account_id = ? AND supplier_id IS NOT NULL AND item_key IN (${inList(keys)})`).all(user.account_id, ...keys);
+    return suggestSuppliers(keys, rows, { skip: new Set(data.invites.map((i) => i.supplier_id)), names, limit: 5 });
+  };
+
+  // ---------- Conversa da equipe ----------
+
+  const commentsOf = (quoteId) => db.prepare('SELECT * FROM quote_comments WHERE quote_id = ? ORDER BY id').all(quoteId);
+
+  app.post('/cotacoes/:id/comentarios', needLogin, loadQuote, (req, res) => {
+    const body = clean(req.body.body, 1000);
+    if (!body) return back(req, res, '#conversa');
+    db.prepare('INSERT INTO quote_comments (quote_id, user_id, user_name, body) VALUES (?, ?, ?, ?)')
+      .run(req.data.quote.id, req.user.id, req.user.name, body);
+    log(req, 'recado', { detail: body.slice(0, 80) });
+    back(req, res, '?ok=comentario#conversa');
+  });
+
+  // Cada um apaga o próprio recado; o dono da conta apaga qualquer um.
+  app.post('/cotacoes/:id/comentarios/:cid/apagar', needLogin, loadQuote, (req, res) => {
+    const c = db.prepare('SELECT * FROM quote_comments WHERE id = ? AND quote_id = ?').get(Number(req.params.cid), req.data.quote.id);
+    if (!c) return notFound(req, res);
+    if (c.user_id !== req.user.id && req.user.owner_id) return forbidden(req, res, 'Só quem escreveu o recado, ou o dono da conta, pode apagar.');
+    db.prepare('DELETE FROM quote_comments WHERE id = ?').run(c.id);
+    back(req, res, '?ok=comentario_apagado#conversa');
+  });
+
+  // ---------- Ficha do fornecedor ----------
+
+  const loadSupplier = (req, res, next) => {
+    const s = db.prepare('SELECT * FROM suppliers WHERE id = ? AND user_id = ?').get(Number(req.params.sid), req.user.account_id);
+    if (!s) return notFound(req, res);
+    req.supplier = s;
+    next();
+  };
+
+  const supplierPage = (req, res, { error = null, values = null, status = 200 } = {}) => {
+    const s = req.supplier;
+    const acc = req.user.account_id;
+    const invites = db.prepare(`SELECT COUNT(*) AS n, SUM(CASE WHEN i.responded_at IS NOT NULL THEN 1 ELSE 0 END) AS answered
+      FROM invites i JOIN quotes q ON q.id = i.quote_id WHERE i.supplier_id = ? AND q.user_id = ?`).get(s.id, acc);
+    const orders = db.prepare(`SELECT o.*, q.title, q.store_id FROM orders o JOIN quotes q ON q.id = o.quote_id
+      WHERE o.supplier_id = ? AND q.user_id = ? ORDER BY o.sent_at DESC, o.id DESC`).all(s.id, acc)
+      .filter((o) => req.user.storeIds.includes(o.store_id));
+    const products = db.prepare(`SELECT COUNT(DISTINCT item_key) AS n FROM price_history WHERE account_id = ? AND supplier_id = ?`).get(acc, s.id).n;
+    const flash = {
+      salvo: 'Ficha salva.', arquivado: 'Fornecedor arquivado. Ele não aparece mais para chamar nas cotações.', reativado: 'Fornecedor de volta à lista.',
+    }[req.query.ok] || null;
+    send(res, {
+      title: s.name, user: req.user, flash,
+      body: views.supplierCard({
+        supplier: values ? { ...s, ...values } : s, rating: ratingsFor(db, acc).get(s.id), invites, orders: orders.slice(0, 15),
+        bought: orders.reduce((a, o) => a + o.total_cents + (o.freight_cents || 0), 0), orderCount: orders.length,
+        products, canEdit: req.user.perms.edit, error,
+      }),
+    }, status);
+  };
+
+  app.get('/fornecedores/:sid', needLogin, loadSupplier, (req, res) => supplierPage(req, res));
+
+  app.post('/fornecedores/:sid/ficha', needLogin, loadSupplier, (req, res) => {
+    const values = {
+      name: clean(req.body.name, 80), phone: clean(req.body.phone, 30), doc: String(req.body.doc ?? '').replace(/\D/g, '').slice(0, 14),
+      email: clean(req.body.email, 120).toLowerCase(), contact: clean(req.body.contact, 80), schedule: clean(req.body.schedule, 120),
+      notes: clean(req.body.notes, 1000),
+    };
+    let error = null;
+    if (!values.name) error = 'Dê um nome ao fornecedor.';
+    else if (values.doc && values.doc.length !== 14 && values.doc.length !== 11) error = 'Confira o CNPJ (14 números) ou CPF (11 números).';
+    else if (values.email && !EMAIL.test(values.email)) error = 'Confira o e-mail do fornecedor.';
+    if (error) return supplierPage(req, res, { error, values, status: 400 });
+    db.prepare(`UPDATE suppliers SET name = ?, phone = ?, doc = ?, email = ?, contact = ?, schedule = ?, notes = ? WHERE id = ?`)
+      .run(values.name, values.phone, values.doc, values.email, values.contact, values.schedule, values.notes, req.supplier.id);
+    logActivity(db, { user: req.user, accountId: req.user.account_id, storeId: null, action: 'fornecedor_ficha', detail: values.name });
+    res.redirect(`/fornecedores/${req.supplier.id}?ok=salvo`);
+  });
+
+  app.post('/fornecedores/:sid/arquivar', needLogin, loadSupplier, (req, res) => {
+    const archive = !req.supplier.archived_at;
+    db.prepare(`UPDATE suppliers SET archived_at = ${archive ? "datetime('now')" : 'NULL'} WHERE id = ?`).run(req.supplier.id);
+    logActivity(db, {
+      user: req.user, accountId: req.user.account_id, storeId: null, action: archive ? 'fornecedor_arquivado' : 'fornecedor_reativado', detail: req.supplier.name,
+    });
+    res.redirect(`/fornecedores/${req.supplier.id}?ok=${archive ? 'arquivado' : 'reativado'}`);
+  });
+
+  // ---------- Agenda de entregas ----------
+
+  const openOrders = (user) => {
+    if (!user.storeIds.length) return [];
+    return db.prepare(`SELECT o.*, q.title, q.store_id, COALESCE(s.name, 'Fornecedor') AS supplier_name, COALESCE(s.phone, '') AS supplier_phone
+      FROM orders o JOIN quotes q ON q.id = o.quote_id LEFT JOIN suppliers s ON s.id = o.supplier_id
+      WHERE q.user_id = ? AND q.store_id IN (${inList(user.storeIds)}) AND o.status IN ('enviado', 'entregue')
+      ORDER BY o.due_on IS NULL, o.due_on, o.sent_at`).all(user.account_id, ...user.storeIds);
+  };
+
+  /** Pedidos em aberto separados em atrasados, hoje, próximos 7 dias, depois, sem data e entregues esperando conferência. */
+  const agenda = (user) => {
+    const day = today();
+    const week = addDays(day, 7);
+    const g = { late: [], today: [], week: [], later: [], nodate: [], toCheck: [] };
+    for (const o of openOrders(user)) {
+      if (o.status === 'entregue') g.toCheck.push(o);
+      else if (!o.due_on) g.nodate.push(o);
+      else if (o.due_on < day) g.late.push(o);
+      else if (o.due_on === day) g.today.push(o);
+      else if (o.due_on <= week) g.week.push(o);
+      else g.later.push(o);
+    }
+    return g;
+  };
+  const deliveryCount = (user) => { const g = agenda(user); return g.late.length + g.today.length; };
+
+  app.get('/entregas', needLogin, (req, res) => {
+    const names = new Map(req.user.allStores.map((st) => [st.id, st.name]));
+    send(res, {
+      title: 'Entregas', user: req.user,
+      body: views.deliveriesPage({ groups: agenda(req.user), today: today(), storeName: req.user.allStores.length > 1 ? (id) => names.get(id) : null }),
+    });
+  });
+
+  // ---------- Orçamento por categoria ----------
+
+  const budgetsOf = (accountId) => db.prepare('SELECT category, amount_cents FROM budgets WHERE account_id = ? ORDER BY category').all(accountId);
+
+  /** Gasto do mês por categoria: compras do histórico (cotações encerradas e notas) e pedidos enviados de cotações ainda abertas. */
+  const spentInMonth = (accountId, month) => {
+    const [from, to] = spMonthRange(month);
+    const cats = categoryMap(db, accountId);
+    const list = historyRows(db, accountId).filter((r) => r.bought && r.recorded_at >= from && r.recorded_at < to)
+      .map((r) => ({ category: cats.get(r.item_key) || '', total: lineTotal(r.price_cents, r.qty) }));
+    const lines = db.prepare(`SELECT l.name, l.unit, l.qty, l.price_cents, i.category FROM order_lines l
+      JOIN orders o ON o.id = l.order_id JOIN quotes q ON q.id = o.quote_id LEFT JOIN items i ON i.id = l.item_id
+      WHERE q.user_id = ? AND q.status = 'aberta' AND o.sent_at >= ? AND o.sent_at < ?`).all(accountId, from, to);
+    for (const l of lines) list.push({ category: l.category || cats.get(itemKey(l.name, l.unit)) || '', total: lineTotal(l.price_cents, l.qty) });
+    return sumByCategory(list);
+  };
+
+  /** Orçamentos que esta cotação aberta mexe: o que ainda não virou pedido enviado entra como "desta compra". */
+  const budgetForQuote = (user, data, cmp) => {
+    if (data.quote.status !== 'aberta') return [];
+    const budgets = budgetsOf(user.account_id);
+    if (!budgets.length) return [];
+    const sent = new Set(db.prepare('SELECT invite_id FROM orders WHERE quote_id = ?').all(data.quote.id).map((o) => o.invite_id));
+    const cats = categoryMap(db, user.account_id);
+    const list = [];
+    for (const g of cmp.orders) {
+      if (sent.has(g.offer.id)) continue;
+      for (const l of g.lines) list.push({ category: l.item.category || cats.get(itemKey(l.item.name, l.item.unit)) || '', total: l.subtotal });
+    }
+    return budgetStatus(budgets, spentInMonth(user.account_id, spMonth(cfg.now())), sumByCategory(list));
+  };
+
+  const budgetPage = (req, res, { error = null, status = 200 } = {}) => {
+    const current = spMonth(cfg.now());
+    const month = isMonth(req.query.mes) && req.query.mes <= current ? req.query.mes : current;
+    const budgets = budgetsOf(req.user.account_id);
+    const spent = spentInMonth(req.user.account_id, month);
+    const withBudget = new Set(budgets.map((b) => cleanCategory(b.category).toLocaleLowerCase('pt-BR')));
+    const unbudgeted = [...spent.entries()].filter(([k]) => !withBudget.has(k)).map(([, v]) => v).sort((a, b) => b.total - a.total);
+    send(res, {
+      title: 'Orçamento', user: req.user, flash: req.query.ok === 'salvo' ? 'Orçamento salvo.' : null,
+      body: views.budgetPage({
+        month, prev: shiftMonth(month, -1), next: month < current ? shiftMonth(month, 1) : null, rows: budgetStatus(budgets, spent),
+        unbudgeted, budgets, categories: categoryChoices(usedCategories(db, req.user.account_id)), canEdit: req.user.perms.approve, error,
+      }),
+    }, status);
+  };
+
+  app.get('/orcamento', needLogin, (req, res) => budgetPage(req, res));
+
+  // Salva a lista inteira: categoria e valor por linha (valor em branco tira o orçamento da categoria).
+  app.post('/orcamento', needLogin, needApprove, (req, res) => {
+    const cats = [].concat(req.body.cat ?? []).slice(0, 60);
+    const amounts = [].concat(req.body.amount ?? []).slice(0, 60);
+    const rows = new Map();
+    for (let i = 0; i < cats.length; i++) {
+      const c = cleanCategory(cats[i]);
+      const raw = String(amounts[i] ?? '').trim();
+      if (!c || raw === '') continue;
+      const v = parseMoney(raw);
+      if (v == null || v <= 0) return budgetPage(req, res, { error: `Confira o valor do orçamento de ${c}.`, status: 400 });
+      rows.set(c.toLocaleLowerCase('pt-BR'), { c, v });
+    }
+    db.transaction(() => {
+      db.prepare('DELETE FROM budgets WHERE account_id = ?').run(req.user.account_id);
+      const ins = db.prepare('INSERT INTO budgets (account_id, category, amount_cents) VALUES (?, ?, ?)');
+      for (const { c, v } of rows.values()) ins.run(req.user.account_id, c, v);
+    })();
+    logActivity(db, {
+      user: req.user, accountId: req.user.account_id, storeId: null, action: 'orcamento_alterado',
+      detail: rows.size ? [...rows.values()].map(({ c, v }) => `${c} ${R(v)}`).join(', ') : 'sem orçamento',
+    });
+    res.redirect('/orcamento?ok=salvo');
+  });
+
+  // ---------- Busca ----------
+
+  app.get('/busca', needLogin, (req, res) => {
+    const q = clean(req.query.q, 80);
+    const words = terms(q);
+    const acc = req.user.account_id;
+    const ids = req.user.storeIds;
+    const found = { quotes: [], products: [], suppliers: [], payables: [], notes: [] };
+    if (words.length && ids.length) {
+      const quotes = db.prepare(`SELECT id, title, status, created_at FROM quotes WHERE user_id = ? AND store_id IN (${inList(ids)})
+        ORDER BY id DESC LIMIT 3000`).all(acc, ...ids);
+      const items = db.prepare(`SELECT i.quote_id, i.name FROM items i JOIN quotes q ON q.id = i.quote_id
+        WHERE q.user_id = ? AND q.store_id IN (${inList(ids)}) ORDER BY i.id DESC LIMIT 20000`).all(acc, ...ids);
+      const hitItems = new Map();
+      for (const it of items) {
+        if (!matches(it.name, words)) continue;
+        if (!hitItems.has(it.quote_id)) hitItems.set(it.quote_id, []);
+        if (!hitItems.get(it.quote_id).includes(it.name)) hitItems.get(it.quote_id).push(it.name);
+      }
+      found.quotes = quotes.filter((x) => matches(x.title, words) || hitItems.has(x.id))
+        .map((x) => ({ ...x, items: hitItems.get(x.id) || [] })).slice(0, 20);
+      const withHistory = new Set(db.prepare('SELECT DISTINCT item_key FROM price_history WHERE account_id = ?').all(acc).map((r) => r.item_key));
+      found.products = listProducts(db, acc, 5000).filter((p) => matches(`${p.name} ${p.barcode} ${p.category}`, words)).slice(0, 20)
+        .map((p) => ({ ...p, hasHistory: withHistory.has(p.item_key) }));
+      found.suppliers = db.prepare('SELECT * FROM suppliers WHERE user_id = ? ORDER BY name').all(acc)
+        .filter((s) => matches(`${s.name} ${s.phone} ${s.doc} ${s.contact} ${s.email}`, words)).slice(0, 20);
+      found.payables = db.prepare(`SELECT * FROM payables WHERE account_id = ? AND (store_id IS NULL OR store_id IN (${inList(ids)}))
+        ORDER BY due_on DESC LIMIT 5000`).all(acc, ...ids)
+        .filter((p) => matches(`${p.supplier_name} ${p.description}`, words)).slice(0, 20);
+      found.notes = db.prepare(`SELECT * FROM nfe_imports WHERE account_id = ? AND (store_id IS NULL OR store_id IN (${inList(ids)}))
+        ORDER BY id DESC LIMIT 2000`).all(acc, ...ids)
+        .filter((n) => matches(`${n.number} ${n.supplier_name} ${n.supplier_doc} ${n.access_key}`, words)).slice(0, 20);
+    }
+    send(res, { title: q ? `Busca: ${q}` : 'Busca', user: req.user, body: views.searchPage({ q, words, found }) });
+  });
+
+  // ---------- Exportar os dados da conta ----------
+
+  // Uma cópia de tudo o que a conta guardou, em JSON, para o dono guardar ou levar para outro sistema.
+  // Ficam de fora senhas, chaves, links secretos dos fornecedores e dados de pagamento da assinatura.
+  app.get('/conta/exportar', needLogin, (req, res) => {
+    if (req.user.owner_id) return forbidden(req, res, 'Só o dono da conta baixa todos os dados.');
+    const acc = req.user.account_id;
+    const all = (sql, ...args) => db.prepare(sql).all(...args);
+    const owner = db.prepare('SELECT name, shop_name, email, created_at FROM users WHERE id = ?').get(acc);
+    const quotes = all('SELECT * FROM quotes WHERE user_id = ? ORDER BY id', acc).map((q) => ({
+      ...q,
+      items: all('SELECT id, name, qty, unit, category, position FROM items WHERE quote_id = ? ORDER BY position, id', q.id),
+      invites: all(`SELECT i.id, i.supplier_id, s.name AS supplier_name, i.responded_at, i.delivery, i.payment, i.note, i.valid_until,
+          i.freight_cents, i.min_order_cents, i.free_freight_cents FROM invites i JOIN suppliers s ON s.id = i.supplier_id WHERE i.quote_id = ? ORDER BY i.id`, q.id)
+        .map((i) => ({ ...i, prices: all('SELECT item_id, price_cents, note FROM prices WHERE invite_id = ?', i.id) })),
+      picks: all('SELECT item_id, invite_id FROM picks WHERE quote_id = ?', q.id),
+      orders: all('SELECT * FROM orders WHERE quote_id = ? ORDER BY id', q.id)
+        .map((o) => ({ ...o, lines: all('SELECT * FROM order_lines WHERE order_id = ? ORDER BY id', o.id) })),
+      comments: all('SELECT user_name, body, created_at FROM quote_comments WHERE quote_id = ? ORDER BY id', q.id),
+    }));
+    const data = {
+      sistema: 'Cota Fácil', versao: 1, exportado_em: new Date(cfg.now()).toISOString(),
+      conta: owner,
+      lojas: all('SELECT id, name, created_at FROM stores WHERE account_id = ? ORDER BY id', acc),
+      equipe: all('SELECT name, email, role, store_id, created_at FROM users WHERE owner_id = ? ORDER BY id', acc),
+      fornecedores: all(`SELECT id, name, phone, doc, email, contact, schedule, notes, archived_at, created_at FROM suppliers
+        WHERE user_id = ? ORDER BY id`, acc),
+      produtos: all(`SELECT name, unit, qty, category, barcode, stock_qty, min_qty, used_at FROM products WHERE account_id = ? ORDER BY name`, acc),
+      cotacoes: quotes,
+      historico_de_precos: all(`SELECT recorded_at, store_id, quote_id, quote_title, item_name, unit, qty, supplier_id, supplier_name, price_cents, bought, source
+        FROM price_history WHERE account_id = ? ORDER BY recorded_at, id`, acc),
+      contas_a_pagar: all(`SELECT id, store_id, order_id, supplier_name, description, due_on, amount_cents, installment, installments, paid_at, paid_by, note
+        FROM payables WHERE account_id = ? ORDER BY due_on, id`, acc),
+      notas_fiscais: all(`SELECT id, store_id, number, access_key, supplier_name, supplier_doc, issued_at, total_cents, status, items_json, imported_at
+        FROM nfe_imports WHERE account_id = ? ORDER BY id`, acc).map((n) => {
+        let itens = [];
+        try { itens = JSON.parse(n.items_json); } catch { /* nota antiga sem itens legíveis */ }
+        const { items_json: _, ...rest } = n;
+        return { ...rest, itens };
+      }),
+      recorrencias: all(`SELECT title, frequency, day, with_suppliers, next_run_at, last_run_at, active FROM recurrences WHERE account_id = ?`, acc),
+      orcamento: budgetsOf(acc),
+      atividade: all('SELECT created_at, user_name, store_id, quote_id, action, detail FROM activity WHERE account_id = ? ORDER BY id DESC LIMIT 5000', acc),
+    };
+    logActivity(db, { user: req.user, accountId: acc, storeId: null, action: 'dados_exportados' });
+    res.set({
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Disposition': `attachment; filename="cota-facil-dados-${today()}.json"`,
+      'Cache-Control': 'no-store',
+    });
+    res.send(JSON.stringify(data, null, 2));
+  });
+
+  return { suggestionsFor, commentsOf, budgetForQuote, deliveryCount };
+}
+
+module.exports = { registerGestao };

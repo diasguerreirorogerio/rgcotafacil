@@ -30,12 +30,12 @@ const ICONS = {
 const icon = (name) => raw(`<svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`);
 
 const NAV = [
-  ['cotacoes', '/cotacoes', 'Cotações', ['/cotacoes', '/recorrencias', '/reposicao', '/aprovacoes']],
+  ['cotacoes', '/cotacoes', 'Cotações', ['/cotacoes', '/recorrencias', '/reposicao', '/aprovacoes', '/entregas']],
   ['produtos', '/produtos', 'Produtos', ['/produtos']],
   ['fornecedores', '/fornecedores', 'Fornecedores', ['/fornecedores']],
   ['historico', '/historico', 'Histórico', ['/historico', '/notas']],
   ['economia', '/economia', 'Economia', ['/economia']],
-  ['relatorios', '/relatorios', 'Relatórios', ['/relatorios']],
+  ['relatorios', '/relatorios', 'Relatórios', ['/relatorios', '/orcamento']],
   ['contas', '/contas', 'A pagar', ['/contas']],
   ['conta', '/conta', 'Conta', ['/conta', '/planos', '/equipe', '/lojas', '/atividade']],
 ];
@@ -81,6 +81,8 @@ function page({ title, user, body, flash, bare = false, path: current = '' }) {
         <select id="loja-atual" name="store_id" data-autosubmit>${stores.map((st) => html`<option value="${st.id}"${user.store && user.store.id === st.id ? html` selected` : ''}>${st.name}</option>`)}</select>
         <button class="sm ghost keep" type="submit">Trocar</button></form>`
         : html`<span class="whoami">${user.shop_name || user.name || ''}</span>`}
+      ${!bare && user.perms ? html`<form method="get" action="/busca" class="topsearch" role="search"><label class="sr" for="busca-geral">Buscar</label>
+        <input id="busca-geral" name="q" maxlength="80" placeholder="Buscar" enterkeyhint="search"></form>` : ''}
       ${user.isAdmin && !bare ? html`<a class="btn secondary sm admin-link${on === 'admin' ? ' on' : ''}" href="/admin">${icon('admin')}<span>Admin</span></a>` : ''}
       <form method="post" action="/sair"><button class="sm ghost keep" type="submit">Sair</button></form>
     </div>` : bare ? '' : html`<div class="toolbar"><a class="small" href="/entrar">Entrar</a></div>`}

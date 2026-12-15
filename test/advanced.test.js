@@ -70,7 +70,7 @@ test('pedido: aprovar e enviar, marcar entregue, conferir com falta; a avalia√ß√
     r = await t.req(`${a.qPath}/pedidos/${order.id}/conferir`, {
       method: 'POST', form: { [`l[l${line.id}][qty]`]: '20', [`l[l${line.id}][note]`]: '4 pacotes rasgados', score: '4', note: 'Chegou cedo' },
     });
-    assert.match(r.location, /ok=conferido/);
+    assert.match(r.location, /ok=abatido/);
     const checked = t.db.prepare('SELECT * FROM orders WHERE id = ?').get(order.id);
     assert.equal(checked.status, 'conferido');
     assert.equal(checked.score, 4);

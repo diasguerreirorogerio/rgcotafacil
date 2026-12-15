@@ -2,7 +2,7 @@
 
 const { html } = require('./html');
 const { formatBRL: R, formatQty, formatQtyNumber, centsToInput, lineTotal, UNITS } = require('../core/money');
-const { waLink, inviteText, reminderText, orderText, discountText } = require('../core/whatsapp');
+const { waLink, inviteText, reminderText, orderText, discountText, shortageText } = require('../core/whatsapp');
 const { spDeadlineText } = require('../core/dates');
 const { groupByCategory } = require('../core/categories');
 const { describeRule, WEEKDAYS } = require('../core/recurrence');
@@ -17,6 +17,7 @@ const CONDICOES = ['À vista no Pix', 'Boleto 7 dias', 'Boleto 14 dias', 'Boleto
 
 const signed = (n) => `${n > 0 ? '+' : ''}${n}%`;
 const histLink = (key) => `/historico/produto?k=${encodeURIComponent(key)}`;
+const brDay = (day) => (day ? `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}` : '');
 
 // ---------- Entrar e cadastro ----------
 
@@ -76,7 +77,7 @@ function planBanner(account) {
     <a href="/planos">${upsell ? (left ? `Ver o plano ${pro}` : `Assinar o ${pro} para continuar`) : 'Ver planos'}</a></p>`;
 }
 
-function quotesList({ quotes, account, user = null, storeBlocked = false, restock = 0, approvals = 0 }) {
+function quotesList({ quotes, account, user = null, storeBlocked = false, restock = 0, approvals = 0, deliveries = 0 }) {
   const canEdit = !user || !user.perms || user.perms.edit;
   const multi = user && user.allStores && user.allStores.length > 1;
   const rows = quotes.map((q) => html`<li class="qrow">
@@ -90,6 +91,7 @@ function quotesList({ quotes, account, user = null, storeBlocked = false, restoc
   return html`<div class="top"><div><h1>Cotações${multi && user.store ? html` <span class="mute">· ${user.store.name}</span>` : ''}</h1><p class="mute">Cada cotação é uma lista de compras que você manda para os fornecedores.</p></div>
     <div class="acts end">
       ${approvals ? html`<a class="btn sm" href="/aprovacoes">${plural(approvals, 'compra para aprovar', 'compras para aprovar')}</a>` : ''}
+      <a class="btn sm ghost" href="/entregas">Entregas${deliveries ? html` <em class="dot" aria-label="${deliveries === 1 ? '1 entrega atrasada ou para hoje' : `${deliveries} entregas atrasadas ou para hoje`}">${deliveries}</em>` : ''}</a>
       <a class="btn sm ghost" href="/reposicao">Reposição${restock ? html` <em class="dot">${restock}</em>` : ''}</a>
       <a class="btn sm ghost" href="/recorrencias">Recorrentes</a></div></div>
   <div class="grid2">
@@ -241,7 +243,7 @@ function barcodeBox(quote, scanCode) {
 
 function quoteEdit(data, {
   baseUrl, book, shop, products = [], categories = [], perms = null, recurrence = null, activity = null,
-  deadline = { input: '', text: '', passed: false }, scanCode = null,
+  deadline = { input: '', text: '', passed: false }, scanCode = null, suggestions = [], ratings = new Map(), comments = null, me = null,
 }) {
   const { quote, items, invites } = data;
   const open = quote.status === 'aberta';
@@ -332,12 +334,41 @@ function quoteEdit(data, {
       <label class="full">Chamar fornecedor já cadastrado<select name="supplier_id">${available.map((s) => html`<option value="${s.id}">${s.name}</option>`)}</select></label>
       <button class="ghost full" type="submit">Chamar para esta cotação</button>
     </form>` : ''}
+    ${suggestionsBox(quote, suggestions, ratings, items.length)}
     <form method="post" action="/cotacoes/${quote.id}/convites" class="addsup">
       <input name="name" placeholder="Nome do novo fornecedor" aria-label="Nome do fornecedor" required maxlength="80">
       <input name="phone" inputmode="tel" placeholder="WhatsApp, ex.: (11) 98765-4321" aria-label="WhatsApp do fornecedor" maxlength="30">
       <button class="ghost full" type="submit">Adicionar fornecedor</button>
     </form>
-  </aside></div>`;
+  </aside></div>
+  ${comments ? commentsCard(quote, comments, { me, canWrite: !perms || perms.edit }) : ''}`;
+}
+
+// Quem já cotou ou vendeu os produtos desta lista e ainda não foi chamado.
+function suggestionsBox(quote, suggestions, ratings, total) {
+  if (!suggestions.length) return '';
+  return html`<div class="suggest"><h3 class="h3">Quem já vendeu estes produtos</h3>
+    <p class="hint">Pelo histórico de preços: quantos produtos desta lista cada fornecedor já cotou para você.</p>
+    ${suggestions.map((s) => {
+      const rt = ratingText(ratings.get(s.supplier_id));
+      return html`<form method="post" action="/cotacoes/${quote.id}/convites" class="sugrow">
+        <input type="hidden" name="supplier_id" value="${s.supplier_id}">
+        <span><b>${s.name}</b><span class="mute small">cotou ${s.quoted} de ${plural(total, 'produto', 'produtos')}${s.bought ? `, você comprou ${s.bought}` : ''}${rt ? ` · ${rt}` : ''}</span></span>
+        <button class="sm ghost" type="submit">Chamar</button></form>`;
+    })}</div>`;
+}
+
+// Conversa da equipe sobre a cotação (só a loja vê; o fornecedor não).
+function commentsCard(quote, comments, { me = null, canWrite = true } = {}) {
+  return html`<div class="card" id="conversa"><h2>Conversa da equipe</h2>
+    <p class="mute">Recados entre quem cuida desta compra. Só a equipe da loja vê, os fornecedores não.</p>
+    ${comments.length ? html`<ul class="comments">${comments.map((c) => html`<li><b>${c.user_name || 'Alguém da equipe'}</b> <span class="mute small">${fmtDateTime(c.created_at)}</span>
+      <p>${c.body}</p>${canWrite && me && (c.user_id === me.id || !me.owner_id) ? html`<form method="post" action="/cotacoes/${quote.id}/comentarios/${c.id}/apagar" data-confirm="Apagar este recado?"><button class="sm ghost" type="submit">Apagar</button></form>` : ''}</li>`)}</ul>`
+      : html`<p class="mute">Nenhum recado ainda.</p>`}
+    ${canWrite ? html`<form method="post" action="/cotacoes/${quote.id}/comentarios" class="stackform">
+      <label>Novo recado<textarea name="body" rows="2" maxlength="1000" required placeholder="Ex.: o arroz da Santa Rita veio quebrado da última vez"></textarea></label>
+      <button class="ghost" type="submit">Mandar recado</button></form>` : ''}
+  </div>`;
 }
 
 // ---------- Comparação ----------
@@ -438,8 +469,25 @@ function planCard(quote, plan, offers, { canEdit = true } = {}) {
   </div>`;
 }
 
+// A proposta do fornecedor tem validade? Devolve o texto e se já venceu (today: "AAAA-MM-DD").
+function validityText(o, today) {
+  if (!o.valid_until) return null;
+  const expired = !!today && o.valid_until < today;
+  return { expired, text: expired ? `proposta vencida em ${brDay(o.valid_until)}` : `preços valem até ${brDay(o.valid_until)}` };
+}
+
+// Orçamento por categoria que esta compra deixa perto do limite ou estoura.
+function budgetCard(rows) {
+  const hit = rows.filter((r) => r.extra > 0 && r.level !== 'ok');
+  if (!hit.length) return '';
+  return html`<div class="card warnbox" role="status"><h2>${hit.some((r) => r.level === 'passou') ? 'Esta compra passa do orçamento do mês' : 'Esta compra deixa o orçamento do mês perto do limite'}</h2>
+    <ul class="plain small">${hit.map((r) => html`<li><b>${r.category}</b>: ${R(r.spent)} já gastos + ${R(r.extra)} desta compra = <b>${R(r.total)}</b> de ${R(r.amount)} (${r.pct}%).</li>`)}</ul>
+    <p class="hint"><a href="/orcamento">Ver o orçamento por categoria</a></p></div>`;
+}
+
 function comparison(data, cmp, {
   alerts = [], pct = 0, ratings = new Map(), counters = new Map(), baseUrl = '', shop = '', canAsk = false, plan = null, canEdit = true,
+  today = null, budget = [],
 } = {}) {
   const { quote, items, invites, offers } = data;
   const alertAt = new Map(alerts.map((a) => [`${a.item.id}:${a.offer.id}`, a]));
@@ -454,7 +502,9 @@ function comparison(data, cmp, {
     const rt = ratingText(ratings.get(o.supplier_id));
     const c = counters.get(o.id);
     const tt = termsText(o);
+    const vt = validityText(o, today);
     return html`<th class="s n"><b>${o.name}</b>${[o.delivery, o.payment].filter(Boolean).join(' · ')}${tt ? html`<span class="rate">${tt}</span>` : ''}
+      ${vt ? html`<span class="rate${vt.expired ? ' up' : ''}">${vt.text}</span>` : ''}
       ${rt ? html`<span class="rate">${rt}</span>` : ''}${c && !c.answer ? html`<span class="rate">desconto pedido</span>` : ''}</th>`;
   });
   const groups = groupByCategory(cmp.perItem, (r) => r.item.category);
@@ -466,10 +516,11 @@ function comparison(data, cmp, {
       const isBest = row.best && row.best.price === p;
       const on = row.choice && row.choice.offerId === o.id;
       const al = alertAt.get(`${row.item.id}:${o.id}`);
+      const note = (o.notes || {})[row.item.id];
       return html`<td><form method="post" action="/cotacoes/${quote.id}/escolha">
         <input type="hidden" name="item_id" value="${row.item.id}"><input type="hidden" name="invite_id" value="${o.id}">
         <button type="submit" class="pc${isBest ? ' best' : ''}" aria-pressed="${on ? 'true' : 'false'}"
-          aria-label="${row.item.name}: ${o.name}, ${R(p)}${isBest ? ', menor preço' : ''}${al ? `, ${al.change}% acima do último preço pago` : ''}"><span>${R(p)}</span><small>${R(lineTotal(p, row.item.qty))}</small>${al ? html`<em class="up">▲ ${signed(al.change)}</em>` : ''}</button>
+          aria-label="${row.item.name}: ${o.name}, ${R(p)}${isBest ? ', menor preço' : ''}${al ? `, ${al.change}% acima do último preço pago` : ''}"><span>${R(p)}</span><small>${R(lineTotal(p, row.item.qty))}</small>${note ? html`<small class="brand">${note}</small>` : ''}${al ? html`<em class="up">▲ ${signed(al.change)}</em>` : ''}</button>
       </form></td>`;
     })}
   </tr>`;
@@ -496,8 +547,9 @@ function comparison(data, cmp, {
     cmp.single ? html`<div class="bar"><span>Tudo na ${cmp.single.offer.name}</span><i data-w="${(cmp.single.total / max * 100).toFixed(1)}"></i><b>${R(cmp.single.total)}</b></div>` : '',
   ];
   const pending = invites.filter((i) => !i.responded_at);
+  const expired = offers.filter((o) => (validityText(o, today) || {}).expired);
 
-  return html`${alertsCard(alerts, pct)}<div class="card"><div class="scroll"><table class="cmp"><thead><tr><th>Produto</th>${head}</tr></thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>
+  return html`${alertsCard(alerts, pct)}${budgetCard(budget)}${expired.length ? html`<p class="error">A proposta de ${expired.map((o) => o.name).join(', ')} já venceu. Confirme os preços antes de fazer o pedido.</p>` : ''}<div class="card"><div class="scroll"><table class="cmp"><thead><tr><th>Produto</th>${head}</tr></thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>
     <p class="hint">O menor preço de cada item vem marcado. Toque em outro preço para comprar aquele item de outro fornecedor.${cmp.missing ? ` ${cmp.missing === 1 ? '1 item está' : `${cmp.missing} itens estão`} sem nenhuma oferta.` : ''}</p>
     ${pending.length ? html`<p class="hint">${pending.map((p) => p.name).join(', ')} ainda não ${pending.length === 1 ? 'respondeu' : 'responderam'}.
       ${quote.status === 'aberta' ? html`<a href="/cotacoes/${quote.id}">Mandar um lembrete</a>` : ''}</p>` : ''}
@@ -516,15 +568,18 @@ function comparison(data, cmp, {
 
 function orderCard(quote, g, shop, today, { printLink = true, status = '', id = '' } = {}) {
   const freight = g.freight ?? freightFor(g.offer, g.total);
+  // Marca ou observação que o fornecedor deu em cada item vai junto no pedido.
+  const notes = g.offer.notes || {};
+  const lines = g.lines.map((l) => ({ ...l, note: l.note ?? (l.item.id != null ? notes[l.item.id] : '') ?? '' }));
   const text = orderText({
-    shop, title: quote.title, supplierName: g.offer.name, lines: g.lines,
+    shop, title: quote.title, supplierName: g.offer.name, lines,
     total: g.total, delivery: g.offer.delivery, payment: g.offer.payment, freight,
   });
   return html`<article class="card order"${id ? html` id="${id}"` : ''}>
     <header><div><span class="lab">Pedido de compra</span><h3>${g.offer.name}</h3><span class="mute small">${g.offer.phone || ''}</span></div>
       <div class="r">${shop}<br>${today}</div></header>
     <table class="stack"><thead><tr><th>Produto</th><th class="n">Qtd</th><th class="n">Preço</th><th class="n">Subtotal</th></tr></thead>
-      <tbody>${g.lines.map((l) => html`<tr><td data-l="Produto">${l.item.name}</td><td class="n" data-l="Qtd">${formatQty(l.item.qty, l.item.unit)}</td><td class="n" data-l="Preço">${R(l.price)}</td><td class="n" data-l="Subtotal">${R(l.subtotal)}</td></tr>`)}</tbody></table>
+      <tbody>${lines.map((l) => html`<tr><td data-l="Produto">${l.item.name}${l.note ? html`<br><span class="mute small">${l.note}</span>` : ''}</td><td class="n" data-l="Qtd">${formatQty(l.item.qty, l.item.unit)}</td><td class="n" data-l="Preço">${R(l.price)}</td><td class="n" data-l="Subtotal">${R(l.subtotal)}</td></tr>`)}</tbody></table>
     <div class="meta">${freight ? html`<span>Produtos <b>${R(g.total)}</b></span><span>Frete <b>${R(freight)}</b></span><span>Total com frete <b>${R(g.total + freight)}</b></span>` : html`<span>Total <b>${R(g.total)}</b></span>`}${g.offer.delivery ? html`<span>Entrega <b>${g.offer.delivery}</b></span>` : ''}${g.offer.payment ? html`<span>Pagamento <b>${g.offer.payment}</b></span>` : ''}</div>
     ${g.offer.note ? html`<p class="mute small">Observação do fornecedor: ${g.offer.note}</p>` : ''}
     <details${status ? '' : html` open`} class="noprint"><summary>Texto para WhatsApp</summary><pre>${text}</pre>
@@ -542,7 +597,7 @@ function savedGroup(o, invites) {
   const inv = invites.find((i) => i.id === o.invite_id) || {};
   return {
     offer: { id: o.invite_id, name: inv.name || 'Fornecedor', phone: inv.phone || '', delivery: o.delivery, payment: o.payment || inv.payment || '', note: inv.note || '' },
-    lines: o.lines.map((l) => ({ item: { name: l.name, qty: l.qty, unit: l.unit }, price: l.price_cents, subtotal: lineTotal(l.price_cents, l.qty) })),
+    lines: o.lines.map((l) => ({ item: { name: l.name, qty: l.qty, unit: l.unit }, price: l.price_cents, subtotal: lineTotal(l.price_cents, l.qty), note: l.supplier_note || '' })),
     total: o.total_cents,
     freight: o.freight_cents || 0,
   };
@@ -564,12 +619,26 @@ function checkForm(quote, o) {
 }
 
 // canSend(total): a pessoa pode marcar como enviado um pedido deste valor (aprovação por valor).
-function orderStatus(quote, g, o, perms, { canSend = null, limit = null } = {}) {
+function shortageBox(quote, g, o, shop) {
+  if (!o.shortage_cents) return '';
+  const missing = o.lines.filter((l) => l.qty_received != null && l.qty_received < l.qty)
+    .map((l) => ({ name: l.name, qty: l.qty, unit: l.unit, received: l.qty_received }));
+  const text = shortageText({ shop, title: quote.title, supplierName: g.offer.name, missing, value: o.shortage_cents, abated: o.abated_cents });
+  const rest = o.shortage_cents - o.abated_cents;
+  return html`<div class="shortage"><p class="small"><b>O que faltou vale ${R(o.shortage_cents)}.</b>
+    ${o.abated_cents ? html` ${R(o.abated_cents)} já foi descontado das parcelas em <a href="/contas?pedido=${o.id}">A pagar</a>.` : ''}
+    ${rest > 0 ? html` ${R(rest)} já estava pago: peça o crédito ou a reposição ao fornecedor.` : ''}</p>
+    <div class="acts"><button class="sm ghost" type="button" data-copy="${text}">Copiar aviso da falta</button>
+      <a class="btn sm ghost" href="${waLink(g.offer.phone, text)}" target="_blank" rel="noopener">Avisar a falta pelo WhatsApp</a></div></div>`;
+}
+
+function orderStatus(quote, g, o, perms, { canSend = null, limit = null, shop = '', expired = false } = {}) {
   const canApprove = !perms || perms.approve;
   if (!o) {
     const full = g.total + (g.freight ?? freightFor(g.offer, g.total));
     const may = canSend ? canSend(full) : canApprove;
     return html`<div class="ostatus noprint"><span class="badge">Rascunho</span>
+      ${expired ? html`<p class="error small">A proposta deste fornecedor venceu em ${brDay(g.offer.valid_until)}. Confirme os preços com ele antes de mandar.</p>` : ''}
       ${may ? html`<form method="post" action="/cotacoes/${quote.id}/pedidos/${g.offer.id}/enviar">
           <button class="pri" type="submit">${canApprove ? 'Aprovar e marcar como enviado' : 'Marcar como enviado'}</button></form>
         <p class="hint">Marque depois de mandar o pedido ao fornecedor. A data de entrega prometida passa a contar para a avaliação dele, e as parcelas entram em Contas a pagar.</p>`
@@ -584,6 +653,7 @@ function orderStatus(quote, g, o, perms, { canSend = null, limit = null } = {}) 
     return html`<div class="ostatus noprint"><span class="badge ok">${ORDER_STATUS.conferido}</span>${info}
       <p class="small">${missing.length ? html`<b class="up">${plural(missing.length, 'item veio faltando', 'itens vieram faltando')}:</b> ${missing.map((l) => `${l.name} (${formatQtyNumber(l.qty_received)} de ${formatQty(l.qty, l.unit)})`).join(', ')}.`
         : 'Tudo chegou certo.'}${o.score ? ` Nota ${o.score} de 5.` : ''}${o.checked_by ? ` Conferido por ${o.checked_by}.` : ''}</p>
+      ${shortageBox(quote, g, o, shop)}
       ${o.note ? html`<p class="mute small">“${o.note}”</p>` : ''}
       <details><summary>Corrigir a conferência</summary>${checkForm(quote, o)}</details></div>`;
   }
@@ -595,7 +665,7 @@ function orderStatus(quote, g, o, perms, { canSend = null, limit = null } = {}) 
     <details${o.status === 'entregue' ? html` open` : ''}><summary>Conferir entrega item a item</summary>${checkForm(quote, o)}</details></div>`;
 }
 
-function orders(data, cmp, { shop, today, saved = [], perms = null, canSend = null, limit = null }) {
+function orders(data, cmp, { shop, today, saved = [], perms = null, canSend = null, limit = null, day = null }) {
   const { quote, invites } = data;
   const byInvite = new Map(saved.map((o) => [o.invite_id, o]));
   const current = new Set(cmp.orders.map((g) => g.offer.id));
@@ -603,11 +673,12 @@ function orders(data, cmp, { shop, today, saved = [], perms = null, canSend = nu
     ...cmp.orders.map((g) => {
       const o = byInvite.get(g.offer.id);
       const shown = o ? savedGroup(o, invites) : g;
-      return orderCard(quote, shown, shop, today, { status: orderStatus(quote, shown, o, perms, { canSend, limit }), id: `pedido-${g.offer.id}` });
+      const expired = !o && !!day && !!g.offer.valid_until && g.offer.valid_until < day;
+      return orderCard(quote, shown, shop, today, { status: orderStatus(quote, shown, o, perms, { canSend, limit, shop, expired }), id: `pedido-${g.offer.id}` });
     }),
     ...saved.filter((o) => !current.has(o.invite_id)).map((o) => {
       const g = savedGroup(o, invites);
-      return orderCard(quote, g, shop, today, { printLink: false, status: orderStatus(quote, g, o, perms), id: `pedido-${o.invite_id}` });
+      return orderCard(quote, g, shop, today, { printLink: false, status: orderStatus(quote, g, o, perms, { shop }), id: `pedido-${o.invite_id}` });
     }),
   ];
   if (!cards.length) {
@@ -640,7 +711,7 @@ function printOrder(data, g, { shop, today }) {
 
 // ---------- Tela do fornecedor (sem login) ----------
 
-function supplierForm({ invite, items, prices }, { saved, error, closed = null, deadline = '', counter = null }) {
+function supplierForm({ invite, items, prices, notes = {} }, { saved, error, closed = null, deadline = '', counter = null }) {
   const open = !closed;
   const itemRow = (it) => {
     const p = prices[it.id];
@@ -649,6 +720,8 @@ function supplierForm({ invite, items, prices }, { saved, error, closed = null, 
       <label class="pin"><span>R$</span><input name="price[i${it.id}]" inputmode="decimal" placeholder="não tenho" data-qty="${it.qty}"
         aria-label="Preço por ${it.unit} de ${it.name}" value="${centsToInput(p)}"${open ? '' : ' disabled'}></label>
       <div class="sub" data-sub>${p != null ? `${R(lineTotal(p, it.qty))} no total` : 'Deixe em branco se não tiver'}</div>
+      <input class="obs" name="obs[i${it.id}]" maxlength="80" value="${notes[it.id] || ''}" placeholder="Marca ou observação (opcional)"
+        aria-label="Marca ou observação de ${it.name}"${open ? '' : ' disabled'}>
     </div>`;
   };
   const rows = groupByCategory(items).map((g) => html`${g.label ? html`<p class="grp">${g.label}</p>` : ''}${g.rows.map(itemRow)}`);
@@ -677,6 +750,7 @@ function supplierForm({ invite, items, prices }, { saved, error, closed = null, 
         <label>Prazo de entrega<input name="delivery" list="prazos" maxlength="60" value="${invite.delivery}"${open ? '' : ' disabled'}></label>
         <label>Pagamento<input name="payment" list="condicoes" maxlength="60" value="${invite.payment}"${open ? '' : ' disabled'}></label>
       </div>
+      <label>Preços válidos até (opcional)<input type="date" name="valid_until" value="${invite.valid_until || ''}"${open ? '' : ' disabled'}></label>
       <details class="terms"${invite.freight_cents != null || invite.min_order_cents != null ? html` open` : ''}><summary>Frete e pedido mínimo (opcional)</summary>
         <div class="three">
           <label>Frete (R$)<input name="freight" inputmode="decimal" value="${centsToInput(invite.freight_cents)}" placeholder="0,00 se for grátis"${open ? '' : ' disabled'}></label>
@@ -709,19 +783,30 @@ function portalBox(s, baseUrl, shop) {
     </div></div>`;
 }
 
-function suppliersBook({ suppliers, ratings = new Map(), baseUrl = '', shop = '', canEdit = true }) {
-  return html`<div class="top"><div><h1>Fornecedores</h1><p class="mute">Os fornecedores que você já chamou ficam aqui para as próximas cotações.
-    A avaliação vem dos pedidos que você conferiu: nota, entrega no prazo e itens que faltaram.</p></div></div>
-  <div class="grid2">
-    <div class="card">
-      ${suppliers.length ? suppliers.map((s) => html`<form method="post" action="/fornecedores/${s.id}" class="row suprow" id="fornecedor-${s.id}">
+function supplierRow(s, ratings, { baseUrl, shop, canEdit }) {
+  const info = [s.contact && `vendedor: ${s.contact}`, s.schedule, s.doc && `${s.doc.length === 11 ? 'CPF' : 'CNPJ'} ${s.doc}`].filter(Boolean).join(' · ');
+  return html`<form method="post" action="/fornecedores/${s.id}" class="row suprow" id="fornecedor-${s.id}">
         <input class="nm" name="name" value="${s.name}" aria-label="Nome" required maxlength="80">
         <input name="phone" value="${s.phone}" aria-label="WhatsApp de ${s.name}" inputmode="tel" maxlength="30">
         <button class="sm ghost" type="submit">Salvar</button>
         ${s.uses ? html`<span class="mute small">em ${plural(s.uses, 'cotação', 'cotações')}</span>`
           : html`<button class="sm ghost" type="submit" formaction="/fornecedores/${s.id}/excluir" formnovalidate>Excluir</button>`}
         ${ratingText(ratings.get(s.id)) ? html`<span class="rate">Avaliação: ${ratingText(ratings.get(s.id))}</span>` : ''}
-      </form>${canEdit ? portalBox(s, baseUrl, shop) : ''}`) : html`<p class="mute">Nenhum fornecedor ainda.</p>`}
+        <span class="rate">${info ? `${info} · ` : ''}<a href="/fornecedores/${s.id}">Ver ficha completa</a></span>
+      </form>${canEdit && !s.archived_at ? portalBox(s, baseUrl, shop) : ''}`;
+}
+
+function suppliersBook({ suppliers, ratings = new Map(), baseUrl = '', shop = '', canEdit = true }) {
+  const active = suppliers.filter((s) => !s.archived_at);
+  const archived = suppliers.filter((s) => s.archived_at);
+  return html`<div class="top"><div><h1>Fornecedores</h1><p class="mute">Os fornecedores que você já chamou ficam aqui para as próximas cotações.
+    A avaliação vem dos pedidos que você conferiu: nota, entrega no prazo e itens que faltaram.</p></div></div>
+  <div class="grid2">
+    <div class="card">
+      ${active.length ? active.map((s) => supplierRow(s, ratings, { baseUrl, shop, canEdit })) : html`<p class="mute">Nenhum fornecedor ainda.</p>`}
+      ${archived.length ? html`<details class="pick"><summary>Arquivados (${archived.length})</summary>
+        <p class="hint">Fornecedor arquivado não aparece para chamar nas cotações nem nas sugestões. O que ele já respondeu continua guardado.</p>
+        ${archived.map((s) => supplierRow(s, ratings, { baseUrl, shop, canEdit }))}</details>` : ''}
       <p class="hint">No portal, o fornecedor vê todas as cotações e pedidos que você mandou para ele, sem senha, e pode confirmar os pedidos. Quem tiver o link entra: mande só para o fornecedor.</p>
     </div>
     <aside class="card"><h2>Novo fornecedor</h2>
@@ -868,7 +953,10 @@ function accountPage({ user, account, saved, mailOn = false, error = null }) {
         <li><a href="/notas">Notas fiscais de compra</a></li>
         <li><a href="/contas">Contas a pagar</a></li>
         <li><a href="/reposicao">Reposição de estoque</a></li>
+        <li><a href="/entregas">Agenda de entregas</a></li>
+        <li><a href="/orcamento">Orçamento por categoria</a></li>
         ${perms.seeLog ? html`<li><a href="/atividade">Registro de atividade</a></li>` : ''}
+        ${owner ? html`<li><a href="/conta/exportar">Baixar todos os dados da conta (JSON)</a></li>` : ''}
       </ul>
     </aside>
   </div>`;
@@ -1280,6 +1368,7 @@ function adminShops({ shops, plans, saved, mailOn = false, resetLink = null }) {
 }
 
 module.exports = {
+  ratingText, brDay,
   ...require('./account'),
   ...require('./products'),
   errorBox,

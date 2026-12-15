@@ -24,6 +24,7 @@ const { logActivity, listActivity } = require('./activity');
 const { ordersOfQuote, sendOrder, saveCheck, ratingsFor } = require('./orders');
 const { splitPlan, freightFor } = require('./core/split');
 const { registerExtras } = require('./extras');
+const { registerGestao } = require('./gestao');
 const { parseNfe, NfeError } = require('./core/nfe');
 const nfeImport = require('./nfe-import');
 const { nextRun, validRule, describeRule } = require('./core/recurrence');
@@ -34,6 +35,7 @@ const { itemKey } = require('./core/history');
 const { parsePastedList } = require('./core/import');
 const { toCsv, csvMoney, csvNumber, fileName } = require('./core/csv');
 const { savingsSummary } = require('./core/savings');
+const { isDay } = require('./core/payterms');
 const {
   spLocalToDate, toSqlUtc, sqlToDate, sqlToSpInput, spDeadlineText, spMonth, shiftMonth, spMonthRange, spDay, isMonth,
 } = require('./core/dates');
@@ -471,6 +473,7 @@ function createApp(db, config = {}) {
       body: v.quotesList({
         quotes, account, user: req.user, storeBlocked: !storeOk(req.user, store),
         restock: extras.restockCount(req.user), approvals: req.user.perms.approve ? extras.approvalCount(req.user) : 0,
+        deliveries: gestao.deliveryCount(req.user),
       }),
     });
   });
@@ -531,6 +534,9 @@ function createApp(db, config = {}) {
     enviado: 'Pedido marcado como enviado.',
     entregue: 'Pedido marcado como entregue. Confira os itens quando puder.',
     conferido: 'Conferência salva. A avaliação do fornecedor já foi atualizada.',
+    abatido: 'Conferência salva. O valor do que faltou foi descontado das parcelas em aberto deste pedido.',
+    comentario: 'Recado salvo. A equipe vê na conversa desta cotação.',
+    comentario_apagado: 'Recado apagado.',
     desfeito: 'Envio desfeito. O pedido voltou a ser só um rascunho.',
     frete: 'Frete e pedido mínimo salvos.',
     divisao: 'Pronto: a escolha agora é a divisão mais barata com o frete.',
@@ -565,7 +571,7 @@ function createApp(db, config = {}) {
     ORDER BY id DESC LIMIT 1`).get(quote.id, quote.recurrence_id ?? -1) || null;
 
   app.get('/cotacoes/:id', needLogin, loadQuote, (req, res) => {
-    const book = db.prepare('SELECT id, name FROM suppliers WHERE user_id = ? ORDER BY name').all(req.user.account_id);
+    const book = db.prepare('SELECT id, name FROM suppliers WHERE user_id = ? AND archived_at IS NULL ORDER BY name').all(req.user.account_id);
     const inQuote = new Set(req.data.items.map((it) => itemKey(it.name, it.unit)));
     const products = listProducts(db, req.user.account_id).filter((p) => !inQuote.has(p.item_key));
     quotePage(req, res, 'lista', () => v.quoteEdit(req.data, {
@@ -575,6 +581,8 @@ function createApp(db, config = {}) {
       scanCode: /^\d{8,14}$/.test(String(req.query.novo_codigo || '')) ? req.query.novo_codigo : null,
       activity: req.user.perms.seeLog ? listActivity(db, req.user.account_id, { quoteId: req.data.quote.id, limit: 20 }) : null,
       deadline: { input: sqlToSpInput(req.data.quote.deadline_at), text: spDeadlineText(req.data.quote.deadline_at), passed: deadlinePassed(req.data.quote) },
+      suggestions: req.data.quote.status === 'aberta' && req.user.perms.edit ? gestao.suggestionsFor(req.user, req.data) : [],
+      ratings: ratingsFor(db, req.user.account_id), comments: gestao.commentsOf(req.data.quote.id), me: req.user,
     }));
   });
 
@@ -719,7 +727,7 @@ function createApp(db, config = {}) {
   app.post('/cotacoes/:id/convites', needLogin, loadQuote, (req, res) => {
     let supplierId = null;
     if (req.body.supplier_id) {
-      const s = db.prepare('SELECT id FROM suppliers WHERE id = ? AND user_id = ?').get(Number(req.body.supplier_id), req.user.account_id);
+      const s = db.prepare('SELECT id FROM suppliers WHERE id = ? AND user_id = ? AND archived_at IS NULL').get(Number(req.body.supplier_id), req.user.account_id);
       supplierId = s ? s.id : null;
     } else {
       const name = clean(req.body.name, 80);
@@ -754,6 +762,7 @@ function createApp(db, config = {}) {
       alerts, pct, ratings: ratingsFor(db, req.user.account_id), counters: countersOf(quote.id),
       baseUrl: baseUrl(req), shop: shopName(req.user, quote), canAsk: quote.status === 'aberta',
       plan: splitPlan(items, offers, cmp.perItem), canEdit: req.user.perms.edit && quote.status === 'aberta',
+      today: spDay(cfg.now()), budget: gestao.budgetForQuote(req.user, req.data, cmp),
     }));
   });
 
@@ -994,7 +1003,7 @@ function createApp(db, config = {}) {
   app.get('/cotacoes/:id/pedidos', needLogin, loadQuote, (req, res) => {
     quotePage(req, res, 'pedidos', (cmp) => v.orders(req.data, cmp, {
       shop: shopName(req.user, req.data.quote), today: today(), saved: ordersOfQuote(db, req.data.quote.id), perms: req.user.perms,
-      canSend: (total) => canSend(req.user, total), limit: req.user.approval_limit_cents,
+      canSend: (total) => canSend(req.user, total), limit: req.user.approval_limit_cents, day: spDay(cfg.now()),
     }));
   });
 
@@ -1068,7 +1077,10 @@ function createApp(db, config = {}) {
     });
     const missing = db.prepare('SELECT COUNT(*) AS c FROM order_lines WHERE order_id = ? AND qty_received < qty').get(req.order.id).c;
     log(req, 'pedido_conferido', { detail: `${supplierOf(req.order)}${missing ? `, ${missing} ${missing === 1 ? 'item faltando' : 'itens faltando'}` : ', tudo certo'}` });
-    back(req, res, `/pedidos?ok=conferido#pedido-${req.order.invite_id}`);
+    const after = db.prepare('SELECT abated_cents FROM orders WHERE id = ?').get(req.order.id);
+    const abatedNow = after.abated_cents > req.order.abated_cents;
+    if (abatedNow) log(req, 'falta_abatida', { detail: `${supplierOf(req.order)}, ${R(after.abated_cents)}` });
+    back(req, res, `/pedidos?ok=${abatedNow ? 'abatido' : 'conferido'}#pedido-${req.order.invite_id}`);
   });
 
   app.post('/cotacoes/:id/pedidos/:orderId/desfazer', needLogin, loadQuote, needApprove, loadOrder, (req, res) => {
@@ -1883,12 +1895,17 @@ function createApp(db, config = {}) {
     if (!Object.keys(prices).length) {
       return supplierPage(req, res, { ...data, prices }, { error: 'Preencha ao menos um preço antes de enviar.' }, 400);
     }
+    // Marca ou observação de cada item (opcional) e até quando os preços valem.
+    const obs = req.body.obs && typeof req.body.obs === 'object' ? req.body.obs : {};
+    const validRaw = String(req.body.valid_until ?? '').trim();
+    const validUntil = isDay(validRaw) ? validRaw : null;
     db.transaction(() => {
       db.prepare('DELETE FROM prices WHERE invite_id = ?').run(invite.id);
-      const ins = db.prepare('INSERT INTO prices (invite_id, item_id, price_cents) VALUES (?, ?, ?)');
-      for (const [itemId, cents] of Object.entries(prices)) ins.run(invite.id, Number(itemId), cents);
+      const ins = db.prepare('INSERT INTO prices (invite_id, item_id, price_cents, note) VALUES (?, ?, ?, ?)');
+      for (const [itemId, cents] of Object.entries(prices)) ins.run(invite.id, Number(itemId), cents, clean(obs[`i${itemId}`], 80));
       db.prepare(`UPDATE invites SET delivery = ?, payment = ?, note = ?, responded_at = datetime('now') WHERE id = ?`)
         .run(clean(req.body.delivery, 60), clean(req.body.payment, 60), clean(req.body.note, 500), invite.id);
+      if ('valid_until' in req.body) db.prepare('UPDATE invites SET valid_until = ? WHERE id = ?').run(validUntil, invite.id);
       saveTerms(invite.id, req.body);
       // Escolhas manuais que apontavam para itens que este fornecedor tirou deixam de valer.
       db.prepare(`DELETE FROM picks WHERE invite_id = ? AND item_id NOT IN (SELECT item_id FROM prices WHERE invite_id = ?)`)
@@ -1911,6 +1928,11 @@ function createApp(db, config = {}) {
     mail, messages, sessions, limiter, accountInfo, createQuote, limitRedirect, addItems, seatOk, secretKey, logActivity, SEAT_MSG,
   });
   app.sendWeeklyDigests = (opts) => extras.sendWeeklyDigests(opts);
+
+  // Ficha do fornecedor, agenda de entregas, orçamento por categoria, conversa da equipe, busca e exportar os dados.
+  const gestao = registerGestao(app, {
+    db, cfg, send, needLogin, needApprove, loadQuote, notFound, forbidden, log, back, clean, logActivity,
+  });
 
   app.use(notFound);
   // eslint-disable-next-line no-unused-vars

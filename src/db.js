@@ -400,6 +400,42 @@ const MIGRATIONS = [
     PRIMARY KEY (user_id, week)
   );
   `,
+  // 9: marca por item e validade da proposta, ficha do fornecedor, abatimento de falta na entrega,
+  // orçamento por categoria e conversa da equipe na cotação. Só acrescenta colunas e tabelas:
+  // nada do que já existe muda de valor.
+  `
+  ALTER TABLE prices ADD COLUMN note TEXT NOT NULL DEFAULT '';
+  ALTER TABLE order_lines ADD COLUMN supplier_note TEXT NOT NULL DEFAULT '';
+  ALTER TABLE invites ADD COLUMN valid_until TEXT;
+
+  ALTER TABLE suppliers ADD COLUMN doc TEXT NOT NULL DEFAULT '';
+  ALTER TABLE suppliers ADD COLUMN email TEXT NOT NULL DEFAULT '';
+  ALTER TABLE suppliers ADD COLUMN contact TEXT NOT NULL DEFAULT '';
+  ALTER TABLE suppliers ADD COLUMN schedule TEXT NOT NULL DEFAULT '';
+  ALTER TABLE suppliers ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+  ALTER TABLE suppliers ADD COLUMN archived_at TEXT;
+
+  ALTER TABLE orders ADD COLUMN shortage_cents INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE orders ADD COLUMN abated_cents INTEGER NOT NULL DEFAULT 0;
+
+  CREATE TABLE budgets (
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    category TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (account_id, category)
+  );
+
+  CREATE TABLE quote_comments (
+    id INTEGER PRIMARY KEY,
+    quote_id INTEGER NOT NULL REFERENCES quotes(id) ON DELETE CASCADE,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    user_name TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_comments_quote ON quote_comments(quote_id, id);
+  `,
 ];
 
 function openDb(file) {
