@@ -523,3 +523,23 @@ small.brand { display: block; font-size: 12px; color: var(--muted); font-style: 
 .meter.bud.perto i { background: var(--warn-line); }
 .meter.bud.passou i { background: var(--danger); }
 .row.budedit { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) 9rem; }
+
+/* ---------- preços de venda, etiquetas, faltas, ofertas, nota x pedido, entrega, aparelhos, problemas ---------- */
+.ckrow.pricing { grid-template-columns: minmax(0, 1fr); }
+.ckrow.pricing.warnrow, .ckrow.pricing.late { background: var(--warn-bg); }
+@media (min-width: 760px) { .ckrow.pricing { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) 9rem auto; } }
+tr.warnrow td { background: var(--warn-bg); }
+fieldset.offer { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin: 8px 0; padding: 10px; }
+fieldset.offer label:first-child, fieldset.offer label:last-child { grid-column: 1 / -1; }
+.deliv { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; margin: 10px 0; }
+.storeinfo { margin: 8px 0; }
+.devrow { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.issues { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.labels { display: grid; grid-template-columns: repeat(auto-fill, minmax(62mm, 1fr)); gap: 4mm; }
+.label { display: flex; flex-direction: column; justify-content: space-between; min-height: 32mm; border: 1px dashed #888; border-radius: 4px; padding: 3mm; background: #fff; color: #000; break-inside: avoid; }
+.label .lname { font-weight: 700; font-size: 14px; line-height: 1.2; }
+.label .lprice { font-size: 34px; font-weight: 800; line-height: 1; margin: 2mm 0; }
+.label .lprice small { font-size: 14px; margin-right: 2px; }
+.label .lprice sup { font-size: 18px; }
+.label .lfoot { display: flex; justify-content: space-between; gap: 6px; font-size: 10px; flex-wrap: wrap; }
+@media print { .labels { gap: 2mm; } .label { border-color: #000; } }

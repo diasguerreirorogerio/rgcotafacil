@@ -285,21 +285,30 @@ function registerGestao(app, ctx) {
       orders: all('SELECT * FROM orders WHERE quote_id = ? ORDER BY id', q.id)
         .map((o) => ({ ...o, lines: all('SELECT * FROM order_lines WHERE order_id = ? ORDER BY id', o.id) })),
       comments: all('SELECT user_name, body, created_at FROM quote_comments WHERE quote_id = ? ORDER BY id', q.id),
+      supplier_offers: all(`SELECT o.invite_id, o.name, o.unit, o.price_cents, o.note, o.item_id, o.dismissed_at, o.created_at FROM supplier_offers o
+        JOIN invites i ON i.id = o.invite_id WHERE i.quote_id = ? ORDER BY o.id`, q.id),
     }));
     const data = {
       sistema: 'Cota Fácil', versao: 1, exportado_em: new Date(cfg.now()).toISOString(),
       conta: owner,
-      lojas: all('SELECT id, name, created_at FROM stores WHERE account_id = ? ORDER BY id', acc),
+      lojas: all('SELECT id, name, doc, phone, address, hours, delivery_note, created_at FROM stores WHERE account_id = ? ORDER BY id', acc),
       equipe: all('SELECT name, email, role, store_id, created_at FROM users WHERE owner_id = ? ORDER BY id', acc),
       fornecedores: all(`SELECT id, name, phone, doc, email, contact, schedule, notes, archived_at, created_at FROM suppliers
         WHERE user_id = ? ORDER BY id`, acc),
-      produtos: all(`SELECT name, unit, qty, category, barcode, stock_qty, min_qty, used_at FROM products WHERE account_id = ? ORDER BY name`, acc),
+      produtos: all(`SELECT name, unit, qty, category, barcode, stock_qty, min_qty, target_cents, sale_cents, sale_updated_at, used_at FROM products WHERE account_id = ? ORDER BY name`, acc),
+      acrescimos_de_venda: {
+        padrao_pct: (db.prepare('SELECT markup_pct FROM users WHERE id = ?').get(acc) || {}).markup_pct,
+        por_categoria: all('SELECT category, pct FROM category_markups WHERE account_id = ? ORDER BY category', acc),
+      },
+      lista_de_faltas: all('SELECT store_id, name, qty, unit, note, added_by, created_at, quote_id, used_at FROM shopping_notes WHERE account_id = ? ORDER BY id', acc),
+      problemas_na_entrega: all(`SELECT store_id, order_id, item_name, unit, qty, kind, note, value_cents, status, created_by, created_at, resolved_at, resolved_by, resolution_note
+        FROM delivery_issues WHERE account_id = ? ORDER BY id`, acc),
       cotacoes: quotes,
       historico_de_precos: all(`SELECT recorded_at, store_id, quote_id, quote_title, item_name, unit, qty, supplier_id, supplier_name, price_cents, bought, source
         FROM price_history WHERE account_id = ? ORDER BY recorded_at, id`, acc),
       contas_a_pagar: all(`SELECT id, store_id, order_id, supplier_name, description, due_on, amount_cents, installment, installments, paid_at, paid_by, note
         FROM payables WHERE account_id = ? ORDER BY due_on, id`, acc),
-      notas_fiscais: all(`SELECT id, store_id, number, access_key, supplier_name, supplier_doc, issued_at, total_cents, status, items_json, imported_at
+      notas_fiscais: all(`SELECT id, store_id, number, access_key, supplier_name, supplier_doc, issued_at, total_cents, status, items_json, imported_at, order_id
         FROM nfe_imports WHERE account_id = ? ORDER BY id`, acc).map((n) => {
         let itens = [];
         try { itens = JSON.parse(n.items_json); } catch { /* nota antiga sem itens legíveis */ }

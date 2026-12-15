@@ -56,6 +56,14 @@ const messages = {
     text: `Olá, ${name}!\n\nO resumo da ${shop} de ${period}:\n\n${lines.join('\n')}\n\n${link ? `Abra o Cota Fácil:\n${link}\n\n` : ''}`
       + `Para não receber mais o resumo, desligue em Conta, no Cota Fácil.${SIGN}`,
   }),
+  // bills: [{ due, supplier, description, amount }] já em texto, das contas atrasadas e das que vencem nos próximos dias.
+  billsDue: ({ name, shop, bills, total, overdue = 0, link }) => ({
+    subject: overdue ? `${shop}: ${overdue === 1 ? '1 conta atrasada' : `${overdue} contas atrasadas`} no Cota Fácil` : `${shop}: contas a vencer no Cota Fácil`,
+    text: `Olá, ${name}!\n\nContas da ${shop} que estão atrasadas ou vencem até depois de amanhã, somando ${total}:\n\n`
+      + `${bills.map((b) => `- ${b.due}: ${b.supplier}${b.description ? `, ${b.description}` : ''}, ${b.amount}`).join('\n')}\n\n`
+      + (link ? `Veja e marque as pagas:\n${link}\n\n` : '')
+      + `Para não receber mais este aviso, desligue em Conta, no Cota Fácil.${SIGN}`,
+  }),
   test: () => ({
     subject: 'Teste de e-mail do Cota Fácil',
     text: `Este é um teste do envio de e-mails do Cota Fácil. Se chegou, a configuração está certa.${SIGN}`,

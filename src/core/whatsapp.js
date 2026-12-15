@@ -36,7 +36,7 @@ function reminderText({ shop, title, supplierName, link, deadline }) {
 }
 
 /** Texto do pedido de compra para mandar ao fornecedor. lines: [{ item, price, subtotal, note? }] (note: marca que o fornecedor deu) */
-function orderText({ shop, title, supplierName, lines, total, delivery, payment, freight = 0 }) {
+function orderText({ shop, title, supplierName, lines, total, delivery, payment, freight = 0, store = null }) {
   const body = lines
     .map(({ item, price, subtotal, note }) => `• ${formatQty(item.qty, item.unit)} de ${item.name}${note ? ` (${note})` : ''}, a ${formatBRL(price)} (${formatBRL(subtotal)})`)
     .join('\n');
@@ -46,7 +46,20 @@ function orderText({ shop, title, supplierName, lines, total, delivery, payment,
     + `${body}\n\n`
     + (freight > 0 ? `Produtos: ${formatBRL(total)}\nFrete: ${formatBRL(freight)}\nTotal com frete: ${formatBRL(total + freight)}\n` : `Total: ${formatBRL(total)}\n`)
     + (terms ? `${terms}\n` : '')
+    + storeLines(store)
     + '\nPode confirmar, por favor?';
+}
+
+/** Dados de entrega da loja para o fim do pedido (só os preenchidos). */
+function storeLines(store) {
+  if (!store) return '';
+  const out = [
+    store.address && `Entregar em: ${store.address}`,
+    store.hours && `Recebimento: ${store.hours}`,
+    store.phone && `Telefone: ${store.phone}`,
+    store.delivery_note && `Recado: ${store.delivery_note}`,
+  ].filter(Boolean);
+  return out.length ? `\n${out.join('\n')}\n` : '';
 }
 
 /** Pedido de desconto (contraproposta). total e target em centavos; target é opcional. */

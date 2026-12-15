@@ -9,6 +9,7 @@ const { describeRule } = require('../core/recurrence');
 const { formatDoc } = require('../core/nfe');
 const { ACTION_TEXT } = require('../activity');
 const { plural, fmtDate, fmtDateTime, options, errorBox } = require('./helpers');
+const { storeDeliveryForm } = require('./loja');
 
 const histLink = (key) => `/historico/produto?k=${encodeURIComponent(key)}`;
 const pct = (n) => `${String(n).replace('.', ',')}%`;
@@ -88,12 +89,12 @@ function reportsPage({ span, store, stores, months, suppliers, products, categor
 
 // ---------- Lojas ----------
 
-function storesPage({ stores, account, limit, proLabel, error, value = '' }) {
+function storesPage({ stores, account, limit, proLabel, error, value = '', errorStore = null }) {
   const full = limit != null && stores.length >= limit;
   return html`<div class="top"><div><a class="lab" href="/conta">← Conta</a><h1>Lojas</h1>
     <p class="mute">Cada loja (filial) tem as próprias cotações e pedidos. Produtos, fornecedores e o plano são da conta toda.
     ${limit == null ? 'Seu plano não tem limite de lojas.' : `O plano ${account.limits.label} permite ${plural(limit, 'loja', 'lojas')}.`}</p></div></div>
-  ${error ? errorBox(error) : ''}
+  ${error && !errorStore ? errorBox(error) : ''}
   <div class="grid2">
     <div class="card"><h2>Suas lojas</h2>
       ${stores.map((st, i) => html`<div class="sup"><form method="post" action="/lojas/${st.id}" class="inline">
@@ -101,6 +102,7 @@ function storesPage({ stores, account, limit, proLabel, error, value = '' }) {
           <button class="ghost" type="submit">Salvar</button></form>
         <p class="mute small">${plural(st.quotes, 'cotação', 'cotações')}${st.members ? ` · ${plural(st.members, 'pessoa da equipe só desta loja', 'pessoas da equipe só desta loja')}` : ''}
           ${st.allowed ? '' : html` · <b class="up">fora do limite do plano: só para consulta</b>`}</p>
+        ${storeDeliveryForm(st, { error: errorStore === st.id ? error : null })}
         ${i > 0 && !st.quotes && !st.members ? html`<form method="post" action="/lojas/${st.id}/excluir" data-confirm="Excluir a loja ${st.name}?"><button class="sm ghost danger" type="submit">Excluir loja</button></form>` : ''}
       </div>`)}
     </div>

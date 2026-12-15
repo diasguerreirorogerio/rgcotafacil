@@ -38,11 +38,12 @@ function parseCookies(header) {
 function sessionStore(db, { days = 30, secure = false } = {}) {
   const maxAge = days * 24 * 60 * 60;
   const q = {
-    insert: db.prepare('INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)'),
+    insert: db.prepare('INSERT INTO sessions (id, user_id, expires_at, created_at, last_seen_at, user_agent, ip) VALUES (?, ?, ?, ?, ?, ?, ?)'),
+    seen: db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?'),
     // account_id é a loja: o próprio usuário, ou o dono quando é um acesso extra da equipe.
     find: db.prepare(`SELECT u.id, u.name, u.email, u.owner_id, u.email_confirmed_at, u.role, u.store_id AS restrict_store_id, u.current_store_id,
-                        u.notify_email, u.weekly_email, u.totp_enabled_at, o.id AS account_id, o.shop_name, o.price_alert_pct,
-                        o.approval_limit_cents
+                        u.notify_email, u.weekly_email, u.bills_email, u.totp_enabled_at, o.id AS account_id, o.shop_name, o.price_alert_pct,
+                        o.approval_limit_cents, s.last_seen_at AS session_seen_at
                       FROM sessions s JOIN users u ON u.id = s.user_id
                       JOIN users o ON o.id = COALESCE(u.owner_id, u.id)
                       WHERE s.id = ? AND s.expires_at > ?`),
@@ -59,12 +60,17 @@ function sessionStore(db, { days = 30, secure = false } = {}) {
       const id = parseCookies(req.headers.cookie)[COOKIE];
       req.sessionId = id || null;
       req.user = id ? q.find.get(id, Date.now()) || null : null;
+      // Para a tela de aparelhos conectados: guarda o último uso no máximo a cada 10 minutos.
+      if (req.user && !(req.user.session_seen_at > Date.now() - 10 * 60 * 1000)) q.seen.run(Date.now(), id);
       next();
     },
-    login(res, userId) {
+    // req (opcional): guarda o navegador e o IP, para a pessoa reconhecer o aparelho em Conta.
+    login(res, userId, req = null) {
       q.purge.run(Date.now());
       const id = newToken(32);
-      q.insert.run(id, userId, Date.now() + maxAge * 1000);
+      const ua = req ? String(req.get('user-agent') || '').slice(0, 300) : '';
+      const ip = req ? String(req.ip || '').replace(/^::ffff:/, '').slice(0, 60) : '';
+      q.insert.run(id, userId, Date.now() + maxAge * 1000, Date.now(), Date.now(), ua, ip);
       res.append('Set-Cookie', cookie(id, maxAge));
     },
     logout(req, res) {

@@ -571,7 +571,7 @@ self.addEventListener('fetch', (e) => {
     db.prepare('DELETE FROM login_challenges WHERE id = ?').run(ch.id);
     if (!seatOk(row)) return send(res, { title: 'Entrar', body: ctx.v.authPage({ mode: 'entrar', error: SEAT_MSG, allowSignup: cfg.allowSignup }) }, 403);
     limiter.reset(req.ip, key);
-    sessions.login(res, row.id);
+    sessions.login(res, row.id, req);
     res.redirect(how === 'recuperacao' ? '/conta/seguranca?ok=recuperacao' : '/cotacoes');
   });
 

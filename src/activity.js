@@ -53,6 +53,15 @@ const ACTION_TEXT = {
   portal_desligado: 'desligou o portal de um fornecedor',
   duas_etapas_ligada: 'ligou a verificação em duas etapas',
   duas_etapas_desligada: 'desligou a verificação em duas etapas',
+  precos_venda: 'mudou preços de venda',
+  cotacao_faltas: 'criou uma cotação com a lista de faltas',
+  oferta_aceita: 'pôs na cotação uma oferta extra do fornecedor',
+  problema_entrega: 'registrou um problema na entrega',
+  problema_resolvido: 'resolveu um problema na entrega',
+  aparelho_desconectado: 'desconectou um aparelho',
+  aparelhos_desconectados: 'desconectou os outros aparelhos',
+  equipe_desconectada: 'desconectou uma pessoa da equipe de todos os aparelhos',
+  loja_entrega: 'mudou os dados de entrega da loja',
 };
 
 /** user: { id, name, account_id }. detail: texto curto que completa a ação. */
