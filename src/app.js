@@ -25,6 +25,7 @@ const { ordersOfQuote, sendOrder, saveCheck, ratingsFor } = require('./orders');
 const { splitPlan, freightFor } = require('./core/split');
 const { registerExtras } = require('./extras');
 const { registerGestao } = require('./gestao');
+const { registerLoja } = require('./loja');
 const { parseNfe, NfeError } = require('./core/nfe');
 const nfeImport = require('./nfe-import');
 const { nextRun, validRule, describeRule } = require('./core/recurrence');
@@ -167,7 +168,7 @@ function createApp(db, config = {}) {
   });
 
   // Quem tem acesso só de leitura não muda nada: só sai, troca de loja e liga ou desliga os próprios avisos.
-  const READ_ONLY_OK = ['/sair', '/loja', '/conta/avisos', '/conta/resumo'];
+  const READ_ONLY_OK = ['/sair', '/loja', '/conta/avisos', '/conta/resumo', '/conta/contas-aviso'];
   app.use((req, res, next) => {
     if (req.method !== 'POST' || !req.user || !req.user.perms.readOnly) return next();
     if (READ_ONLY_OK.includes(req.path) || req.path.startsWith('/conta/seguranca') || req.path.startsWith('/c/')
@@ -190,7 +191,7 @@ function createApp(db, config = {}) {
         AND i.responded_at IS NOT NULL AND (i.seen_at IS NULL OR i.seen_at < i.responded_at)`).get(user.account_id, ...user.storeIds).c;
   };
   const send = (res, opts, status = 200) => {
-    const user = opts.user && opts.user.perms && !opts.bare ? { ...opts.user, unseen: unseenCount(opts.user) } : opts.user;
+    const user = opts.user && opts.user.perms && !opts.bare ? { ...opts.user, unseen: unseenCount(opts.user), bills: loja.billsCount(opts.user) } : opts.user;
     res.status(status).type('html').send(String(page({ path: res.req.originalUrl, ...opts, user })));
   };
   function forbidden(req, res, msg) {
@@ -275,7 +276,7 @@ function createApp(db, config = {}) {
     limiter.reset(req.ip, email);
     // Com a verificação em duas etapas ligada, a senha certa ainda não entra: falta o código do aplicativo.
     if (user.totp_enabled_at) return extras.startChallenge(req, res, user);
-    sessions.login(res, user.id);
+    sessions.login(res, user.id, req);
     res.redirect('/cotacoes');
   });
 
@@ -298,7 +299,7 @@ function createApp(db, config = {}) {
     if (error) return send(res, { title: 'Criar conta', body: v.authPage({ mode: 'cadastro', error, values }) }, 400);
     const r = db.prepare('INSERT INTO users (name, shop_name, email, password_hash) VALUES (?, ?, ?, ?)')
       .run(values.name, values.shop_name, values.email, hashPassword(password));
-    sessions.login(res, r.lastInsertRowid);
+    sessions.login(res, r.lastInsertRowid, req);
     if (!mail.enabled()) return res.redirect('/cotacoes');
     try {
       await sendConfirmation(req, { id: r.lastInsertRowid, ...values });
@@ -434,7 +435,7 @@ function createApp(db, config = {}) {
     if (!seatOk(r.user)) return res.redirect('/entrar');
     // O link de nova senha não pula a verificação em duas etapas.
     if (r.user.totp_enabled_at) return res.redirect('/entrar?ok=senha');
-    sessions.login(res, r.user.id);
+    sessions.login(res, r.user.id, req);
     res.redirect('/cotacoes?ok=senha');
   });
 
@@ -473,7 +474,7 @@ function createApp(db, config = {}) {
       body: v.quotesList({
         quotes, account, user: req.user, storeBlocked: !storeOk(req.user, store),
         restock: extras.restockCount(req.user), approvals: req.user.perms.approve ? extras.approvalCount(req.user) : 0,
-        deliveries: gestao.deliveryCount(req.user),
+        deliveries: gestao.deliveryCount(req.user), shortlist: loja.shortListCount(req.user), issues: loja.openIssuesCount(req.user),
       }),
     });
   });
@@ -543,6 +544,10 @@ function createApp(db, config = {}) {
     codigo: 'Produto adicionado pelo código de barras.',
     recorrencia: 'Repetição automática ligada. A cotação nova aparece na lista no dia marcado, pronta para você mandar.',
     recorrencia_off: 'Repetição automática desligada.',
+    faltas: (n) => `Cotação criada com ${n === 1 ? '1 item' : `${n} itens`} da lista de faltas. Confira as quantidades e chame os fornecedores.`,
+    oferta: 'Oferta posta na cotação, com o preço desse fornecedor.',
+    oferta_off: 'Oferta dispensada.',
+    problema: 'Problema na entrega registrado. Copie o pedido de troca ou abra o WhatsApp para mandar ao fornecedor.',
   };
   const QUOTE_ERR = {
     prazo: 'Confira a data e a hora do prazo. Ela precisa ser no futuro.',
@@ -553,6 +558,7 @@ function createApp(db, config = {}) {
     desconto_dobrado: 'Já existe um pedido de desconto esperando resposta deste fornecedor.',
     codigo: 'Confira o código de barras: use só os números, de 8 a 14 dígitos.',
     limite: 'Este pedido passa do limite de valor que você pode aprovar. Peça aprovação.',
+    problema: 'Para registrar o problema, escolha o produto, o que houve e uma quantidade maior que zero.',
   };
   const quotePage = (req, res, tab, body) => {
     const cmp = cmpOf(req.data);
@@ -762,7 +768,7 @@ function createApp(db, config = {}) {
       alerts, pct, ratings: ratingsFor(db, req.user.account_id), counters: countersOf(quote.id),
       baseUrl: baseUrl(req), shop: shopName(req.user, quote), canAsk: quote.status === 'aberta',
       plan: splitPlan(items, offers, cmp.perItem), canEdit: req.user.perms.edit && quote.status === 'aberta',
-      today: spDay(cfg.now()), budget: gestao.budgetForQuote(req.user, req.data, cmp),
+      today: spDay(cfg.now()), budget: gestao.budgetForQuote(req.user, req.data, cmp), ...loja.comparisonExtras(req, cmp),
     }));
   });
 
@@ -1004,6 +1010,7 @@ function createApp(db, config = {}) {
     quotePage(req, res, 'pedidos', (cmp) => v.orders(req.data, cmp, {
       shop: shopName(req.user, req.data.quote), today: today(), saved: ordersOfQuote(db, req.data.quote.id), perms: req.user.perms,
       canSend: (total) => canSend(req.user, total), limit: req.user.approval_limit_cents, day: spDay(cfg.now()),
+      store: loja.storeInfo(req.data.quote.store_id), extraFor: loja.issuesExtra(req),
     }));
   });
 
@@ -1096,7 +1103,7 @@ function createApp(db, config = {}) {
     if (!g) return notFound(req, res);
     send(res, {
       title: `Pedido ${g.offer.name}`, user: req.user, bare: true,
-      body: v.printOrder(req.data, g, { shop: shopName(req.user, req.data.quote), today: today() }),
+      body: v.printOrder(req.data, g, { shop: shopName(req.user, req.data.quote), today: today(), store: loja.storeInfo(req.data.quote.store_id) }),
     });
   });
 
@@ -1210,11 +1217,18 @@ function createApp(db, config = {}) {
     const qtyOrNull = (v, old) => (v === undefined ? old : String(v).trim() === '' ? null : (parseQty(v) ?? (String(v).trim() === '0' ? 0 : old)));
     const stock = qtyOrNull(req.body.stock_qty, p.stock_qty);
     const min = qtyOrNull(req.body.min_qty, p.min_qty);
+    // Preço-alvo de compra e preço de venda: em branco, tira; valor que não dá para ler, mantém o que estava.
+    const centsOrNull = (v, old) => (v === undefined ? old : String(v).trim() === '' ? null : (parseMoney(v) ?? old));
+    const target = centsOrNull(req.body.target, p.target_cents);
+    const sale = centsOrNull(req.body.sale, p.sale_cents);
     db.transaction(() => {
       if (barcode) db.prepare(`UPDATE products SET barcode = '' WHERE account_id = ? AND barcode = ? AND id != ?`).run(req.user.account_id, barcode, p.id);
       db.prepare(`UPDATE products SET barcode = ?, min_qty = ?, stock_qty = ?,
         stock_updated_at = CASE WHEN COALESCE(stock_qty, -1) != COALESCE(?, -1) THEN datetime('now') ELSE stock_updated_at END WHERE id = ?`)
         .run(barcode, min, stock, stock, p.id);
+      db.prepare(`UPDATE products SET target_cents = ?, sale_cents = ?,
+        sale_updated_at = CASE WHEN COALESCE(sale_cents, -1) != COALESCE(?, -1) THEN datetime('now') ELSE sale_updated_at END WHERE id = ?`)
+        .run(target, sale, sale, p.id);
       // Se o nome novo já existe na lista, os dois viram um só.
       db.prepare('DELETE FROM products WHERE account_id = ? AND item_key = ? AND id != ?').run(req.user.account_id, key, p.id);
       db.prepare('UPDATE products SET name = ?, unit = ?, qty = ?, item_key = ?, category = ? WHERE id = ?').run(name, unit, qty, key, category, p.id);
@@ -1313,7 +1327,10 @@ function createApp(db, config = {}) {
       quotes: db.prepare('SELECT COUNT(*) AS c FROM quotes WHERE store_id = ?').get(st.id).c,
       members: db.prepare('SELECT COUNT(*) AS c FROM users WHERE owner_id = ? AND store_id = ?').get(req.user.account_id, st.id).c,
     }));
-    const ok = { criada: 'Loja criada. Troque de loja no alto da tela para montar as cotações dela.', salva: 'Nome salvo.', excluida: 'Loja excluída.' }[req.query.ok] || null;
+    const ok = {
+      criada: 'Loja criada. Troque de loja no alto da tela para montar as cotações dela.', salva: 'Nome salvo.', excluida: 'Loja excluída.',
+      entrega: 'Dados de entrega salvos. Eles já aparecem no link do fornecedor e nos pedidos desta loja.',
+    }[req.query.ok] || null;
     send(res, {
       title: 'Lojas', user: req.user, flash: ok,
       body: v.storesPage({ stores: list, account, limit: storeLimit(account.limits), proLabel: ps().plans.pro.label, ...extra }),
@@ -1353,6 +1370,19 @@ function createApp(db, config = {}) {
       logActivity(db, { user: req.user, storeId: req.store.id, action: 'loja_renomeada', detail: `${req.store.name} → ${name}` });
     }
     res.redirect(303, '/lojas?ok=salva');
+  });
+
+  // Endereço, horário de recebimento e recado para a entrega: vão no link do fornecedor e no pedido.
+  app.post('/lojas/:sid/entrega', needLogin, ownerOnly, loadStore, (req, res) => {
+    const doc = String(req.body.doc ?? '').replace(/\D/g, '');
+    if (doc && doc.length !== 11 && doc.length !== 14) {
+      return storesPage(req, res, { error: 'O CNPJ precisa ter 14 números (ou o CPF, 11). Deixe em branco se não quiser informar.', errorStore: req.store.id }, 400);
+    }
+    db.prepare('UPDATE stores SET doc = ?, phone = ?, address = ?, hours = ?, delivery_note = ? WHERE id = ?').run(
+      doc, clean(req.body.phone, 30), clean(req.body.address, 200), clean(req.body.hours, 120), clean(req.body.delivery_note, 200), req.store.id,
+    );
+    logActivity(db, { user: req.user, storeId: req.store.id, action: 'loja_entrega', detail: req.store.name });
+    res.redirect(303, '/lojas?ok=entrega');
   });
 
   app.post('/lojas/:sid/excluir', needLogin, ownerOnly, loadStore, (req, res) => {
@@ -1422,17 +1452,17 @@ function createApp(db, config = {}) {
     const imp = req.note;
     if (imp.status === 'importada') {
       const rows = db.prepare('SELECT * FROM price_history WHERE nfe_id = ? ORDER BY id').all(imp.id);
-      return send(res, { title: `Nota ${imp.number}`, user: req.user, body: v.noteDone({ imp, rows }) });
+      return send(res, { title: `Nota ${imp.number}`, user: req.user, body: [v.noteDone({ imp, rows }), loja.noteCheck(req, imp)] });
     }
     const products = listProducts(db, req.user.account_id, 2000);
     const suppliers = db.prepare('SELECT id, name FROM suppliers WHERE user_id = ? ORDER BY name').all(req.user.account_id);
     const lines = imp.items.map((line) => ({ ...line, suggestion: nfeImport.suggestProduct(products, line) }));
     send(res, {
       title: `Conferir nota ${imp.number}`, user: req.user,
-      body: v.notePreview({
+      body: [v.notePreview({
         imp, lines, products, suppliers, supplierMatch: nfeImport.suggestSupplier(suppliers, imp.supplier_name),
         categories: categoryChoices(usedCategories(db, req.user.account_id)),
-      }),
+      }), loja.noteCheck(req, imp)],
     });
   });
 
@@ -1535,7 +1565,7 @@ function createApp(db, config = {}) {
       title: 'Equipe', user: req.user,
       body: v.teamPage({
         account: accountInfo(req.user.account_id), members, invites, baseUrl: baseUrl(req), shop: req.user.shop_name,
-        stores: req.user.allStores, saved: req.query.ok ? 'Acesso alterado.' : null, ...extra,
+        stores: req.user.allStores, saved: req.query.ok === 'desconectado' ? 'Pronto: a pessoa foi desconectada de todos os aparelhos.' : req.query.ok ? 'Acesso alterado.' : null, ...extra,
       }),
     }, status);
   };
@@ -1626,7 +1656,7 @@ function createApp(db, config = {}) {
       db.prepare('DELETE FROM team_invites WHERE id = ?').run(inv.id);
       return r.lastInsertRowid;
     })();
-    sessions.login(res, uid);
+    sessions.login(res, uid, req);
     res.redirect('/cotacoes');
   });
 
@@ -1825,7 +1855,7 @@ function createApp(db, config = {}) {
       title: `Cotação de ${shop}`, bare: true,
       body: v.supplierForm({ ...data, invite: { ...data.invite, shop_name: shop } }, {
         closed: closedReason(data.invite), deadline: spDeadlineText(data.invite.deadline_at),
-        counter: pendingCounter(data.invite.id), ...extra,
+        counter: pendingCounter(data.invite.id), store: loja.storeInfo(data.invite.store_id), offers: loja.pendingOffers(data.invite.id), ...extra,
       }),
     }, status);
   };
@@ -1917,6 +1947,8 @@ function createApp(db, config = {}) {
           .run(offerTotal(items, prices), clean(req.body.note, 300), counter.id);
       }
     })();
+    // Produtos que o fornecedor ofereceu fora da lista (opcional).
+    if ('extra' in req.body) loja.saveSupplierOffers(invite.id, req.body.extra);
     notifyReply(req, invite);
     res.redirect(`/c/${encodeURIComponent(req.params.token)}?ok=1`);
   });
@@ -1933,6 +1965,13 @@ function createApp(db, config = {}) {
   const gestao = registerGestao(app, {
     db, cfg, send, needLogin, needApprove, loadQuote, notFound, forbidden, log, back, clean, logActivity,
   });
+
+  // Preço-alvo e de venda, etiquetas, faltas, ofertas extras, nota x pedido, aparelhos, problemas na entrega e aviso de contas.
+  const loja = registerLoja(app, {
+    db, cfg, send, needLogin, ownerOnly, loadQuote, notFound, forbidden, log, back, clean, logActivity, mail, messages,
+    createQuote, limitRedirect, addItems, shopName, seatOk,
+  });
+  app.sendBillAlerts = (opts) => loja.sendBillAlerts(opts);
 
   app.use(notFound);
   // eslint-disable-next-line no-unused-vars

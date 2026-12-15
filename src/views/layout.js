@@ -30,8 +30,8 @@ const ICONS = {
 const icon = (name) => raw(`<svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`);
 
 const NAV = [
-  ['cotacoes', '/cotacoes', 'Cotações', ['/cotacoes', '/recorrencias', '/reposicao', '/aprovacoes', '/entregas']],
-  ['produtos', '/produtos', 'Produtos', ['/produtos']],
+  ['cotacoes', '/cotacoes', 'Cotações', ['/cotacoes', '/recorrencias', '/reposicao', '/aprovacoes', '/entregas', '/faltas', '/ocorrencias']],
+  ['produtos', '/produtos', 'Produtos', ['/produtos', '/precos-venda', '/etiquetas']],
   ['fornecedores', '/fornecedores', 'Fornecedores', ['/fornecedores']],
   ['historico', '/historico', 'Histórico', ['/historico', '/notas']],
   ['economia', '/economia', 'Economia', ['/economia']],
@@ -50,8 +50,11 @@ function activeKey(current, isAdmin) {
 function page({ title, user, body, flash, bare = false, path: current = '' }) {
   const on = activeKey(current, user && user.isAdmin);
   const unseen = user && user.unseen ? user.unseen : 0;
+  // Contas atrasadas ou que vencem hoje, nas lojas que a pessoa vê.
+  const bills = user && user.bills ? user.bills : 0;
   const link = (key, href, label) => html`<a href="${href}"${on === key ? html` aria-current="page"` : ''}>${icon(key)}<span>${label}</span>${key === 'cotacoes' && unseen
-    ? html`<em class="dot" aria-label="${unseen === 1 ? '1 resposta nova' : `${unseen} respostas novas`}">${unseen > 99 ? '99+' : unseen}</em>` : ''}</a>`;
+    ? html`<em class="dot" aria-label="${unseen === 1 ? '1 resposta nova' : `${unseen} respostas novas`}">${unseen > 99 ? '99+' : unseen}</em>` : ''}${key === 'contas' && bills
+    ? html`<em class="dot warn" aria-label="${bills === 1 ? '1 conta atrasada ou para hoje' : `${bills} contas atrasadas ou para hoje`}">${bills > 99 ? '99+' : bills}</em>` : ''}</a>`;
   const showNav = !bare && user;
   const stores = showNav && user.stores && user.stores.length > 1 ? user.stores : null;
   const readOnly = showNav && user.perms && user.perms.readOnly;

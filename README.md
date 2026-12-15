@@ -152,9 +152,42 @@ pronto para mandar no WhatsApp ou imprimir.
   pedidos, fornecedores, produtos, histórico, contas, notas, orçamento e atividade). Não vão senhas, códigos da verificação
   em duas etapas, links secretos dos fornecedores nem dados de pagamento da assinatura.
 
+### Preços, loja e conferência
+
+- **Preço-alvo de compra:** em Produtos, cada produto pode ter um preço-alvo. Na comparação aparece o alvo embaixo do
+  nome, e um quadro avisa os itens em que o preço escolhido passou do alvo e quanto isso soma no pedido.
+- **Preços de venda e margem:** em Produtos > Preços de venda (ou /precos-venda), cada produto com compra mostra o último
+  custo, o preço de venda sugerido (custo mais o acréscimo desejado, arredondado de 10 em 10 centavos), a margem e o
+  acréscimo de verdade. O acréscimo padrão é 30% e pode ser outro por categoria. Avisa o preço abaixo do custo, abaixo do
+  acréscimo desejado e quando o custo mudou depois do último preço salvo. Nada muda sozinho: a loja salva.
+- **Etiquetas de gôndola:** na tela de preços de venda, marque os produtos (ou escolha "Preços mudados nos últimos 7
+  dias") e imprima as etiquetas pelo navegador: nome, preço grande, unidade, código de barras, loja e data.
+- **Lista de faltas:** em Cotações > Faltas (ou /faltas), qualquer pessoa da equipe com acesso de compra anota o que está
+  acabando, com quantidade opcional. Depois, um toque cria a cotação com os produtos marcados; o mesmo produto anotado
+  duas vezes vira uma linha só, e sem quantidade usa a de costume. O botão na lista de cotações mostra quantas faltas há.
+- **Ofertas extras do fornecedor:** no link da cotação, o fornecedor pode oferecer até 5 produtos que a loja não pediu
+  (promoção, lançamento). A comparação mostra as ofertas; "Pôr na cotação" acrescenta o produto com o preço dele e
+  "Dispensar" tira a oferta. O que a loja já decidiu não volta quando ele responde de novo.
+- **Nota fiscal x pedido:** ao importar a NF-e, o sistema procura o pedido enviado do mesmo fornecedor (até 90 dias antes
+  da nota) e compara linha a linha: preço acima ou abaixo, quantidade a mais ou a menos, outra unidade com o mesmo total,
+  item que veio sem ser pedido e item pedido que não veio. Mostra quanto a nota cobra a mais e monta o texto para cobrar o
+  fornecedor (o WhatsApp abre com o texto, quem manda é o lojista). Dá para escolher outro pedido ou nenhum. A ligação é
+  pelo nome do produto e pelo código de barras, então vale conferir as linhas antes de cobrar.
+- **Dados de entrega da loja:** em Lojas, cada loja guarda CNPJ ou CPF, endereço de entrega, telefone, horário de
+  recebimento e recado para o entregador. Vão no link do fornecedor, no texto do pedido pelo WhatsApp e na impressão.
+- **Aparelhos conectados:** em Conta > Aparelhos conectados, cada pessoa vê onde a conta está aberta (navegador, sistema,
+  quando entrou, último uso e IP) e desconecta um aparelho ou todos os outros. Em Equipe, o dono desconecta alguém de
+  todos os aparelhos. O identificador da sessão nunca vai para a página.
+- **Problemas na entrega:** no pedido entregue, "Registrar problema na entrega" anota o produto, a quantidade e o que houve
+  (avariado, vencido, errado, qualidade ruim). Fica pronto o pedido de troca para copiar ou abrir no WhatsApp, e em
+  Cotações > Problemas na entrega (ou /ocorrencias) a loja marca como trocado, creditado ou sem solução.
+- **Aviso de contas a vencer:** o menu "A pagar" mostra quantas contas estão atrasadas ou vencem hoje. Com o e-mail
+  configurado, o dono e quem aprova recebem de manhã (a partir das 8h) um e-mail por dia quando há conta atrasada ou
+  vencendo até depois de amanhã. Cada um desliga em Conta.
+
 O sistema não manda mensagens para fornecedores. O WhatsApp abre com o texto pronto e quem manda é o lojista.
 Os únicos e-mails que o sistema manda são o link de confirmação de e-mail, o de nova senha, o aviso de resposta
-de fornecedor, o aviso de pedido de aprovação e o resumo semanal (para quem deixou ligado), e só depois que o envio
+de fornecedor, o aviso de pedido de aprovação, o resumo semanal e o aviso de contas a vencer (para quem deixou ligado), e só depois que o envio
 de e-mail é configurado (veja abaixo).
 
 ## Tecnologia escolhida e por quê
@@ -339,7 +372,7 @@ src/
                 segredos, datas, lista colada, planilha, economia, categorias, papéis, recorrência,
                 avaliação, relatórios, leitura da NF-e, frete e divisão, condição de pagamento,
                 reposição, código do aplicativo autenticador, falta na entrega, sugestão de fornecedores,
-                orçamento e busca)
+                orçamento, busca, preço de venda e margem, nota x pedido e aparelhos conectados)
   billing/      assinatura: serviço de pagamentos e a integração com o Pix da Efí
   mail/         envio de e-mail por SMTP e os textos dos e-mails
   views/        páginas HTML
@@ -357,6 +390,8 @@ src/
                 app no celular, resumo semanal e verificação em duas etapas
   gestao.js     ficha do fornecedor, sugestão de fornecedores, agenda de entregas, orçamento,
                 conversa da equipe, busca e exportar os dados
+  loja.js       preço-alvo e preços de venda, etiquetas, lista de faltas, ofertas extras do fornecedor,
+                nota fiscal x pedido, aparelhos conectados, problemas na entrega e aviso de contas
   digest.js     dados e texto do resumo semanal
   config.js     planos e cobrança a partir das variáveis de ambiente
   settings.js   planos, cobrança e e-mail salvos na área de administração (valem mais que o .env)

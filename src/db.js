@@ -436,6 +436,93 @@ const MIGRATIONS = [
   );
   CREATE INDEX idx_comments_quote ON quote_comments(quote_id, id);
   `,
+  // 10: preço-alvo e preço de venda dos produtos, margem por categoria, lista de faltas, ofertas extras do fornecedor,
+  // nota fiscal ligada ao pedido, dados de entrega da loja, aparelhos conectados, problemas na entrega e aviso de
+  // contas a vencer. Só acrescenta colunas e tabelas: nada do que já existe muda de valor.
+  `
+  ALTER TABLE products ADD COLUMN target_cents INTEGER;
+  ALTER TABLE products ADD COLUMN sale_cents INTEGER;
+  ALTER TABLE products ADD COLUMN sale_updated_at TEXT;
+  ALTER TABLE users ADD COLUMN markup_pct INTEGER NOT NULL DEFAULT 30;
+  CREATE TABLE category_markups (
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    category TEXT NOT NULL,
+    pct INTEGER NOT NULL CHECK (pct >= 0),
+    PRIMARY KEY (account_id, category)
+  );
+
+  CREATE TABLE shopping_notes (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    qty REAL,
+    unit TEXT NOT NULL DEFAULT 'unidade',
+    note TEXT NOT NULL DEFAULT '',
+    added_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    quote_id INTEGER REFERENCES quotes(id) ON DELETE SET NULL,
+    used_at TEXT
+  );
+  CREATE INDEX idx_shopping_notes_store ON shopping_notes(account_id, store_id, used_at);
+
+  CREATE TABLE supplier_offers (
+    id INTEGER PRIMARY KEY,
+    invite_id INTEGER NOT NULL REFERENCES invites(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL DEFAULT 'unidade',
+    price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
+    note TEXT NOT NULL DEFAULT '',
+    item_id INTEGER REFERENCES items(id) ON DELETE SET NULL,
+    dismissed_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_supplier_offers_invite ON supplier_offers(invite_id);
+
+  ALTER TABLE nfe_imports ADD COLUMN order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL;
+  ALTER TABLE nfe_imports ADD COLUMN order_checked INTEGER NOT NULL DEFAULT 0;
+
+  ALTER TABLE stores ADD COLUMN doc TEXT NOT NULL DEFAULT '';
+  ALTER TABLE stores ADD COLUMN phone TEXT NOT NULL DEFAULT '';
+  ALTER TABLE stores ADD COLUMN address TEXT NOT NULL DEFAULT '';
+  ALTER TABLE stores ADD COLUMN hours TEXT NOT NULL DEFAULT '';
+  ALTER TABLE stores ADD COLUMN delivery_note TEXT NOT NULL DEFAULT '';
+
+  ALTER TABLE sessions ADD COLUMN created_at INTEGER;
+  ALTER TABLE sessions ADD COLUMN last_seen_at INTEGER;
+  ALTER TABLE sessions ADD COLUMN user_agent TEXT NOT NULL DEFAULT '';
+  ALTER TABLE sessions ADD COLUMN ip TEXT NOT NULL DEFAULT '';
+
+  CREATE TABLE delivery_issues (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    line_id INTEGER REFERENCES order_lines(id) ON DELETE SET NULL,
+    item_name TEXT NOT NULL,
+    unit TEXT NOT NULL DEFAULT '',
+    qty REAL NOT NULL CHECK (qty > 0),
+    kind TEXT NOT NULL CHECK (kind IN ('avariado', 'vencido', 'errado', 'qualidade', 'outro')),
+    note TEXT NOT NULL DEFAULT '',
+    value_cents INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'aberta' CHECK (status IN ('aberta', 'trocado', 'creditado', 'sem_solucao')),
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    resolved_at TEXT,
+    resolved_by TEXT NOT NULL DEFAULT '',
+    resolution_note TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX idx_delivery_issues_order ON delivery_issues(order_id);
+  CREATE INDEX idx_delivery_issues_account ON delivery_issues(account_id, status);
+
+  ALTER TABLE users ADD COLUMN bills_email INTEGER NOT NULL DEFAULT 1;
+  CREATE TABLE bill_alerts (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    sent_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (user_id, day)
+  );
+  `,
 ];
 
 function openDb(file) {

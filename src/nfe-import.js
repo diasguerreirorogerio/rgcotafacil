@@ -5,12 +5,7 @@
 const { itemKey } = require('./core/history');
 const { toSqlUtc, sqlToDate } = require('./core/dates');
 const { rememberProducts, listProducts } = require('./products');
-
-const STOP = new Set(['de', 'da', 'do', 'das', 'dos', 'com', 'para', 'em']);
-// Palavras do nome, sem acento; "500 g" e "500G" viram a mesma palavra "500g".
-const words = (s) => new Set(itemKey(s, '').replace(/\|$/, '')
-  .replace(/(\d+(?:[.,]\d+)?)\s*(kg|g|mg|ml|l|lt|un|m|cm)\b/g, '$1$2').replace(/\blt\b/g, 'l')
-  .split(' ').filter((w) => w.length > 1 && !STOP.has(w)));
+const { words } = require('./core/names');
 
 /** Produto da loja mais parecido com o nome da nota (mesmas palavras), ou null. */
 function suggestProduct(products, line) {

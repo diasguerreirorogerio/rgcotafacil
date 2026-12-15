@@ -41,6 +41,8 @@ recurring.unref();
 // A cada hora vê se é hora do resumo semanal (segunda de manhã). Só manda com o e-mail configurado em Admin.
 const weekly = setInterval(() => {
   app.sendWeeklyDigests().catch((err) => console.error('Resumo semanal:', err));
+  // E o aviso diário de contas atrasadas ou a vencer (a partir das 8h, uma vez por dia por pessoa).
+  app.sendBillAlerts().catch((err) => console.error('Aviso de contas:', err));
 }, 60 * 60 * 1000);
 weekly.unref();
 

@@ -11,6 +11,7 @@ const { ORDER_STATUS } = require('../orders');
 const { freightFor } = require('../core/split');
 const { plural, fmtDate, fmtDateTime, options, errorBox } = require('./helpers');
 const { activityList } = require('./advanced');
+const { storeDeliveryBox, supplierOffersFields } = require('./loja');
 
 const PRAZOS = ['Mesmo dia', '1 dia', '2 dias', '3 dias', '5 dias', '7 dias'];
 const CONDICOES = ['À vista no Pix', 'Boleto 7 dias', 'Boleto 14 dias', 'Boleto 28 dias', 'Boleto 28/56 dias', 'Cartão'];
@@ -77,7 +78,7 @@ function planBanner(account) {
     <a href="/planos">${upsell ? (left ? `Ver o plano ${pro}` : `Assinar o ${pro} para continuar`) : 'Ver planos'}</a></p>`;
 }
 
-function quotesList({ quotes, account, user = null, storeBlocked = false, restock = 0, approvals = 0, deliveries = 0 }) {
+function quotesList({ quotes, account, user = null, storeBlocked = false, restock = 0, approvals = 0, deliveries = 0, shortlist = 0, issues = 0 }) {
   const canEdit = !user || !user.perms || user.perms.edit;
   const multi = user && user.allStores && user.allStores.length > 1;
   const rows = quotes.map((q) => html`<li class="qrow">
@@ -92,7 +93,9 @@ function quotesList({ quotes, account, user = null, storeBlocked = false, restoc
     <div class="acts end">
       ${approvals ? html`<a class="btn sm" href="/aprovacoes">${plural(approvals, 'compra para aprovar', 'compras para aprovar')}</a>` : ''}
       <a class="btn sm ghost" href="/entregas">Entregas${deliveries ? html` <em class="dot" aria-label="${deliveries === 1 ? '1 entrega atrasada ou para hoje' : `${deliveries} entregas atrasadas ou para hoje`}">${deliveries}</em>` : ''}</a>
+      <a class="btn sm ghost" href="/faltas">Faltas${shortlist ? html` <em class="dot" aria-label="${plural(shortlist, 'falta anotada', 'faltas anotadas')}">${shortlist}</em>` : ''}</a>
       <a class="btn sm ghost" href="/reposicao">Reposição${restock ? html` <em class="dot">${restock}</em>` : ''}</a>
+      ${issues ? html`<a class="btn sm ghost" href="/ocorrencias">Problemas na entrega <em class="dot" aria-label="${plural(issues, 'problema aberto', 'problemas abertos')}">${issues}</em></a>` : ''}
       <a class="btn sm ghost" href="/recorrencias">Recorrentes</a></div></div>
   <div class="grid2">
     <div class="card">
@@ -487,7 +490,7 @@ function budgetCard(rows) {
 
 function comparison(data, cmp, {
   alerts = [], pct = 0, ratings = new Map(), counters = new Map(), baseUrl = '', shop = '', canAsk = false, plan = null, canEdit = true,
-  today = null, budget = [],
+  today = null, budget = [], targets = new Map(), before = '', after = '',
 } = {}) {
   const { quote, items, invites, offers } = data;
   const alertAt = new Map(alerts.map((a) => [`${a.item.id}:${a.offer.id}`, a]));
@@ -509,7 +512,7 @@ function comparison(data, cmp, {
   });
   const groups = groupByCategory(cmp.perItem, (r) => r.item.category);
   const itemRow = (row) => html`<tr>
-    <td><b>${row.item.name}</b><br><span class="mute small">${formatQty(row.item.qty, row.item.unit)}</span></td>
+    <td><b>${row.item.name}</b><br><span class="mute small">${formatQty(row.item.qty, row.item.unit)}</span>${targets.has(row.item.id) ? html`<br><span class="small${row.choice && row.choice.price > targets.get(row.item.id) ? ' up' : ' mute'}">alvo ${R(targets.get(row.item.id))}</span>` : ''}</td>
     ${offers.map((o) => {
       const p = row.prices[o.id];
       if (p == null) return html`<td><span class="na">sem preço</span></td>`;
@@ -549,7 +552,7 @@ function comparison(data, cmp, {
   const pending = invites.filter((i) => !i.responded_at);
   const expired = offers.filter((o) => (validityText(o, today) || {}).expired);
 
-  return html`${alertsCard(alerts, pct)}${budgetCard(budget)}${expired.length ? html`<p class="error">A proposta de ${expired.map((o) => o.name).join(', ')} já venceu. Confirme os preços antes de fazer o pedido.</p>` : ''}<div class="card"><div class="scroll"><table class="cmp"><thead><tr><th>Produto</th>${head}</tr></thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>
+  return html`${alertsCard(alerts, pct)}${budgetCard(budget)}${before}${expired.length ? html`<p class="error">A proposta de ${expired.map((o) => o.name).join(', ')} já venceu. Confirme os preços antes de fazer o pedido.</p>` : ''}<div class="card"><div class="scroll"><table class="cmp"><thead><tr><th>Produto</th>${head}</tr></thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>
     <p class="hint">O menor preço de cada item vem marcado. Toque em outro preço para comprar aquele item de outro fornecedor.${cmp.missing ? ` ${cmp.missing === 1 ? '1 item está' : `${cmp.missing} itens estão`} sem nenhuma oferta.` : ''}</p>
     ${pending.length ? html`<p class="hint">${pending.map((p) => p.name).join(', ')} ainda não ${pending.length === 1 ? 'respondeu' : 'responderam'}.
       ${quote.status === 'aberta' ? html`<a href="/cotacoes/${quote.id}">Mandar um lembrete</a>` : ''}</p>` : ''}
@@ -559,6 +562,7 @@ function comparison(data, cmp, {
   ${counterRows.length ? html`<div class="card"><h2>Pedir desconto</h2>
     <p class="mute">Peça um preço melhor pelo mesmo link. O fornecedor pode baixar os preços ou manter, e a comparação se atualiza sozinha.</p>${counterRows}</div>` : ''}
   ${plan ? planCard(quote, plan, offers, { canEdit }) : ''}
+  ${after}
   <div class="card split">${split}<div class="bars">${bars}</div>
     ${cmp.orders.length > 1 ? html`<p class="mute">Você recebe em ${cmp.orders.length} entregas: ${cmp.orders.map((g) => `${g.offer.name}${g.offer.delivery ? ` em ${g.offer.delivery.toLowerCase()}` : ''}`).join(', ')}.</p>` : ''}
     <a class="btn pri" href="/cotacoes/${quote.id}/pedidos">Gerar pedidos</a></div>`;
@@ -566,14 +570,14 @@ function comparison(data, cmp, {
 
 // ---------- Pedidos ----------
 
-function orderCard(quote, g, shop, today, { printLink = true, status = '', id = '' } = {}) {
+function orderCard(quote, g, shop, today, { printLink = true, status = '', id = '', store = null } = {}) {
   const freight = g.freight ?? freightFor(g.offer, g.total);
   // Marca ou observação que o fornecedor deu em cada item vai junto no pedido.
   const notes = g.offer.notes || {};
   const lines = g.lines.map((l) => ({ ...l, note: l.note ?? (l.item.id != null ? notes[l.item.id] : '') ?? '' }));
   const text = orderText({
     shop, title: quote.title, supplierName: g.offer.name, lines,
-    total: g.total, delivery: g.offer.delivery, payment: g.offer.payment, freight,
+    total: g.total, delivery: g.offer.delivery, payment: g.offer.payment, freight, store,
   });
   return html`<article class="card order"${id ? html` id="${id}"` : ''}>
     <header><div><span class="lab">Pedido de compra</span><h3>${g.offer.name}</h3><span class="mute small">${g.offer.phone || ''}</span></div>
@@ -582,6 +586,7 @@ function orderCard(quote, g, shop, today, { printLink = true, status = '', id = 
       <tbody>${lines.map((l) => html`<tr><td data-l="Produto">${l.item.name}${l.note ? html`<br><span class="mute small">${l.note}</span>` : ''}</td><td class="n" data-l="Qtd">${formatQty(l.item.qty, l.item.unit)}</td><td class="n" data-l="Preço">${R(l.price)}</td><td class="n" data-l="Subtotal">${R(l.subtotal)}</td></tr>`)}</tbody></table>
     <div class="meta">${freight ? html`<span>Produtos <b>${R(g.total)}</b></span><span>Frete <b>${R(freight)}</b></span><span>Total com frete <b>${R(g.total + freight)}</b></span>` : html`<span>Total <b>${R(g.total)}</b></span>`}${g.offer.delivery ? html`<span>Entrega <b>${g.offer.delivery}</b></span>` : ''}${g.offer.payment ? html`<span>Pagamento <b>${g.offer.payment}</b></span>` : ''}</div>
     ${g.offer.note ? html`<p class="mute small">Observação do fornecedor: ${g.offer.note}</p>` : ''}
+    ${storeDeliveryBox(store)}
     <details${status ? '' : html` open`} class="noprint"><summary>Texto para WhatsApp</summary><pre>${text}</pre>
       <div class="acts">
         <button class="sm" type="button" data-copy="${text}">Copiar texto</button>
@@ -665,7 +670,7 @@ function orderStatus(quote, g, o, perms, { canSend = null, limit = null, shop = 
     <details${o.status === 'entregue' ? html` open` : ''}><summary>Conferir entrega item a item</summary>${checkForm(quote, o)}</details></div>`;
 }
 
-function orders(data, cmp, { shop, today, saved = [], perms = null, canSend = null, limit = null, day = null }) {
+function orders(data, cmp, { shop, today, saved = [], perms = null, canSend = null, limit = null, day = null, store = null, extraFor = null }) {
   const { quote, invites } = data;
   const byInvite = new Map(saved.map((o) => [o.invite_id, o]));
   const current = new Set(cmp.orders.map((g) => g.offer.id));
@@ -674,11 +679,13 @@ function orders(data, cmp, { shop, today, saved = [], perms = null, canSend = nu
       const o = byInvite.get(g.offer.id);
       const shown = o ? savedGroup(o, invites) : g;
       const expired = !o && !!day && !!g.offer.valid_until && g.offer.valid_until < day;
-      return orderCard(quote, shown, shop, today, { status: orderStatus(quote, shown, o, perms, { canSend, limit, shop, expired }), id: `pedido-${g.offer.id}` });
+      const status = html`${orderStatus(quote, shown, o, perms, { canSend, limit, shop, expired })}${extraFor ? extraFor(o, shown) : ''}`;
+      return orderCard(quote, shown, shop, today, { status, id: `pedido-${g.offer.id}`, store });
     }),
     ...saved.filter((o) => !current.has(o.invite_id)).map((o) => {
       const g = savedGroup(o, invites);
-      return orderCard(quote, g, shop, today, { printLink: false, status: orderStatus(quote, g, o, perms, { shop }), id: `pedido-${o.invite_id}` });
+      const status = html`${orderStatus(quote, g, o, perms, { shop })}${extraFor ? extraFor(o, g) : ''}`;
+      return orderCard(quote, g, shop, today, { printLink: false, status, id: `pedido-${o.invite_id}`, store });
     }),
   ];
   if (!cards.length) {
@@ -704,14 +711,14 @@ function orders(data, cmp, { shop, today, saved = [], perms = null, canSend = nu
 
 const freightSum = (cmp) => cmp.orders.reduce((a, g) => a + freightFor(g.offer, g.total), 0);
 
-function printOrder(data, g, { shop, today }) {
+function printOrder(data, g, { shop, today, store = null }) {
   return html`<p class="noprint"><a href="/cotacoes/${data.quote.id}/pedidos">← Voltar aos pedidos</a> <button class="pri" type="button" data-print>Imprimir</button></p>
-  ${orderCard(data.quote, g, shop, today, { printLink: false })}`;
+  ${orderCard(data.quote, g, shop, today, { printLink: false, store })}`;
 }
 
 // ---------- Tela do fornecedor (sem login) ----------
 
-function supplierForm({ invite, items, prices, notes = {} }, { saved, error, closed = null, deadline = '', counter = null }) {
+function supplierForm({ invite, items, prices, notes = {} }, { saved, error, closed = null, deadline = '', counter = null, store = null, offers = [] }) {
   const open = !closed;
   const itemRow = (it) => {
     const p = prices[it.id];
@@ -730,6 +737,7 @@ function supplierForm({ invite, items, prices, notes = {} }, { saved, error, clo
     <h1 class="h2">${invite.shop_name} pede sua cotação</h1>
     <p class="mute">“${invite.title}” · ${plural(items.length, 'item', 'itens')}. Você responde como <b>${invite.name}</b>, sem cadastro.
       Informe o preço por unidade de compra.</p>
+    ${storeDeliveryBox(store)}
     ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}
     ${error ? html`<p class="error" role="alert">${error}</p>` : ''}
     ${closed === 'encerrada' ? html`<p class="error">Esta cotação foi encerrada e não aceita mais respostas.</p>` : ''}
@@ -759,6 +767,7 @@ function supplierForm({ invite, items, prices, notes = {} }, { saved, error, clo
         </div>
         <p class="hint">Com isso a loja calcula a melhor divisão da compra contando o seu frete.</p>
       </details>
+      ${supplierOffersFields(offers, open)}
       <label>Observação (opcional)<textarea name="note" maxlength="500" rows="2"${open ? '' : ' disabled'}>${invite.note}</textarea></label>
       <div class="tot"><span>Total da sua cotação</span><b data-tot>${R(total)}</b></div>
       ${open ? html`<button class="pri wide" type="submit">${invite.responded_at ? 'Atualizar cotação' : 'Enviar cotação'}</button>` : ''}
@@ -939,7 +948,13 @@ function accountPage({ user, account, saved, mailOn = false, error = null }) {
         <p class="hint">Em branco, todo pedido de quem compra espera aprovação, como antes.</p>` : ''}
       <h2>Verificação em duas etapas</h2>
       <p class="mute">${user.totp_enabled_at ? 'Ligada: para entrar, além da senha, você digita o código do aplicativo autenticador.' : 'Desligada. Com ela, além da senha, você digita um código do aplicativo autenticador do celular.'}</p>
-      <p><a class="btn ghost" href="/conta/seguranca">${user.totp_enabled_at ? 'Ver ou desligar' : 'Ligar a verificação em duas etapas'}</a></p>
+      <p><a class="btn ghost" href="/conta/seguranca">${user.totp_enabled_at ? 'Ver ou desligar' : 'Ligar a verificação em duas etapas'}</a>
+        <a class="btn ghost" href="/conta/seguranca/aparelhos">Aparelhos conectados</a></p>
+      ${user.perms && (user.perms.approve || !user.owner_id) ? html`<h2>Aviso de contas a vencer</h2>
+        ${mailOn ? html`<form method="post" action="/conta/contas-aviso" class="inline">
+          <label class="check grow"><input type="checkbox" name="bills"${user.bills_email ? html` checked` : ''}> Mandar e-mail de manhã quando houver conta atrasada ou vencendo em até 2 dias</label>
+          <button class="ghost keep" type="submit">Salvar</button></form>`
+          : html`<p class="hint">O aviso vai por e-mail, e o envio de e-mail não está configurado neste servidor. O número de contas atrasadas ou de hoje aparece em “A pagar”, no menu.</p>`}` : ''}
     </div>
     <aside class="card"><h2>Plano: ${planName(account)}</h2>
       ${account.planId === 'pro' && account.daysLeft != null ? html`<p class="mute">Vale até ${fmtDate(account.sub.current_period_end)} (${plural(Math.max(account.daysLeft, 0), 'dia', 'dias')}).</p>` : ''}
@@ -1053,6 +1068,8 @@ function teamPage({ account, members, invites, baseUrl, shop, error, values = {}
             ${multi ? html`<label>Loja${storeSelect('store_id', m.store_id, stores)}</label>` : ''}
             <button class="ghost" type="submit">Salvar</button>
           </form>
+          <form method="post" action="/equipe/${m.id}/desconectar" data-confirm="Desconectar ${m.name} de todos os aparelhos? A pessoa precisa entrar de novo com a senha.">
+            <button class="sm ghost" type="submit">Desconectar de todos os aparelhos</button></form>
           ${m.totp_enabled_at ? html`<form method="post" action="/equipe/${m.id}/duas-etapas" data-confirm="Desligar a verificação em duas etapas de ${m.name}? Use só se a pessoa perdeu o celular e os códigos de recuperação.">
             <button class="sm ghost" type="submit">Desligar a verificação em duas etapas</button></form>` : ''}</details></div>`)
         : html`<p class="mute">Só você por enquanto.</p>`}

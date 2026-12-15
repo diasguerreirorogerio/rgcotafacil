@@ -3,7 +3,7 @@
 // Lista de produtos e painel de economia.
 
 const { html } = require('./html');
-const { formatBRL: R, formatQtyNumber, UNITS } = require('../core/money');
+const { formatBRL: R, formatQtyNumber, centsToInput, UNITS } = require('../core/money');
 const { monthName, shiftMonth } = require('../core/dates');
 const { groupByCategory } = require('../core/categories');
 const { plural, fmtDate, options } = require('./helpers');
@@ -22,6 +22,10 @@ function productsPage({ products, categories = [] }) {
       <label>Estoque mínimo<input name="min_qty" inputmode="decimal" value="${p.min_qty == null ? '' : formatQtyNumber(p.min_qty)}" placeholder="não controla" aria-label="Estoque mínimo de ${p.name}"></label>
       ${p.stock_qty != null && p.min_qty != null && p.stock_qty <= p.min_qty ? html`<span class="badge warn">acabando</span>` : ''}
     </div>
+    <div class="stockrow">
+      <label>Preço-alvo de compra (R$)<input name="target" inputmode="decimal" value="${centsToInput(p.target_cents)}" placeholder="sem alvo" aria-label="Preço-alvo de compra de ${p.name}"></label>
+      <label>Preço de venda (R$)<input name="sale" inputmode="decimal" value="${centsToInput(p.sale_cents)}" placeholder="sem preço" aria-label="Preço de venda de ${p.name}"></label>
+    </div>
   </form>`;
   return html`<div class="top"><div><h1>Produtos</h1>
     <p class="mute">Tudo o que você já pôs numa cotação fica aqui. Na lista de uma cotação, é só marcar os produtos em vez de digitar de novo.</p></div></div>
@@ -30,6 +34,7 @@ function productsPage({ products, categories = [] }) {
       ${products.length ? html`<div class="rhd withcat prodhd"><span>Produto</span><span>Categoria</span><span>Qtd de costume</span><span>Unidade</span><span></span></div>
         ${groupByCategory(products).map((g) => html`${g.label ? html`<p class="grp">${g.label}</p>` : ''}${g.rows.map(row)}`)}
         <p class="hint">Tirar da lista não mexe nas cotações nem no histórico. A categoria agrupa a lista, a comparação e os relatórios.</p>
+        <p class="hint">O preço-alvo é o máximo que você quer pagar: a comparação avisa quando o preço escolhido passa dele. O preço de venda serve para a margem em <a href="/precos-venda">Preços de venda</a> e para as etiquetas.</p>
         <p class="hint">Estoque é opcional. Com estoque e mínimo preenchidos, a entrega conferida soma no estoque e o produto aparece em <a href="/reposicao">Reposição</a> quando chega no mínimo. Sem eles, a reposição usa o ritmo das suas compras.</p>`
         : html`<div class="empty"><h2>Nenhum produto ainda</h2><p class="mute">Os produtos entram aqui quando você monta uma cotação.</p></div>`}
     </div>
