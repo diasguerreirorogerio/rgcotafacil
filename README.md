@@ -122,6 +122,36 @@ pronto para mandar no WhatsApp ou imprimir.
   e dá 8 códigos de recuperação. Quem perde o celular entra com um código de recuperação; o dono desliga para alguém da
   equipe e quem administra desliga para o dono de uma loja. O segredo fica cifrado no banco.
 
+### Fornecedores, entregas e organização
+
+- **Marca por item:** no link da cotação, cada preço pode levar a marca ou uma observação curta ("Pilão", "caixa com 12").
+  A comparação mostra embaixo do preço, e o pedido pelo WhatsApp e a cópia guardada do pedido levam a marca.
+- **Validade da proposta:** o fornecedor pode dizer até quando os preços valem. A comparação mostra a data e marca a
+  proposta vencida; na hora do pedido aparece o aviso para confirmar os preços antes.
+- **Ficha do fornecedor:** em Fornecedores, "Ver ficha completa" guarda CNPJ ou CPF, e-mail, vendedor, dias de entrega e
+  observações, e mostra cotações, respostas, pedidos, total comprado e avaliação. Fornecedor arquivado some da lista para
+  chamar e das sugestões, mas o que ele já respondeu continua guardado.
+- **Sugestão de fornecedores:** numa cotação aberta, "Quem já vendeu estes produtos" lista quem já cotou ou vendeu os
+  mesmos produtos e ainda não foi chamado. Um toque chama o fornecedor (não manda nada: o link continua sendo enviado pelo
+  lojista).
+- **Orçamento por categoria:** em Relatórios > Orçamento (ou em /orcamento), o dono e quem aprova põem quanto querem gastar
+  por mês em cada categoria. Conta o que foi comprado nas cotações encerradas, as notas importadas e os pedidos já enviados
+  de cotações abertas. A comparação avisa quando a compra deixa a categoria perto do limite (80%) ou passa. A categoria vem
+  do produto: o que não tem categoria entra em "Sem categoria".
+- **Agenda de entregas:** em Cotações > Entregas, os pedidos enviados que ainda não chegaram, separados em atrasados, para
+  hoje, próximos 7 dias, depois e sem data, e os que chegaram e falta conferir. O botão na lista de cotações mostra quantos
+  estão atrasados ou são para hoje.
+- **Conversa da equipe:** cada cotação tem um espaço para recados da equipe ("o café deles veio vencido"). Só quem é da
+  conta vê; cada um apaga o próprio recado e o dono apaga qualquer um. Os fornecedores não veem.
+- **Abatimento da falta:** ao conferir a entrega com falta, o valor do que faltou é descontado das parcelas ainda não pagas
+  desse pedido (da última para a primeira), com uma observação na conta. Corrigir a conferência ajusta o desconto. Parcela
+  já paga não muda: o que sobra aparece como crédito a pedir, com o aviso da falta pronto para o WhatsApp.
+- **Busca:** a caixa "Buscar" no topo (ou /busca) procura de uma vez em cotações (pelo nome e pelos produtos), produtos
+  (nome, código de barras, categoria), fornecedores, contas a pagar e notas fiscais, sem diferença de acento.
+- **Exportar os dados:** em Conta > Mais, o dono baixa todos os dados da conta num arquivo JSON (cotações, respostas,
+  pedidos, fornecedores, produtos, histórico, contas, notas, orçamento e atividade). Não vão senhas, códigos da verificação
+  em duas etapas, links secretos dos fornecedores nem dados de pagamento da assinatura.
+
 O sistema não manda mensagens para fornecedores. O WhatsApp abre com o texto pronto e quem manda é o lojista.
 Os únicos e-mails que o sistema manda são o link de confirmação de e-mail, o de nova senha, o aviso de resposta
 de fornecedor, o aviso de pedido de aprovação e o resumo semanal (para quem deixou ligado), e só depois que o envio
@@ -308,7 +338,8 @@ src/
   core/         regras de negócio sem banco nem tela (dinheiro, comparação, WhatsApp, histórico, planos,
                 segredos, datas, lista colada, planilha, economia, categorias, papéis, recorrência,
                 avaliação, relatórios, leitura da NF-e, frete e divisão, condição de pagamento,
-                reposição, código do aplicativo autenticador)
+                reposição, código do aplicativo autenticador, falta na entrega, sugestão de fornecedores,
+                orçamento e busca)
   billing/      assinatura: serviço de pagamentos e a integração com o Pix da Efí
   mail/         envio de e-mail por SMTP e os textos dos e-mails
   views/        páginas HTML
@@ -324,6 +355,8 @@ src/
   nfe-import.js conferência e gravação da NF-e importada
   extras.js     reposição, aprovações, contas a pagar, portal do fornecedor, código de barras,
                 app no celular, resumo semanal e verificação em duas etapas
+  gestao.js     ficha do fornecedor, sugestão de fornecedores, agenda de entregas, orçamento,
+                conversa da equipe, busca e exportar os dados
   digest.js     dados e texto do resumo semanal
   config.js     planos e cobrança a partir das variáveis de ambiente
   settings.js   planos, cobrança e e-mail salvos na área de administração (valem mais que o .env)

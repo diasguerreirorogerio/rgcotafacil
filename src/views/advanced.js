@@ -82,7 +82,7 @@ function reportsPage({ span, store, stores, months, suppliers, products, categor
     <div class="scroll"><table class="stack"><thead><tr><th>Produto</th><th class="n">Quantidade</th><th class="n">Preço médio</th><th class="n">Total</th></tr></thead>
       <tbody>${products.map((p) => html`<tr><td data-l="Produto"><a href="${histLink(p.key)}">${p.name}</a></td>
         <td class="n" data-l="Quantidade">${formatQty(p.qty, p.unit)}</td><td class="n" data-l="Preço médio">${R(p.avg)}</td><td class="n" data-l="Total"><b>${R(p.total)}</b></td></tr>`)}</tbody></table></div>
-    <p class="hint"><a href="/relatorios.csv${span === 12 ? '?meses=12' : ''}">Baixar as compras do período em planilha (CSV)</a></p>
+    <p class="hint"><a href="/relatorios.csv${span === 12 ? '?meses=12' : ''}">Baixar as compras do período em planilha (CSV)</a> · <a href="/orcamento">Orçamento por categoria</a></p>
   </div>`;
 }
 

@@ -7,6 +7,8 @@ const { sqlToDate, spDay } = require('./core/dates');
 const { installmentsFor } = require('./core/payterms');
 const { freightFor } = require('./core/split');
 const { itemKey } = require('./core/history');
+const { shortageValue, planAbatement, abatementNote } = require('./core/shortage');
+const { formatBRL } = require('./core/money');
 
 const ORDER_STATUS = { enviado: 'Enviado', entregue: 'Entregue', conferido: 'Conferido' };
 
@@ -33,8 +35,9 @@ function sendOrder(db, quoteId, group, { by = '', now = new Date(), approvedBy =
       dueDay(now, promisedDays(group.offer.delivery)), group.total,
       now.toISOString().slice(0, 19).replace('T', ' '), by, freight, group.offer.payment || '', approvedBy,
     ).lastInsertRowid;
-    const ins = db.prepare('INSERT INTO order_lines (order_id, item_id, name, qty, unit, price_cents) VALUES (?, ?, ?, ?, ?, ?)');
-    for (const l of group.lines) ins.run(id, l.item.id, l.item.name, l.item.qty, l.item.unit, l.price);
+    const ins = db.prepare('INSERT INTO order_lines (order_id, item_id, name, qty, unit, price_cents, supplier_note) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const notes = group.offer.notes || {};
+    for (const l of group.lines) ins.run(id, l.item.id, l.item.name, l.item.qty, l.item.unit, l.price, notes[l.item.id] || '');
     if (accountId != null) {
       addPayables(db, {
         accountId, storeId, orderId: id, supplierName: group.offer.name || '', terms: group.offer.payment || '',
@@ -77,7 +80,31 @@ function saveCheck(db, order, { received = {}, score = null, note = '', by = '',
     }
     db.prepare(`UPDATE orders SET status = 'conferido', delivered_at = COALESCE(delivered_at, ?), checked_at = ?, checked_by = ?,
       score = ?, note = ? WHERE id = ?`).run(stamp, stamp, by, score, String(note || '').slice(0, 500), order.id);
+    applyShortage(db, order.id);
   })();
+}
+
+/**
+ * Abate das parcelas em aberto o valor do que faltou na entrega (e devolve, se uma correção da conferência
+ * diminuir a falta). O que já foi pago não muda: fica como crédito a pedir ao fornecedor.
+ * Devolve { shortage, abated } depois da mudança.
+ */
+function applyShortage(db, orderId) {
+  const order = db.prepare('SELECT id, shortage_cents, abated_cents FROM orders WHERE id = ?').get(orderId);
+  if (!order) return null;
+  const lines = db.prepare('SELECT qty, qty_received, price_cents FROM order_lines WHERE order_id = ?').all(orderId);
+  const shortage = shortageValue(lines);
+  const delta = shortage - order.abated_cents;
+  const open = db.prepare('SELECT id, amount_cents, installment, note FROM payables WHERE order_id = ? AND paid_at IS NULL').all(orderId);
+  const { changes, applied } = planAbatement(open, delta);
+  const abated = order.abated_cents + applied;
+  const up = db.prepare('UPDATE payables SET amount_cents = ?, note = ? WHERE id = ?');
+  for (const c of changes) {
+    const p = open.find((x) => x.id === c.id);
+    up.run(c.amount_cents, abatementNote(p.note, abated > 0 ? `Falta na entrega: ${formatBRL(abated)} abatido do pedido.` : ''), c.id);
+  }
+  db.prepare('UPDATE orders SET shortage_cents = ?, abated_cents = ? WHERE id = ?').run(shortage, abated, orderId);
+  return { shortage, abated };
 }
 
 /** Avaliação de cada fornecedor da conta: Map(supplier_id -> resumo). */
@@ -90,4 +117,4 @@ function ratingsFor(db, accountId) {
   return supplierRatings(orders, lines);
 }
 
-module.exports = { ORDER_STATUS, ordersOfQuote, sendOrder, addPayables, saveCheck, ratingsFor };
+module.exports = { ORDER_STATUS, ordersOfQuote, sendOrder, addPayables, saveCheck, applyShortage, ratingsFor };

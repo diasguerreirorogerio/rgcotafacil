@@ -557,7 +557,7 @@ test('migração 8: um banco da versão 7 abre com tudo o que já existia igual'
     old.close();
 
     const db = openDb(file);
-    assert.equal(db.pragma('user_version', { simple: true }), 8);
+    assert.equal(db.pragma('user_version', { simple: true }), MIGRATIONS.length);
     for (const [name, rows] of before) {
       const after = db.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all();
       assert.equal(after.length, rows.length, `${name}: mesmo número de linhas`);

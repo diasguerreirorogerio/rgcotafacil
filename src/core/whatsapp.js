@@ -35,10 +35,10 @@ function reminderText({ shop, title, supplierName, link, deadline }) {
     + `. Ainda não recebemos seus preços. Dá para responder por este link, sem cadastro: ${link}`;
 }
 
-/** Texto do pedido de compra para mandar ao fornecedor. lines: [{ item, price, subtotal }] */
+/** Texto do pedido de compra para mandar ao fornecedor. lines: [{ item, price, subtotal, note? }] (note: marca que o fornecedor deu) */
 function orderText({ shop, title, supplierName, lines, total, delivery, payment, freight = 0 }) {
   const body = lines
-    .map(({ item, price, subtotal }) => `• ${formatQty(item.qty, item.unit)} de ${item.name}, a ${formatBRL(price)} (${formatBRL(subtotal)})`)
+    .map(({ item, price, subtotal, note }) => `• ${formatQty(item.qty, item.unit)} de ${item.name}${note ? ` (${note})` : ''}, a ${formatBRL(price)} (${formatBRL(subtotal)})`)
     .join('\n');
   const terms = [delivery && `Entrega: ${delivery}`, payment && `Pagamento: ${payment}`].filter(Boolean).join(' · ');
   return `Olá, ${supplierName}! Aqui é do ${shop}.\n`
@@ -57,4 +57,14 @@ function discountText({ shop, title, supplierName, total, message, target, link 
     + `\nSe der para melhorar, é só atualizar os preços pelo mesmo link: ${link}`;
 }
 
-module.exports = { normalizePhoneBR, waLink, inviteText, reminderText, orderText, discountText };
+/** Aviso ao fornecedor sobre o que faltou na entrega. missing: [{ name, qty, unit, received }]; value em centavos. */
+function shortageText({ shop, title, supplierName, missing, value, abated = 0 }) {
+  const body = missing.map((m) => `• ${m.name}: chegou ${formatQty(m.received, m.unit)} de ${formatQty(m.qty, m.unit)}`).join('\n');
+  return `Olá, ${supplierName}! Aqui é do ${shop}. Conferimos a entrega do pedido da cotação “${title}” e faltou:\n\n${body}\n\n`
+    + `Valor do que faltou: ${formatBRL(value)}.`
+    + (abated >= value && value > 0 ? ' Já descontamos esse valor do pagamento.'
+      : abated > 0 ? ` Descontamos ${formatBRL(abated)} do pagamento. O restante pode vir na próxima entrega ou como desconto no próximo pedido?`
+        : ' Pode mandar o que faltou ou dar o desconto no próximo pedido?');
+}
+
+module.exports = { normalizePhoneBR, waLink, inviteText, reminderText, orderText, discountText, shortageText };
