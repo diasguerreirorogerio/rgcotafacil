@@ -21,25 +21,33 @@ function waLink(phone, text) {
   return `https://wa.me/${n || ''}?text=${encodeURIComponent(text)}`;
 }
 
-/** deadline: texto do prazo, como "sexta, 12/12 às 18:00" (opcional). */
-function inviteText({ shop, title, supplierName, link, deadline }) {
+/** "Precisamos receber até 20/12." a partir de "AAAA-MM-DD" (data em que a loja precisa da mercadoria). */
+const needByLine = (needBy) => (/^\d{4}-\d{2}-\d{2}$/.test(String(needBy || '')) ? `Precisamos receber até ${needBy.slice(8, 10)}/${needBy.slice(5, 7)}.` : '');
+
+/** deadline: texto do prazo, como "sexta, 12/12 às 18:00" (opcional). needBy: "AAAA-MM-DD" para receber (opcional). */
+function inviteText({ shop, title, supplierName, link, deadline, needBy = null }) {
+  const need = needByLine(needBy);
   return `Olá, ${supplierName}! O ${shop} quer sua cotação para “${title}”. `
     + `Responda por este link, sem cadastro: ${link}`
-    + (deadline ? `\nPrazo para responder: ${deadline}.` : '');
+    + (deadline ? `\nPrazo para responder: ${deadline}.` : '')
+    + (need ? `\n${need}` : '');
 }
 
 /** Lembrete para o fornecedor que ainda não respondeu. */
-function reminderText({ shop, title, supplierName, link, deadline }) {
+function reminderText({ shop, title, supplierName, link, deadline, needBy = null }) {
+  const need = needByLine(needBy);
   return `Olá, ${supplierName}! Passando para lembrar da cotação “${title}” do ${shop}`
     + (deadline ? `, que fecha ${deadline}` : '')
-    + `. Ainda não recebemos seus preços. Dá para responder por este link, sem cadastro: ${link}`;
+    + `. Ainda não recebemos seus preços. Dá para responder por este link, sem cadastro: ${link}`
+    + (need ? `\n${need}` : '');
 }
 
 /**
  * Texto do pedido de compra para mandar ao fornecedor. lines: [{ item, price, subtotal, note? }]
  * (note: marca que o fornecedor deu; item.note: o que a loja pediu sobre o item, como "validade longa").
  */
-function orderText({ shop, title, supplierName, lines, total, delivery, payment, freight = 0, store = null }) {
+function orderText({ shop, title, supplierName, lines, total, delivery, payment, freight = 0, store = null, needBy = null }) {
+  const need = needByLine(needBy);
   const body = lines
     .map(({ item, price, subtotal, note }) => `• ${formatQty(item.qty, item.unit)} de ${item.name}${note ? ` (${note})` : ''}, a ${formatBRL(price)} (${formatBRL(subtotal)})`
       + (item.note ? `\n  Obs.: ${item.note}` : ''))
@@ -50,6 +58,7 @@ function orderText({ shop, title, supplierName, lines, total, delivery, payment,
     + `${body}\n\n`
     + (freight > 0 ? `Produtos: ${formatBRL(total)}\nFrete: ${formatBRL(freight)}\nTotal com frete: ${formatBRL(total + freight)}\n` : `Total: ${formatBRL(total)}\n`)
     + (terms ? `${terms}\n` : '')
+    + (need ? `${need}\n` : '')
     + storeLines(store)
     + '\nPode confirmar, por favor?';
 }
@@ -84,4 +93,4 @@ function shortageText({ shop, title, supplierName, missing, value, abated = 0 })
         : ' Pode mandar o que faltou ou dar o desconto no próximo pedido?');
 }
 
-module.exports = { normalizePhoneBR, waLink, inviteText, reminderText, orderText, discountText, shortageText };
+module.exports = { normalizePhoneBR, waLink, needByLine, inviteText, reminderText, orderText, discountText, shortageText };

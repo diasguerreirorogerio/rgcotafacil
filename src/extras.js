@@ -23,6 +23,8 @@ const views = require('./views/extras');
 const comprasViews = require('./views/compras');
 const { PAY_METHODS } = require('./views/operacao');
 const { nextBusinessDay } = require('./core/businessdays');
+const { averageConsumption, qtyForCover } = require('./core/consumption');
+const { holidaysOf } = require('./holidays');
 
 const HOUR = 60 * 60 * 1000;
 const inList = (ids) => ids.map(() => '?').join(',') || 'NULL';
@@ -40,17 +42,28 @@ function registerExtras(app, ctx) {
 
   // ---------- Reposição ----------
 
-  const restockFor = (user) => {
-    const products = listProducts(db, user.account_id, 2000);
+  // Produto marcado como fora de linha não entra na sugestão. Cada sugestão leva o consumo médio das compras recentes
+  // e, com cover (dias), a quantidade para cobrir esse tempo.
+  const restockFor = (user, cover = null) => {
+    const products = listProducts(db, user.account_id, 2000).filter((p) => !p.inactive_at);
     const bought = historyRows(db, user.account_id, null, user.storeFilter).filter((r) => r.bought);
-    return restockSuggestions(products, bought, today());
+    const byKey = new Map();
+    for (const r of bought) { if (!byKey.has(r.item_key)) byKey.set(r.item_key, []); byKey.get(r.item_key).push(r); }
+    return restockSuggestions(products, bought, today()).map((sug) => {
+      const avg = averageConsumption(byKey.get(sug.product.item_key) || [], today());
+      const forCover = cover ? qtyForCover(avg, cover, sug.product.stock_qty) : null;
+      return { ...sug, avg, qty: forCover > 0 ? forCover : sug.qty, covered: forCover > 0 ? cover : null };
+    });
   };
+  const COVER_DAYS = [7, 14, 30];
+  const coverOf = (q) => (COVER_DAYS.includes(Number(q)) ? Number(q) : null);
 
   app.get('/reposicao', needLogin, (req, res) => {
+    const cover = coverOf(req.query.dias);
     send(res, {
       title: 'Reposição', user: req.user,
       body: views.restockPage({
-        suggestions: restockFor(req.user), canEdit: req.user.perms.edit && !!req.user.store,
+        suggestions: restockFor(req.user, cover), canEdit: req.user.perms.edit && !!req.user.store, cover, coverDays: COVER_DAYS,
         storeName: multi(req.user) && req.user.store ? req.user.store.name : null,
       }),
     });
@@ -164,9 +177,12 @@ function registerExtras(app, ctx) {
         .get(orderId, req.user.account_id, ...req.user.storeIds);
       if (o) { order = { ...o, supplier: o.supplier || 'o fornecedor' }; items = all.filter((p) => p.order_id === o.id); }
     }
+    // Código do boleto, Pix do fornecedor, feriados da loja e lançar pelo código (sétima rodada).
+    const more = ctx.hooks && ctx.hooks.payablesMore ? ctx.hooks.payablesMore(req) : { rowExtra: null, box: '', saved: null, error: null };
     send(res, {
       title: 'Contas a pagar', user: req.user,
       body: views.payablesPage({
+        rowExtra: more.rowExtra,
         month, prev: shiftMonth(month, -1), next: shiftMonth(month, 1), today: now, order, items,
         monthItems: all.filter((p) => p.due_on.startsWith(month)),
         overdue: open.filter((p) => p.due_on < now),
@@ -174,9 +190,9 @@ function registerExtras(app, ctx) {
         later: open.filter((p) => p.due_on > week),
         paid: all.filter((p) => p.paid_at && p.paid_at >= paidFrom).reverse(),
         canEdit: req.user.perms.edit, canDelete: req.user.perms.approve,
-        saved: PAY_OK[req.query.ok] || (req.query.ok === 'dia_util_n' ? `Vencimento em dia útil ligado. ${Number(req.query.n) === 1 ? '1 conta em aberto mudou' : `${Number(req.query.n) || 0} contas em aberto mudaram`} de data.` : null),
-        error: error || (req.query.erro === 'pagamento' ? 'Confira o dia do pagamento: ele não pode ser no futuro.' : null), values,
-        extraBox: comprasViews.businessDaysForm({ on: businessDaysOn(req.user.account_id), canEdit: req.user.perms.approve }),
+        saved: PAY_OK[req.query.ok] || more.saved || (req.query.ok === 'dia_util_n' ? `Vencimento em dia útil ligado. ${Number(req.query.n) === 1 ? '1 conta em aberto mudou' : `${Number(req.query.n) || 0} contas em aberto mudaram`} de data.` : null),
+        error: error || more.error || (req.query.erro === 'pagamento' ? 'Confira o dia do pagamento: ele não pode ser no futuro.' : null), values,
+        extraBox: [comprasViews.businessDaysForm({ on: businessDaysOn(req.user.account_id), canEdit: req.user.perms.approve }), more.box],
       }),
     }, status);
   };
@@ -198,7 +214,8 @@ function registerExtras(app, ctx) {
     if (error) return payablesPage(req, res, { error, values, status: 400 });
     const each = Math.floor(amount / n);
     // O primeiro vencimento é o que a pessoa digitou; os seguintes seguem o vencimento em dia útil, se estiver ligado.
-    const shift = businessDaysOn(req.user.account_id) ? nextBusinessDay : (d) => d;
+    const extraDays = holidaysOf(db, req.user.account_id);
+    const shift = businessDaysOn(req.user.account_id) ? (d) => nextBusinessDay(d, extraDays) : (d) => d;
     const ins = db.prepare(`INSERT INTO payables (account_id, store_id, supplier_name, description, due_on, amount_cents, installment, installments)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
     db.transaction(() => {

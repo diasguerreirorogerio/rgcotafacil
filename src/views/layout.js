@@ -17,6 +17,7 @@ const ASSET_V = (() => {
 
 // Ícones simples em traço, na cor do texto ao redor.
 const ICONS = {
+  hoje: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>',
   cotacoes: '<path d="M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1Z"/><path d="M8 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2"/><path d="M9 11h6M9 15h4"/>',
   produtos: '<path d="M4 8l8-4 8 4-8 4-8-4Z"/><path d="M4 8v8l8 4 8-4V8"/><path d="M12 12v8"/>',
   fornecedores: '<path d="M3 7h11v9H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/>',
@@ -30,6 +31,7 @@ const ICONS = {
 const icon = (name) => raw(`<svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`);
 
 const NAV = [
+  ['hoje', '/hoje', 'Hoje', ['/hoje']],
   ['cotacoes', '/cotacoes', 'Cotações', ['/cotacoes', '/recorrencias', '/reposicao', '/aprovacoes', '/entregas', '/faltas', '/ocorrencias', '/modelos']],
   ['produtos', '/produtos', 'Produtos', ['/produtos', '/precos-venda', '/etiquetas', '/perdas', '/contagem']],
   ['fornecedores', '/fornecedores', 'Fornecedores', ['/fornecedores']],

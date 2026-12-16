@@ -6,6 +6,7 @@ const { promisedDays, dueDay, supplierRatings } = require('./core/rating');
 const { sqlToDate, spDay } = require('./core/dates');
 const { installmentsFor } = require('./core/payterms');
 const { nextBusinessDay } = require('./core/businessdays');
+const { holidaysOf } = require('./holidays');
 const { freightFor } = require('./core/split');
 const { itemKey } = require('./core/history');
 const { shortageValue, planAbatement, abatementNote } = require('./core/shortage');
@@ -54,9 +55,12 @@ function sendOrder(db, quoteId, group, { by = '', now = new Date(), approvedBy =
 function addPayables(db, { accountId, storeId = null, orderId = null, supplierName, terms, total, baseDay, description = '' }) {
   const { known, parts } = installmentsFor(terms, total, baseDay);
   const note = known ? '' : 'Confira o vencimento: a condição de pagamento não foi entendida.';
-  // Conta que escolheu vencimento em dia útil: parcela em fim de semana ou feriado nacional passa para o próximo dia útil.
+  // Conta que escolheu vencimento em dia útil: parcela em fim de semana, feriado nacional ou feriado da loja passa para o próximo dia útil.
   const acc = db.prepare('SELECT business_days FROM users WHERE id = ?').get(accountId);
-  if (acc && acc.business_days) for (const p of parts) p.due_on = nextBusinessDay(p.due_on);
+  if (acc && acc.business_days) {
+    const extra = holidaysOf(db, accountId);
+    for (const p of parts) p.due_on = nextBusinessDay(p.due_on, extra);
+  }
   const ins = db.prepare(`INSERT INTO payables (account_id, store_id, order_id, supplier_name, description, due_on, amount_cents,
     installment, installments, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   for (const p of parts) {

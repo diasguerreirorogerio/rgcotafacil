@@ -8,14 +8,15 @@ const { monthName, shiftMonth } = require('../core/dates');
 const { groupByCategory } = require('../core/categories');
 const { plural, fmtDate, options } = require('./helpers');
 
-function productsPage({ products, categories = [] }) {
+function productsPage({ products, categories = [], inactive = [], saved = null }) {
   const row = (p) => html`<form method="post" action="/produtos/${p.id}" class="row prodrow withcat">
     <input class="nm" name="name" value="${p.name}" aria-label="Produto" required maxlength="120">
     <input class="cat" name="category" value="${p.category || ''}" list="cats" maxlength="40" placeholder="Categoria" aria-label="Categoria de ${p.name}">
     <input name="qty" inputmode="decimal" value="${formatQtyNumber(p.qty)}" aria-label="Quantidade de costume de ${p.name}">
     <select name="unit" aria-label="Unidade de ${p.name}">${options(UNITS, p.unit)}</select>
     <div class="acts"><button class="sm ghost" type="submit">Salvar</button>
-      <button class="sm ghost" type="submit" formaction="/produtos/${p.id}/excluir" formnovalidate aria-label="Tirar ${p.name} da lista">Tirar</button></div>
+      <button class="sm ghost" type="submit" formaction="/produtos/${p.id}/excluir" formnovalidate aria-label="Tirar ${p.name} da lista">Tirar</button>
+      <button class="sm ghost" type="submit" formaction="/produtos/${p.id}/fora-de-linha" formnovalidate aria-label="Marcar ${p.name} como fora de linha">Fora de linha</button></div>
     <div class="stockrow">
       <label>Código de barras<input name="barcode" inputmode="numeric" pattern="[0-9]{8,14}" maxlength="14" value="${p.barcode || ''}" aria-label="Código de barras de ${p.name}"></label>
       <label>Estoque agora<input name="stock_qty" inputmode="decimal" value="${p.stock_qty == null ? '' : formatQtyNumber(p.stock_qty)}" placeholder="não controla" aria-label="Estoque de ${p.name}"></label>
@@ -31,6 +32,7 @@ function productsPage({ products, categories = [] }) {
     <p class="mute">Tudo o que você já pôs numa cotação fica aqui. Na lista de uma cotação, é só marcar os produtos em vez de digitar de novo.</p></div>
     <div class="acts end"><a class="btn sm ghost" href="/produtos/importar">Importar planilha</a><a class="btn sm ghost" href="/validades">Validades</a>
       <a class="btn sm ghost" href="/contagem">Contagem de estoque</a><a class="btn sm ghost" href="/perdas">Perdas e quebras</a></div></div>
+  ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}
   <div class="grid2">
     <div class="card">
       ${products.length ? html`<div class="rhd withcat prodhd"><span>Produto</span><span>Categoria</span><span>Qtd de costume</span><span>Unidade</span><span></span></div>
@@ -39,6 +41,11 @@ function productsPage({ products, categories = [] }) {
         <p class="hint">O preço-alvo é o máximo que você quer pagar: a comparação avisa quando o preço escolhido passa dele. O preço de venda serve para a margem em <a href="/precos-venda">Preços de venda</a> e para as etiquetas.</p>
         <p class="hint">Estoque é opcional. Com estoque e mínimo preenchidos, a entrega conferida soma no estoque e o produto aparece em <a href="/reposicao">Reposição</a> quando chega no mínimo. Sem eles, a reposição usa o ritmo das suas compras.</p>`
         : html`<div class="empty"><h2>Nenhum produto ainda</h2><p class="mute">Os produtos entram aqui quando você monta uma cotação.</p></div>`}
+      ${inactive.length ? html`<details class="pick" id="fora-de-linha"><summary>Fora de linha (${inactive.length})</summary>
+        <p class="hint">Produtos que você parou de comprar. Eles não aparecem para pôr na cotação, nem em Reposição, Preços de venda e Lista de faltas. O histórico continua igual.</p>
+        <ul class="qlist">${inactive.map((p) => html`<li class="qrow"><b>${p.name}</b><span class="mute">${p.category || 'Sem categoria'} · desde ${fmtDate(p.inactive_at)}</span>
+          <form method="post" action="/produtos/${p.id}/fora-de-linha"><button class="sm ghost" type="submit">Voltar a comprar</button></form></li>`)}</ul>
+      </details>` : ''}
     </div>
     <aside class="card"><h2>Novo produto</h2>
       <form method="post" action="/produtos" class="stackform">

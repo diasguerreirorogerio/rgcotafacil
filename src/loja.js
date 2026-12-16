@@ -62,7 +62,7 @@ function registerLoja(app, ctx) {
   };
   const categoryPctsOf = (accountId) => new Map(db.prepare('SELECT category, pct FROM category_markups WHERE account_id = ?')
     .all(accountId).map((r) => [r.category, r.pct]));
-  const pricingFor = (accountId) => pricingRows(listProducts(db, accountId, 5000), lastPaidFor(db, accountId), {
+  const pricingFor = (accountId) => pricingRows(listProducts(db, accountId, 5000).filter((p) => !p.inactive_at), lastPaidFor(db, accountId), {
     defaultPct: markupOf(accountId), categoryPcts: categoryPctsOf(accountId),
   });
 
@@ -175,7 +175,7 @@ function registerLoja(app, ctx) {
     send(res, {
       title: 'Lista de faltas', user: u,
       body: views.shortListPage({
-        notes: openNotes(u), used, products: listProducts(db, u.account_id, 1000), canEdit: canEdit(req),
+        notes: openNotes(u), used, products: listProducts(db, u.account_id, 1000).filter((p) => !p.inactive_at), canEdit: canEdit(req),
         storeName: u.allStores.length > 1 && u.store ? u.store.name : null,
         saved: { 1: 'Anotado na lista de faltas.', apagada: 'Tirado da lista.' }[req.query.ok] || null, ...extra,
       }),
