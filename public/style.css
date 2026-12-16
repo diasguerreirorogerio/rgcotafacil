@@ -558,3 +558,15 @@ table.stack tr.late td { background: var(--danger-soft); }
 .badge.abc-a::before { background: var(--ok); }
 .badge.abc-b::before { background: var(--warn-line); }
 .badge.abc-c::before { background: var(--off); }
+
+/* Sétima rodada: código do boleto, Pix copia e cola, folha da cotação para imprimir e a tela Hoje. */
+.boleto { margin: 8px 0; }
+.boleto code, code.pixcode { display: block; font-size: 13px; line-height: 1.4; word-break: break-all; padding: 6px 8px; margin: 4px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.folha header { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+table.sheet { width: 100%; border-collapse: collapse; margin: 10px 0; }
+table.sheet th, table.sheet td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+table.sheet td.n, table.sheet th.n { text-align: right; white-space: nowrap; }
+table.sheet td.blank { min-width: 120px; height: 28px; }
+table.sheet tr.grp td { background: var(--bg); }
+.folha .lines p { margin: 10px 0; }
+@media print { table.sheet th, table.sheet td { border-color: #000; } .folha { border: 0; } }

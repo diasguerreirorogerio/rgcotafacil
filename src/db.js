@@ -678,6 +678,28 @@ const MIGRATIONS = [
 
   ALTER TABLE orders ADD COLUMN requote_id INTEGER REFERENCES quotes(id) ON DELETE SET NULL;
   `,
+  // 13: código do boleto nas contas, chave Pix do fornecedor, taxa do dinheiro para comparar prazos, feriados da loja,
+  // resposta anotada pela equipe, produto fora de linha e data em que a loja precisa receber a cotação. Só acrescenta
+  // colunas e tabelas: nada do que já existe muda de valor.
+  `
+  ALTER TABLE payables ADD COLUMN boleto TEXT NOT NULL DEFAULT '';
+  ALTER TABLE suppliers ADD COLUMN pix_key TEXT NOT NULL DEFAULT '';
+  ALTER TABLE suppliers ADD COLUMN pix_city TEXT NOT NULL DEFAULT '';
+  ALTER TABLE users ADD COLUMN money_rate_bp INTEGER;
+  ALTER TABLE invites ADD COLUMN entered_by TEXT NOT NULL DEFAULT '';
+  ALTER TABLE products ADD COLUMN inactive_at TEXT;
+  ALTER TABLE quotes ADD COLUMN need_by TEXT;
+
+  CREATE TABLE holidays (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    name TEXT NOT NULL,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (account_id, day)
+  );
+  `,
 ];
 
 function openDb(file) {

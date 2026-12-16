@@ -13,6 +13,7 @@ const { cleanDays, daysOf, weekPlan } = require('./core/orderdays');
 const { parseProductSheet } = require('./core/sheet');
 const { supplierPerformance } = require('./core/performance');
 const { nextBusinessDay } = require('./core/businessdays');
+const { holidaysOf } = require('./holidays');
 const { addDays, isDay } = require('./core/payterms');
 const { parseMoney, parseQty, lineTotal, formatBRL: R } = require('./core/money');
 const { spDay, spMonth, shiftMonth, isMonth, toSqlUtc } = require('./core/dates');
@@ -88,9 +89,10 @@ function registerOperacao(app, ctx) {
       for (const b of bills) {
         const months = monthsToPost(b, day);
         if (!months.length) continue;
-        if (!shiftOf.has(b.account_id)) shiftOf.set(b.account_id, businessDaysOn(b.account_id));
+        if (!shiftOf.has(b.account_id)) shiftOf.set(b.account_id, businessDaysOn(b.account_id) ? holidaysOf(db, b.account_id) : null);
         for (const m of months) {
-          const due = shiftOf.get(b.account_id) ? nextBusinessDay(dueDayIn(m, b.day)) : dueDayIn(m, b.day);
+          const extra = shiftOf.get(b.account_id);
+          const due = extra ? nextBusinessDay(dueDayIn(m, b.day), extra) : dueDayIn(m, b.day);
           ins.run(b.account_id, b.store_id, b.id, b.supplier_name, b.description || 'Conta fixa', due, b.amount_cents);
           n++;
         }

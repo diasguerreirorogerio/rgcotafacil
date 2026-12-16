@@ -28,6 +28,7 @@ const { registerGestao } = require('./gestao');
 const { registerLoja } = require('./loja');
 const { registerCompras } = require('./compras');
 const { registerOperacao } = require('./operacao');
+const { registerRotina } = require('./rotina');
 const opViews = require('./views/operacao');
 const { html } = require('./views/html');
 const { parseNfe, NfeError } = require('./core/nfe');
@@ -570,6 +571,10 @@ function createApp(db, config = {}) {
     agenda: 'Cotação criada com os produtos que você costuma comprar desse fornecedor, e ele já está chamado. Confira as quantidades e mande o link.',
     faltou: (n) => `Cotação criada com ${n === 1 ? 'o produto que faltou' : `os ${n} produtos que faltaram`}, chamando quem respondeu a cotação original. Confira e mande os links.`,
     validade: 'Validades salvas. Elas aparecem em Validades.',
+    receber: 'Data para receber salva. Ela aparece no convite, no link de cada fornecedor e no pedido.',
+    receber_off: 'Data para receber tirada.',
+    anotada: 'Resposta anotada. Ela já entra na comparação, marcada como anotada por você.',
+    taxa: 'Taxa salva. A comparação mostra quanto vale hoje cada proposta, pelo prazo de pagamento.',
   };
   const QUOTE_ERR = {
     prazo: 'Confira a data e a hora do prazo. Ela precisa ser no futuro.',
@@ -586,6 +591,8 @@ function createApp(db, config = {}) {
     arquivar: 'Só dá para arquivar uma cotação encerrada.',
     grupo: 'Escolha um grupo de fornecedores.',
     validade: 'Confira as validades: use uma data e, se preencher, uma quantidade maior que zero.',
+    receber: 'Confira a data para receber: ela não pode ser antes de hoje.',
+    taxa: 'Confira a taxa: use um número de 0 a 20, como 1,5 para 1,5% ao mês.',
   };
   const quotePage = (req, res, tab, body) => {
     const cmp = cmpOf(req.data);
@@ -606,7 +613,7 @@ function createApp(db, config = {}) {
   app.get('/cotacoes/:id', needLogin, loadQuote, (req, res) => {
     const book = db.prepare('SELECT id, name FROM suppliers WHERE user_id = ? AND archived_at IS NULL ORDER BY name').all(req.user.account_id);
     const inQuote = new Set(req.data.items.map((it) => itemKey(it.name, it.unit)));
-    const products = listProducts(db, req.user.account_id).filter((p) => !inQuote.has(p.item_key));
+    const products = listProducts(db, req.user.account_id).filter((p) => !inQuote.has(p.item_key) && !p.inactive_at);
     quotePage(req, res, 'lista', () => v.quoteEdit(req.data, {
       baseUrl: baseUrl(req), book, shop: shopName(req.user, req.data.quote), products,
       categories: categoryChoices(usedCategories(db, req.user.account_id)), perms: req.user.perms,
@@ -617,6 +624,7 @@ function createApp(db, config = {}) {
       suggestions: req.data.quote.status === 'aberta' && req.user.perms.edit ? gestao.suggestionsFor(req.user, req.data) : [],
       ratings: ratingsFor(db, req.user.account_id), comments: gestao.commentsOf(req.data.quote.id), me: req.user,
       extraBox: hooks.quoteGroupBox(req), statusExtra: opViews.archiveForm(req.data.quote, !!req.user.perms.edit),
+      afterDeadline: hooks.needByBox(req), inviteExtra: hooks.inviteExtra(req),
     }));
   });
 
@@ -790,7 +798,7 @@ function createApp(db, config = {}) {
   // Quadros a mais da comparação: preço-alvo e ofertas extras (loja) e preços mudados pelo fornecedor (compras).
   const comparisonExtras = (req, cmp) => {
     const ex = loja.comparisonExtras(req, cmp);
-    return { ...ex, after: [ex.after, compras.priceChangesCard(req.data.quote.id)] };
+    return { ...ex, after: [ex.after, compras.priceChangesCard(req.data.quote.id), hooks.comparisonCards(req, cmp)] };
   };
 
   app.get('/cotacoes/:id/comparacao', needLogin, loadQuote, (req, res) => {
@@ -1223,12 +1231,22 @@ function createApp(db, config = {}) {
 
   // ---------- Lista de produtos ----------
 
-  const productsPage = (req, res, extra = {}, status = 200) => send(res, {
-    title: 'Produtos', user: req.user,
-    body: v.productsPage({ products: listProducts(db, req.user.account_id), categories: categoryChoices(usedCategories(db, req.user.account_id)), ...extra }),
-  }, status);
+  const productsPage = (req, res, extra = {}, status = 200) => {
+    const all = listProducts(db, req.user.account_id);
+    send(res, {
+      title: 'Produtos', user: req.user,
+      body: v.productsPage({
+        products: all.filter((p) => !p.inactive_at), inactive: all.filter((p) => p.inactive_at),
+        categories: categoryChoices(usedCategories(db, req.user.account_id)), ...extra,
+      }),
+    }, status);
+  };
 
-  app.get('/produtos', needLogin, (req, res) => productsPage(req, res));
+  const PRODUCT_OK = {
+    fora: 'Produto marcado como fora de linha. Ele saiu das sugestões e da lista para pôr na cotação.',
+    volta: 'Produto de volta à lista de compras.',
+  };
+  app.get('/produtos', needLogin, (req, res) => productsPage(req, res, { saved: PRODUCT_OK[req.query.ok] || null }));
 
   app.post('/produtos', needLogin, (req, res) => {
     const name = clean(req.body.name, 120);
@@ -1939,29 +1957,28 @@ function createApp(db, config = {}) {
     db.transaction(() => {
       db.prepare(`UPDATE counteroffers SET answer = 'mantido', answered_at = datetime('now'), new_total_cents = prev_total_cents, answer_note = ?
         WHERE id = ?`).run(clean(req.body.note, 300), counter.id);
-      db.prepare(`UPDATE invites SET responded_at = datetime('now') WHERE id = ?`).run(data.invite.id);
+      db.prepare(`UPDATE invites SET responded_at = datetime('now'), entered_by = '' WHERE id = ?`).run(data.invite.id);
     })();
     notifyReply(req, data.invite, { kept: true });
     res.redirect(303, `/c/${encodeURIComponent(req.params.token)}?ok=mantido`);
   });
 
-  app.post('/c/:token', (req, res) => {
-    const data = repo.byToken(req.params.token);
-    if (!data) return notFound(req, res);
+  // Grava a resposta de um fornecedor: a que ele mesmo manda pelo link, ou a que alguém da loja anota (enteredBy: o nome de quem anotou).
+  // Devolve { error, prices } quando falta preço; senão { ok: true }.
+  const saveAnswer = (data, body, { enteredBy = '' } = {}) => {
     const { invite, items } = data;
-    if (closedReason(invite)) return supplierPage(req, res, data, {}, 409);
-    const input = req.body.price && typeof req.body.price === 'object' ? req.body.price : {};
+    const input = body.price && typeof body.price === 'object' ? body.price : {};
     const prices = {};
     for (const it of items) {
       const p = parseMoney(input[`i${it.id}`]);
       if (p != null) prices[it.id] = p;
     }
     if (!Object.keys(prices).length) {
-      return supplierPage(req, res, { ...data, prices }, { error: 'Preencha ao menos um preço antes de enviar.' }, 400);
+      return { error: 'Preencha ao menos um preço antes de enviar.', prices };
     }
     // Marca ou observação de cada item (opcional) e até quando os preços valem.
-    const obs = req.body.obs && typeof req.body.obs === 'object' ? req.body.obs : {};
-    const validRaw = String(req.body.valid_until ?? '').trim();
+    const obs = body.obs && typeof body.obs === 'object' ? body.obs : {};
+    const validRaw = String(body.valid_until ?? '').trim();
     const validUntil = isDay(validRaw) ? validRaw : null;
     // Preços de antes, para guardar o que mudou quando o fornecedor altera uma resposta já dada.
     const before = new Map(db.prepare('SELECT item_id, price_cents FROM prices WHERE invite_id = ?').all(invite.id).map((r) => [r.item_id, r.price_cents]));
@@ -1969,10 +1986,10 @@ function createApp(db, config = {}) {
       db.prepare('DELETE FROM prices WHERE invite_id = ?').run(invite.id);
       const ins = db.prepare('INSERT INTO prices (invite_id, item_id, price_cents, note) VALUES (?, ?, ?, ?)');
       for (const [itemId, cents] of Object.entries(prices)) ins.run(invite.id, Number(itemId), cents, clean(obs[`i${itemId}`], 80));
-      db.prepare(`UPDATE invites SET delivery = ?, payment = ?, note = ?, responded_at = datetime('now') WHERE id = ?`)
-        .run(clean(req.body.delivery, 60), clean(req.body.payment, 60), clean(req.body.note, 500), invite.id);
-      if ('valid_until' in req.body) db.prepare('UPDATE invites SET valid_until = ? WHERE id = ?').run(validUntil, invite.id);
-      saveTerms(invite.id, req.body);
+      db.prepare(`UPDATE invites SET delivery = ?, payment = ?, note = ?, entered_by = ?, responded_at = datetime('now') WHERE id = ?`)
+        .run(clean(body.delivery, 60), clean(body.payment, 60), clean(body.note, 500), enteredBy, invite.id);
+      if ('valid_until' in body) db.prepare('UPDATE invites SET valid_until = ? WHERE id = ?').run(validUntil, invite.id);
+      saveTerms(invite.id, body);
       // Escolhas manuais que apontavam para itens que este fornecedor tirou deixam de valer.
       db.prepare(`DELETE FROM picks WHERE invite_id = ? AND item_id NOT IN (SELECT item_id FROM prices WHERE invite_id = ?)`)
         .run(invite.id, invite.id);
@@ -1980,12 +1997,22 @@ function createApp(db, config = {}) {
       const counter = pendingCounter(invite.id);
       if (counter) {
         db.prepare(`UPDATE counteroffers SET answer = 'novo_preco', answered_at = datetime('now'), new_total_cents = ?, answer_note = ? WHERE id = ?`)
-          .run(offerTotal(items, prices), clean(req.body.note, 300), counter.id);
+          .run(offerTotal(items, prices), clean(body.note, 300), counter.id);
       }
     })();
     if (invite.responded_at) compras.recordPriceChanges(invite.id, before, prices);
     // Produtos que o fornecedor ofereceu fora da lista (opcional).
-    if ('extra' in req.body) loja.saveSupplierOffers(invite.id, req.body.extra);
+    if ('extra' in body) loja.saveSupplierOffers(invite.id, body.extra);
+    return { ok: true };
+  };
+
+  app.post('/c/:token', (req, res) => {
+    const data = repo.byToken(req.params.token);
+    if (!data) return notFound(req, res);
+    const { invite } = data;
+    if (closedReason(invite)) return supplierPage(req, res, data, {}, 409);
+    const r = saveAnswer(data, req.body);
+    if (r.error) return supplierPage(req, res, { ...data, prices: r.prices }, { error: r.error }, 400);
     notifyReply(req, invite);
     res.redirect(`/c/${encodeURIComponent(req.params.token)}?ok=1`);
   });
@@ -2024,6 +2051,13 @@ function createApp(db, config = {}) {
   // grupos de fornecedores, agenda de pedidos, cotar o que faltou, desempenho dos fornecedores e importar produtos.
   Object.assign(hooks, registerOperacao(app, {
     db, cfg, send, needLogin, loadQuote, notFound, forbidden, log, back, clean, logActivity, createQuote, limitRedirect, addItems,
+  }));
+
+  // Sétima rodada: código do boleto, Pix do fornecedor, prazo de pagamento na comparação, feriados da loja, resposta anotada,
+  // folha para imprimir, produto fora de linha, quanto comprar, data para receber e a tela Hoje.
+  Object.assign(hooks, registerRotina(app, {
+    db, cfg, send, v, repo, needLogin, loadQuote, notFound, forbidden, log, back, clean, logActivity, hooks, saveAnswer,
+    storeInfo: (id) => loja.storeInfo(id), shopName, counters: () => ({ extras, gestao, loja }),
   }));
 
   app.use(notFound);

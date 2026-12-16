@@ -11,6 +11,7 @@ const { storeInflation } = require('./core/inflation');
 const { diffPrices } = require('./core/pricechanges');
 const { bestOrder } = require('./core/invoicecheck');
 const { nextBusinessDay } = require('./core/businessdays');
+const { holidaysOf } = require('./holidays');
 const { addDays, isDay } = require('./core/payterms');
 const { parseQty, lineTotal, formatBRL: R, UNITS } = require('./core/money');
 const { spDay, spMonth, shiftMonth, isMonth, spMonthRange, toSqlUtc } = require('./core/dates');
@@ -201,9 +202,10 @@ function registerCompras(app, ctx) {
     if (on && req.body.ajustar === 'on') {
       const open = db.prepare('SELECT id, due_on FROM payables WHERE account_id = ? AND paid_at IS NULL AND due_on >= ?').all(u.account_id, today());
       const up = db.prepare('UPDATE payables SET due_on = ? WHERE id = ?');
+      const extra = holidaysOf(db, u.account_id);
       db.transaction(() => {
         for (const p of open) {
-          const d = nextBusinessDay(p.due_on);
+          const d = nextBusinessDay(p.due_on, extra);
           if (d !== p.due_on) { up.run(d, p.id); moved++; }
         }
       })();

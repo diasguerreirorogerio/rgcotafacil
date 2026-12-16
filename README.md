@@ -239,6 +239,36 @@ pronto para mandar no WhatsApp ou imprimir.
   um CSV (produto, unidade, categoria, código de barras, estoque, mínimo, preço de venda). A prévia mostra o que é novo,
   o que muda e o que tem problema antes de gravar. Até 500 linhas por vez.
 
+### Pagar, receber e o dia da loja
+
+- **Código do boleto nas contas:** em cada conta de A pagar, cola a linha digitável (ou o código de barras) e o sistema
+  confere os números, guarda o código e mostra um botão para copiar. Avisa quando o valor ou o vencimento do boleto
+  não batem com a conta. "Lançar pelo código do boleto" cria a conta já com valor e vencimento tirados do código; conta de
+  luz, água ou telefone (código que começa com 8) não traz o vencimento, e a data é informada à mão.
+- **Chave Pix do fornecedor:** na ficha do fornecedor, a chave Pix (CPF, CNPJ, e-mail, telefone ou aleatória, com os
+  números conferidos). As contas desse fornecedor em A pagar mostram o Pix copia e cola já com o valor, para colar no app
+  do banco. O Cota Fácil não paga nada: quem paga é o lojista, no banco, conferindo o nome de quem recebe.
+- **Prazo de pagamento na comparação:** com a taxa que o dinheiro custa ou rende para a loja ao mês, a comparação mostra
+  quanto vale hoje o que cada fornecedor cobra, pelo prazo de pagamento escrito (30/60/90 dias, à vista), e avisa quando
+  o prazo deixa outro fornecedor mais barato que o de menor preço.
+- **Feriados da loja:** em A pagar, os feriados do estado e da cidade (de um ano só ou de todo ano). Com o vencimento em
+  dia útil ligado, eles entram junto com os feriados nacionais, nas parcelas novas, nas contas fixas e, se a loja quiser,
+  nas contas em aberto que já caem no dia.
+- **Resposta anotada pela equipe:** quando o fornecedor passa os preços por telefone ou no papel, quem é da loja abre
+  "Anotar resposta" no fornecedor e preenche a mesma tela do link. A resposta entra na comparação marcada como anotada,
+  com o nome de quem anotou. Se o fornecedor depois responde pelo link, a resposta passa a ser dele.
+- **Folha da cotação para imprimir:** a lista da cotação por categoria, com espaço para o preço e a marca escritos à mão,
+  prazo, pagamento, validade e frete. Sai em branco ou com o nome do fornecedor.
+- **Produto fora de linha:** em Produtos, "Fora de linha" tira o produto da reposição, da lista de produtos da cotação, dos preços de venda e da lista de faltas, sem
+  apagar o histórico. "Voltar a comprar" traz de volta.
+- **Quanto comprar pelo consumo:** a reposição mostra o consumo médio por semana (pelas compras dos últimos 120 dias) e
+  calcula a quantidade para 7, 14 ou 30 dias, já tirando o estoque.
+- **Data para receber:** na cotação, o dia em que a loja precisa receber. Ela vai no convite, no lembrete, no link do
+  fornecedor e no pedido, e a comparação avisa quem, pelo prazo de entrega escrito, chega depois.
+- **Hoje:** a primeira opção do menu junta o que pede atenção no dia: contas vencidas e do dia, entregas atrasadas e do
+  dia, respostas novas, cotações com prazo terminando hoje, datas para receber chegando e as contagens de aprovações,
+  reposição, faltas, validades e problemas de entrega.
+
 O sistema não manda mensagens para fornecedores. O WhatsApp abre com o texto pronto e quem manda é o lojista.
 Os únicos e-mails que o sistema manda são o link de confirmação de e-mail, o de nova senha, o aviso de resposta
 de fornecedor, o aviso de pedido de aprovação, o resumo semanal e o aviso de contas a vencer (para quem deixou ligado), e só depois que o envio
@@ -452,6 +482,9 @@ src/
                 perdas, contagem de estoque, inflação, curva ABC, pedidos sem nota e mudanças de preço
   operacao.js   cotações arquivadas, contas fixas, pagamentos do mês, validades, limite de crédito, grupos
                 de fornecedores, agenda de pedidos, cotar o que faltou, desempenho e importar produtos
+  rotina.js     código do boleto, chave Pix do fornecedor, prazo de pagamento na comparação, feriados da loja,
+                resposta anotada, folha para imprimir, produto fora de linha, data para receber e a tela Hoje
+  holidays.js   feriados cadastrados pela loja
   digest.js     dados e texto do resumo semanal
   config.js     planos e cobrança a partir das variáveis de ambiente
   settings.js   planos, cobrança e e-mail salvos na área de administração (valem mais que o .env)

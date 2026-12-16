@@ -275,11 +275,12 @@ function registerGestao(app, ctx) {
     const acc = req.user.account_id;
     const all = (sql, ...args) => db.prepare(sql).all(...args);
     const owner = db.prepare('SELECT name, shop_name, email, created_at FROM users WHERE id = ?').get(acc);
+    const rateBp = (db.prepare('SELECT money_rate_bp FROM users WHERE id = ?').get(acc) || {}).money_rate_bp;
     const quotes = all('SELECT * FROM quotes WHERE user_id = ? ORDER BY id', acc).map((q) => ({
       ...q,
       items: all('SELECT id, name, qty, unit, category, note, position FROM items WHERE quote_id = ? ORDER BY position, id', q.id),
       invites: all(`SELECT i.id, i.supplier_id, s.name AS supplier_name, i.responded_at, i.delivery, i.payment, i.note, i.valid_until,
-          i.freight_cents, i.min_order_cents, i.free_freight_cents FROM invites i JOIN suppliers s ON s.id = i.supplier_id WHERE i.quote_id = ? ORDER BY i.id`, q.id)
+          i.freight_cents, i.min_order_cents, i.free_freight_cents, i.entered_by FROM invites i JOIN suppliers s ON s.id = i.supplier_id WHERE i.quote_id = ? ORDER BY i.id`, q.id)
         .map((i) => ({
           ...i,
           prices: all('SELECT item_id, price_cents, note FROM prices WHERE invite_id = ?', i.id),
@@ -297,9 +298,9 @@ function registerGestao(app, ctx) {
       conta: owner,
       lojas: all('SELECT id, name, doc, phone, address, hours, delivery_note, created_at FROM stores WHERE account_id = ? ORDER BY id', acc),
       equipe: all('SELECT name, email, role, store_id, created_at FROM users WHERE owner_id = ? ORDER BY id', acc),
-      fornecedores: all(`SELECT id, name, phone, doc, email, contact, schedule, notes, archived_at, credit_limit_cents, order_days, created_at FROM suppliers
+      fornecedores: all(`SELECT id, name, phone, doc, email, contact, schedule, notes, archived_at, credit_limit_cents, order_days, pix_key, pix_city, created_at FROM suppliers
         WHERE user_id = ? ORDER BY id`, acc),
-      produtos: all(`SELECT name, unit, qty, category, barcode, stock_qty, min_qty, target_cents, sale_cents, sale_updated_at, used_at FROM products WHERE account_id = ? ORDER BY name`, acc),
+      produtos: all(`SELECT name, unit, qty, category, barcode, stock_qty, min_qty, target_cents, sale_cents, sale_updated_at, inactive_at, used_at FROM products WHERE account_id = ? ORDER BY name`, acc),
       acrescimos_de_venda: {
         padrao_pct: (db.prepare('SELECT markup_pct FROM users WHERE id = ?').get(acc) || {}).markup_pct,
         por_categoria: all('SELECT category, pct FROM category_markups WHERE account_id = ? ORDER BY category', acc),
@@ -311,7 +312,7 @@ function registerGestao(app, ctx) {
       historico_de_precos: all(`SELECT recorded_at, store_id, quote_id, quote_title, item_name, unit, qty, supplier_id, supplier_name, price_cents, bought, source
         FROM price_history WHERE account_id = ? ORDER BY recorded_at, id`, acc),
       contas_a_pagar: all(`SELECT id, store_id, order_id, fixed_id, supplier_name, description, due_on, amount_cents, installment, installments, paid_at,
-        paid_on, paid_method, paid_by, note FROM payables WHERE account_id = ? ORDER BY due_on, id`, acc),
+        paid_on, paid_method, paid_by, note, boleto FROM payables WHERE account_id = ? ORDER BY due_on, id`, acc),
       contas_fixas: all(`SELECT id, store_id, supplier_name, description, amount_cents, day, start_month, end_month, last_month, active, created_by, created_at
         FROM fixed_bills WHERE account_id = ? ORDER BY id`, acc),
       validades: all(`SELECT store_id, name, unit, qty, expires_on, order_id, note, created_by, created_at, closed_at, closed_reason, closed_by
@@ -326,6 +327,8 @@ function registerGestao(app, ctx) {
         return { ...rest, itens };
       }),
       vencimento_em_dia_util: !!(db.prepare('SELECT business_days FROM users WHERE id = ?').get(acc) || {}).business_days,
+      feriados_da_loja: all('SELECT day, name, created_by, created_at FROM holidays WHERE account_id = ? ORDER BY day', acc),
+      taxa_do_dinheiro_ao_mes_pct: rateBp == null ? null : rateBp / 100,
       modelos_de_lista: all('SELECT id, name, created_by, created_at, used_at FROM list_templates WHERE account_id = ? ORDER BY id', acc)
         .map((t) => ({ ...t, itens: all('SELECT name, qty, unit, category, note FROM list_template_items WHERE template_id = ? ORDER BY position, id', t.id) })),
       perdas: all(`SELECT store_id, name, unit, qty, reason, unit_cost_cents, value_cents, stock_applied, note, created_by, lost_on, created_at
@@ -345,7 +348,7 @@ function registerGestao(app, ctx) {
     res.send(JSON.stringify(data, null, 2));
   });
 
-  return { suggestionsFor, commentsOf, budgetForQuote, deliveryCount };
+  return { suggestionsFor, commentsOf, budgetForQuote, deliveryCount, agenda };
 }
 
 module.exports = { registerGestao };

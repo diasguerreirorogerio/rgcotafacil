@@ -2,7 +2,8 @@
 
 // Dias úteis para vencimento de boleto: sábado, domingo e feriados nacionais (com os móveis que fecham os bancos:
 // segunda e terça de Carnaval, Sexta-feira Santa e Corpus Christi) passam para o próximo dia útil.
-// Feriados estaduais e municipais não entram: variam de cidade para cidade.
+// Feriados estaduais e municipais variam de cidade para cidade: cada conta cadastra os seus (extra), que valem junto.
+// extra: Map de "AAAA-MM-DD" (só naquele ano) ou "MM-DD" (todo ano) para o nome do feriado.
 
 const two = (n) => String(n).padStart(2, '0');
 const dayOf = (d) => `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())}`;
@@ -55,22 +56,25 @@ function holidays(year) {
 }
 
 /** Nome do motivo para "AAAA-MM-DD" não ser dia útil (sábado, domingo ou o feriado), ou null se for dia útil. */
-function notBusinessReason(day) {
+function notBusinessReason(day, extra = null) {
   const d = new Date(`${day}T12:00:00Z`);
   if (Number.isNaN(d.getTime())) return null;
   const wd = d.getUTCDay();
   if (wd === 6) return 'sábado';
   if (wd === 0) return 'domingo';
-  return holidays(d.getUTCFullYear()).get(day) || null;
+  const national = holidays(d.getUTCFullYear()).get(day);
+  if (national) return national;
+  if (extra && extra.size) return extra.get(day) || extra.get(day.slice(5)) || null;
+  return null;
 }
 
 /** O próprio dia, se for útil, ou o próximo dia útil. */
-function nextBusinessDay(day) {
+function nextBusinessDay(day, extra = null) {
   const d = new Date(`${day}T12:00:00Z`);
   if (Number.isNaN(d.getTime())) return day;
   for (let i = 0; i < 15; i++) {
     const s = dayOf(d);
-    if (!notBusinessReason(s)) return s;
+    if (!notBusinessReason(s, extra)) return s;
     d.setUTCDate(d.getUTCDate() + 1);
   }
   return dayOf(d);

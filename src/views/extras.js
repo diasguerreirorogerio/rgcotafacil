@@ -8,6 +8,7 @@ const { formatBRL: R, formatQty, formatQtyNumber, centsToInput, lineTotal } = re
 const { plural, fmtDate, fmtDateTime, errorBox } = require('./helpers');
 const { ORDER_STATUS } = require('../orders');
 const { PAY_METHODS } = require('./operacao');
+const { fmtQty } = require('../core/consumption');
 
 const brDay = (day) => (day ? `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}` : '');
 const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
@@ -15,18 +16,25 @@ const monthLabel = (m) => `${MONTHS[Number(m.slice(5, 7)) - 1]} de ${m.slice(0, 
 
 // ---------- Reposição ----------
 
-function restockPage({ suggestions, canEdit, storeName = null, error = null }) {
+function restockPage({ suggestions, canEdit, storeName = null, error = null, cover = null, coverDays = [] }) {
   const why = (s) => (s.reason === 'estoque'
     ? `Estoque ${formatQty(s.product.stock_qty, s.product.unit)}, mínimo ${formatQty(s.product.min_qty, s.product.unit)}.`
     : `Comprado a cada ${plural(s.everyDays, 'dia', 'dias')}, mais ou menos. Última compra em ${brDay(s.lastDay)}${s.dueInDays < 0 ? `, ${plural(-s.dueInDays, 'dia', 'dias')} de atraso` : s.dueInDays === 0 ? ', hoje é o dia' : `, faltam ${plural(s.dueInDays, 'dia', 'dias')}`}.`);
   const rows = suggestions.map((s) => html`<div class="ckrow restock">
     <label class="check nm"><input type="checkbox" name="sel" value="${s.product.id}" checked${canEdit ? '' : ' disabled'}> <b>${s.product.name}</b></label>
-    <span class="mute small">${why(s)}</span>
+    <span class="mute small">${why(s)}${s.avg ? ` Consumo de uns ${fmtQty(s.avg.perWeek)} ${s.product.unit} por semana.` : ''}${s.covered ? ` A quantidade cobre ${s.covered} dias${s.product.stock_qty != null ? ', já tirando o estoque' : ''}.` : ''}</span>
     <label>Quantidade (${s.product.unit})<input name="qty[p${s.product.id}]" inputmode="decimal" value="${formatQtyNumber(s.qty)}"${canEdit ? '' : ' disabled'} aria-label="Quantidade de ${s.product.name}"></label>
   </div>`);
   return html`<div class="top"><div><h1>Reposição</h1>
     <p class="mute">O que está acabando, pelo estoque mínimo que você marcou em Produtos ou pelo ritmo das suas compras.</p></div></div>
   ${error ? errorBox(error) : ''}
+  ${suggestions.length && coverDays.length ? html`<form method="get" action="/reposicao" class="inline card">
+    <label class="grow">Quanto comprar<select name="dias">
+      <option value="">A quantidade de costume</option>
+      ${coverDays.map((d) => html`<option value="${d}"${cover === d ? html` selected` : ''}>O suficiente para ${d} dias</option>`)}</select></label>
+    <button class="ghost" type="submit">Recalcular</button>
+    <p class="hint full">Pelo consumo médio das compras dos últimos 4 meses. Produto com menos de 2 compras fica com a quantidade de costume.</p>
+  </form>` : ''}
   <div class="card">
     ${suggestions.length ? html`<form method="post" action="/reposicao" class="stackform">
       ${rows}
@@ -53,7 +61,7 @@ function approvalsPage({ quotes }) {
 
 // ---------- Contas a pagar ----------
 
-function payRow(p, { canEdit, canDelete, today }) {
+function payRow(p, { canEdit, canDelete, today, rowExtra = null }) {
   const late = !p.paid_at && p.due_on < today;
   return html`<div class="sup pay${late ? ' late' : ''}" id="conta-${p.id}">
     <div class="t"><div><b>${p.supplier_name || 'Sem fornecedor'}</b>
@@ -61,6 +69,7 @@ function payRow(p, { canEdit, canDelete, today }) {
       <div class="r"><b>${R(p.amount_cents)}</b><br><span class="small${late ? ' up' : ''}">${p.paid_at ? `pago em ${p.paid_on ? brDay(p.paid_on) : fmtDate(p.paid_at)}${p.paid_method ? ` (${p.paid_method.toLowerCase()})` : ''}` : `vence ${brDay(p.due_on)}`}</span></div></div>
     ${p.note ? html`<p class="hint">${p.note}</p>` : ''}
     ${p.fixed_id ? html`<p class="hint">Conta fixa do mês. <a href="/contas/fixas">Ver contas fixas</a></p>` : ''}
+    ${rowExtra ? rowExtra(p) : ''}
     ${canEdit ? html`<div class="acts">
       ${p.paid_at ? html`<form method="post" action="/contas/${p.id}/desfazer"><button class="sm ghost" type="submit">Desfazer pagamento</button></form>`
         : html`<form method="post" action="/contas/${p.id}/pagar"><button class="sm" type="submit">Marcar como paga hoje</button></form>
@@ -106,9 +115,9 @@ function calendar(month, items, today) {
     ${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'].map((w) => html`<div class="wd" aria-hidden="true">${w}</div>`)}${cells}</div>`;
 }
 
-function payablesPage({ month, prev, next, today, items, monthItems, overdue, week, later, paid, canEdit, canDelete, order = null, error = null, saved = null, values = {}, extraBox = '' }) {
+function payablesPage({ month, prev, next, today, items, monthItems, overdue, week, later, paid, canEdit, canDelete, order = null, error = null, saved = null, values = {}, extraBox = '', rowExtra = null }) {
   const sum = (list) => list.reduce((a, p) => a + p.amount_cents, 0);
-  const opts = { canEdit, canDelete, today };
+  const opts = { canEdit, canDelete, today, rowExtra };
   const section = (title, list, empty) => html`<h2>${title}${list.length ? html` <span class="mute">· ${R(sum(list))}</span>` : ''}</h2>
     ${list.length ? list.map((p) => payRow(p, opts)) : html`<p class="mute">${empty}</p>`}`;
   return html`<div class="top"><div><h1>Contas a pagar</h1>

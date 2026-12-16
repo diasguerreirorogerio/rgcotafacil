@@ -161,7 +161,7 @@ function quoteHeader({ quote, items, invites, offers }, cmp, tab, { now, store =
       <a class="lab" href="/cotacoes">← Cotações</a>
       <h1>${quote.title}</h1>
       <p class="mute">${store ? `${store} · ` : ''}${plural(items.length, 'item', 'itens')} · ${offers.length} de ${invites.length} fornecedores responderam
-        ${quote.status === 'encerrada' ? html` · <b>Encerrada</b>` : ''}${deadlineLine(quote, now)}${quote.approval_requested_at ? html` · <b>Aprovação pedida</b>` : ''}</p>
+        ${quote.status === 'encerrada' ? html` · <b>Encerrada</b>` : ''}${deadlineLine(quote, now)}${quote.need_by ? html` · Receber até ${quote.need_by.slice(8, 10)}/${quote.need_by.slice(5, 7)}` : ''}${quote.approval_requested_at ? html` · <b>Aprovação pedida</b>` : ''}</p>
     </div>
     <div class="read">${read}</div>
   </div>
@@ -262,7 +262,7 @@ function barcodeBox(quote, scanCode) {
 function quoteEdit(data, {
   baseUrl, book, shop, products = [], categories = [], perms = null, recurrence = null, activity = null,
   deadline = { input: '', text: '', passed: false }, scanCode = null, suggestions = [], ratings = new Map(), comments = null, me = null,
-  extraBox = '', statusExtra = '',
+  extraBox = '', statusExtra = '', afterDeadline = '', inviteExtra = null,
 }) {
   const { quote, items, invites } = data;
   const open = quote.status === 'aberta';
@@ -283,17 +283,19 @@ function quoteEdit(data, {
   const sups = invites.map((inv) => {
     const link = `${baseUrl}/c/${inv.token}`;
     const dl = deadline.passed ? '' : deadline.text;
-    const text = inviteText({ shop, title: quote.title, supplierName: inv.name, link, deadline: dl });
-    const remind = !inv.responded_at && canAnswer ? reminderText({ shop, title: quote.title, supplierName: inv.name, link, deadline: dl }) : null;
+    const text = inviteText({ shop, title: quote.title, supplierName: inv.name, link, deadline: dl, needBy: quote.need_by });
+    const remind = !inv.responded_at && canAnswer ? reminderText({ shop, title: quote.title, supplierName: inv.name, link, deadline: dl, needBy: quote.need_by }) : null;
     return html`<div class="sup">
       <div class="t"><div><b>${inv.name}</b><div class="mute small">${inv.phone || 'sem WhatsApp'}</div></div>
-        <span class="badge${inv.responded_at ? ' ok' : ''}">${inv.responded_at ? 'Respondeu' : 'Aguardando'}</span></div>
+        <span class="badge${inv.responded_at ? ' ok' : ''}">${inv.responded_at ? (inv.entered_by ? 'Anotada' : 'Respondeu') : 'Aguardando'}</span></div>
+      ${inv.responded_at && inv.entered_by ? html`<p class="hint">Resposta anotada por ${inv.entered_by}.</p>` : ''}
       <div class="link"><a href="${link}" target="_blank" rel="noopener">${link}</a></div>
       <div class="acts">
         <button class="sm ghost" type="button" data-copy="${text}">Copiar convite</button>
         <a class="btn sm" href="${waLink(inv.phone, text)}" target="_blank" rel="noopener">Enviar pelo WhatsApp</a>
         ${remind ? html`<a class="btn sm ghost" href="${waLink(inv.phone, remind)}" target="_blank" rel="noopener">Lembrar pelo WhatsApp</a>
           <button class="sm ghost" type="button" data-copy="${remind}">Copiar lembrete</button>` : ''}
+        ${inviteExtra ? inviteExtra(inv) : ''}
         <form method="post" action="/cotacoes/${quote.id}/convites/${inv.id}/remover" data-confirm="Tirar ${inv.name} desta cotação? As respostas dele somem.">
           <button class="sm ghost" type="submit">Remover</button></form>
       </div>
@@ -327,6 +329,7 @@ function quoteEdit(data, {
     ${pasteForm(quote)}
     ${itemNotesBox(quote, items, { canEdit: !perms || perms.edit })}
     ${deadlineBox(quote, deadline)}
+    ${afterDeadline}
     <div class="status-box">
       ${open
         ? html`<p class="mute">Enquanto a cotação estiver aberta, os fornecedores podem responder e mudar os preços.
@@ -597,14 +600,14 @@ function orderCard(quote, g, shop, today, { printLink = true, status = '', id = 
   const lines = g.lines.map((l) => ({ ...l, note: l.note ?? (l.item.id != null ? notes[l.item.id] : '') ?? '' }));
   const text = orderText({
     shop, title: quote.title, supplierName: g.offer.name, lines,
-    total: g.total, delivery: g.offer.delivery, payment: g.offer.payment, freight, store,
+    total: g.total, delivery: g.offer.delivery, payment: g.offer.payment, freight, store, needBy: quote.need_by,
   });
   return html`<article class="card order"${id ? html` id="${id}"` : ''}>
     <header><div><span class="lab">Pedido de compra</span><h3>${g.offer.name}</h3><span class="mute small">${g.offer.phone || ''}</span></div>
       <div class="r">${shop}<br>${today}</div></header>
     <table class="stack"><thead><tr><th>Produto</th><th class="n">Qtd</th><th class="n">Preço</th><th class="n">Subtotal</th></tr></thead>
       <tbody>${lines.map((l) => html`<tr><td data-l="Produto">${l.item.name}${l.note ? html`<br><span class="mute small">${l.note}</span>` : ''}${l.item.note ? html`<br><span class="small">Obs.: ${l.item.note}</span>` : ''}</td><td class="n" data-l="Qtd">${formatQty(l.item.qty, l.item.unit)}</td><td class="n" data-l="Preço">${R(l.price)}</td><td class="n" data-l="Subtotal">${R(l.subtotal)}</td></tr>`)}</tbody></table>
-    <div class="meta">${freight ? html`<span>Produtos <b>${R(g.total)}</b></span><span>Frete <b>${R(freight)}</b></span><span>Total com frete <b>${R(g.total + freight)}</b></span>` : html`<span>Total <b>${R(g.total)}</b></span>`}${g.offer.delivery ? html`<span>Entrega <b>${g.offer.delivery}</b></span>` : ''}${g.offer.payment ? html`<span>Pagamento <b>${g.offer.payment}</b></span>` : ''}</div>
+    <div class="meta">${freight ? html`<span>Produtos <b>${R(g.total)}</b></span><span>Frete <b>${R(freight)}</b></span><span>Total com frete <b>${R(g.total + freight)}</b></span>` : html`<span>Total <b>${R(g.total)}</b></span>`}${g.offer.delivery ? html`<span>Entrega <b>${g.offer.delivery}</b></span>` : ''}${g.offer.payment ? html`<span>Pagamento <b>${g.offer.payment}</b></span>` : ''}${quote.need_by ? html`<span>Receber até <b>${quote.need_by.slice(8, 10)}/${quote.need_by.slice(5, 7)}</b></span>` : ''}</div>
     ${g.offer.note ? html`<p class="mute small">Observação do fornecedor: ${g.offer.note}</p>` : ''}
     ${storeDeliveryBox(store)}
     <details${status ? '' : html` open`} class="noprint"><summary>Texto para WhatsApp</summary><pre>${text}</pre>
@@ -738,8 +741,9 @@ function printOrder(data, g, { shop, today, store = null }) {
 
 // ---------- Tela do fornecedor (sem login) ----------
 
-function supplierForm({ invite, items, prices, notes = {} }, { saved, error, closed = null, deadline = '', counter = null, store = null, offers = [] }) {
+function supplierForm({ invite, items, prices, notes = {} }, { saved, error, closed = null, deadline = '', counter = null, store = null, offers = [], staff = null }) {
   const open = !closed;
+  const needBy = invite.need_by ? `${invite.need_by.slice(8, 10)}/${invite.need_by.slice(5, 7)}/${invite.need_by.slice(0, 4)}` : '';
   const itemRow = (it) => {
     const p = prices[it.id];
     return html`<div class="fi">
@@ -754,23 +758,28 @@ function supplierForm({ invite, items, prices, notes = {} }, { saved, error, clo
   const rows = groupByCategory(items).map((g) => html`${g.label ? html`<p class="grp">${g.label}</p>` : ''}${g.rows.map(itemRow)}`);
   const total = items.reduce((a, it) => a + (prices[it.id] != null ? lineTotal(prices[it.id], it.qty) : 0), 0);
   return html`<div class="phone">
-    <h1 class="h2">${invite.shop_name} pede sua cotação</h1>
+    ${staff ? html`<a class="lab" href="${staff.back}">← Voltar para a cotação</a>
+    <h1 class="h2">Anotar a resposta de ${invite.name}</h1>
+    <p class="mute">“${invite.title}” · ${plural(items.length, 'item', 'itens')}. Anote os preços que o fornecedor passou por telefone, mensagem ou papel,
+      por unidade de compra. A resposta fica marcada como anotada por ${staff.by}.${invite.entered_by && invite.entered_by !== staff.by ? ` Da última vez, quem anotou foi ${invite.entered_by}.` : ''}</p>`
+    : html`<h1 class="h2">${invite.shop_name} pede sua cotação</h1>
     <p class="mute">“${invite.title}” · ${plural(items.length, 'item', 'itens')}. Você responde como <b>${invite.name}</b>, sem cadastro.
-      Informe o preço por unidade de compra.</p>
-    ${storeDeliveryBox(store)}
+      Informe o preço por unidade de compra.</p>`}
+    ${needBy ? html`<p class="flash">${staff ? 'A loja precisa receber' : 'Precisamos receber'} até <b>${needBy}</b>.</p>` : ''}
+    ${staff ? '' : storeDeliveryBox(store)}
     ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}
     ${error ? html`<p class="error" role="alert">${error}</p>` : ''}
     ${closed === 'encerrada' ? html`<p class="error">Esta cotação foi encerrada e não aceita mais respostas.</p>` : ''}
     ${closed === 'prazo' ? html`<p class="error">O prazo para responder terminou ${deadline}. Fale com a loja se ainda quiser mandar preços.</p>` : ''}
     ${open && deadline && closed !== 'prazo' && !counter ? html`<p class="flash">Responda até ${deadline}.</p>` : ''}
-    ${counter && open ? html`<div class="counter" role="status"><h2 class="h3">${invite.shop_name} pede um preço melhor</h2>
+    ${counter && open && !staff ? html`<div class="counter" role="status"><h2 class="h3">${invite.shop_name} pede um preço melhor</h2>
       <p>Sua cotação deu ${R(counter.prev_total_cents)}.${counter.target_cents ? html` Para fechar, a loja precisaria chegar em <b>${R(counter.target_cents)}</b>.` : ''}</p>
       ${counter.message ? html`<p class="mute">“${counter.message}”</p>` : ''}
       <p class="mute small">Se puder melhorar, mude os preços abaixo e toque em “Atualizar cotação”. Se não, avise que mantém os preços.</p>
       <form method="post" action="/c/${invite.token}/manter" class="stackform">
         <label>Recado para a loja (opcional)<input name="note" maxlength="300" placeholder="Ex.: esse já é o melhor preço"></label>
         <button class="ghost" type="submit">Manter os preços</button></form></div>` : ''}
-    <form method="post" data-total>
+    <form method="post" data-total${staff ? html` action="${staff.action}"` : ''}>
       ${rows}
       <datalist id="prazos">${PRAZOS.map((p) => html`<option value="${p}">`)}</datalist>
       <datalist id="condicoes">${CONDICOES.map((p) => html`<option value="${p}">`)}</datalist>
@@ -790,7 +799,7 @@ function supplierForm({ invite, items, prices, notes = {} }, { saved, error, clo
       ${supplierOffersFields(offers, open)}
       <label>Observação (opcional)<textarea name="note" maxlength="500" rows="2"${open ? '' : ' disabled'}>${invite.note}</textarea></label>
       <div class="tot"><span>Total da sua cotação</span><b data-tot>${R(total)}</b></div>
-      ${open ? html`<button class="pri wide" type="submit">${invite.responded_at ? 'Atualizar cotação' : 'Enviar cotação'}</button>` : ''}
+      ${open ? html`<button class="pri wide" type="submit">${staff ? 'Salvar a resposta' : invite.responded_at ? 'Atualizar cotação' : 'Enviar cotação'}</button>` : ''}
     </form>
   </div>`;
 }

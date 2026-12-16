@@ -108,13 +108,13 @@ function supplierBalancePage({ suppliers, weeks, overdueTotal, today, totalOpen 
 
 function businessDaysForm({ on, canEdit }) {
   return html`<div class="card" id="dia-util"><h2>Vencimento em dia útil</h2>
-    <p class="mute small">${on ? 'Ligado: as parcelas novas que cairiam em sábado, domingo ou feriado nacional passam para o próximo dia útil.'
+    <p class="mute small">${on ? 'Ligado: as parcelas novas que cairiam em sábado, domingo ou feriado passam para o próximo dia útil.'
       : 'Desligado: as parcelas vencem no dia exato da condição de pagamento, mesmo em fim de semana ou feriado.'}</p>
     ${canEdit ? html`<form method="post" action="/conta/vencimento-dia-util" class="stackform">
       <input type="hidden" name="ligar" value="${on ? '0' : '1'}">
       ${on ? '' : html`<label class="check"><input type="checkbox" name="ajustar" checked> Passar também as contas em aberto que já caem em fim de semana ou feriado</label>`}
       <button class="ghost" type="submit">${on ? 'Desligar' : 'Ligar vencimento em dia útil'}</button></form>` : ''}
-    <p class="hint">Valem os feriados nacionais, com Carnaval, Sexta-feira Santa e Corpus Christi. Feriados da sua cidade ou do estado não entram.</p>
+    <p class="hint">Valem os feriados nacionais, com Carnaval, Sexta-feira Santa e Corpus Christi, e os feriados da sua cidade ou do estado que você cadastrar em <a href="#feriados">Feriados da loja</a>.</p>
   </div>`;
 }
 
