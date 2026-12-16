@@ -31,6 +31,7 @@ const { registerOperacao } = require('./operacao');
 const { registerRotina } = require('./rotina');
 const { registerNegocio } = require('./negocio');
 const { registerControle } = require('./controle');
+const { registerPlanejamento } = require('./planejamento');
 const { parseBonus } = require('./core/bonus');
 const opViews = require('./views/operacao');
 const { html } = require('./views/html');
@@ -581,6 +582,7 @@ function createApp(db, config = {}) {
     receber_off: 'Data para receber tirada.',
     anotada: 'Resposta anotada. Ela já entra na comparação, marcada como anotada por você.',
     taxa: 'Taxa salva. A comparação mostra quanto vale hoje cada proposta, pelo prazo de pagamento.',
+    recebimento: 'Recebimento anotado. Ele aparece em Recebimento de mercadorias.',
   };
   const QUOTE_ERR = {
     prazo: 'Confira a data e a hora do prazo. Ela precisa ser no futuro.',
@@ -598,6 +600,8 @@ function createApp(db, config = {}) {
     modelos: 'Você chegou ao limite de 50 modelos. Apague um que não usa mais em Modelos de lista.',
     arquivar: 'Só dá para arquivar uma cotação encerrada.',
     grupo: 'Escolha um grupo de fornecedores.',
+    recebimento: 'Só dá para anotar o recebimento depois de marcar o pedido como entregue.',
+    temperatura: 'Confira as temperaturas: números de -40 a 40, como 4 ou -18.',
     validade: 'Confira as validades: use uma data e, se preencher, uma quantidade maior que zero.',
     receber: 'Confira a data para receber: ela não pode ser antes de hoje.',
     taxa: 'Confira a taxa: use um número de 0 a 20, como 1,5 para 1,5% ao mês.',
@@ -2109,6 +2113,15 @@ function createApp(db, config = {}) {
   hooks.orderExtra = (req) => bothExtras(earlierOrderExtra(req), controle.orderExtra(req));
   const cardsBefore = hooks.comparisonCards;
   hooks.comparisonCards = (req, cmp) => html`${cardsBefore(req, cmp)}${controle.agreementCard(req, cmp)}`;
+
+  // Décima rodada: encomendas de clientes, recebimento com temperatura, visitas de vendedores, metas com fornecedor, tempo de
+  // resposta, sazonalidade, valor do estoque, comprar antes do aumento, desconto por pagar antes e compras por pessoa.
+  const planejamento = registerPlanejamento(app, {
+    db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks, shopName, createQuote, limitRedirect, addItems,
+  });
+  Object.assign(hooks, { supplierExtra: planejamento.supplierExtra, todayLinks: planejamento.todayLinks, payablesMore: planejamento.payablesMore });
+  const orderExtraBefore = hooks.orderExtra;
+  hooks.orderExtra = (req) => bothExtras(orderExtraBefore(req), planejamento.orderExtra(req));
 
   app.use(notFound);
   // eslint-disable-next-line no-unused-vars

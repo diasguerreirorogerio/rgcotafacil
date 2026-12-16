@@ -352,6 +352,14 @@ function registerGestao(app, ctx) {
       vendas_do_dia: all('SELECT store_id, day, amount_cents, note, created_by, updated_at FROM daily_sales WHERE account_id = ? ORDER BY day, store_id', acc),
       documentos_de_fornecedores: all(`SELECT supplier_id, name, valid_until, note, created_by, created_at FROM supplier_docs
         WHERE account_id = ? ORDER BY id`, acc),
+      encomendas_de_clientes: all(`SELECT id, store_id, customer, phone, name, qty, unit, price_cents, deposit_cents, needed_by, note, status, created_by,
+        created_at, arrived_at, closed_at FROM customer_orders WHERE account_id = ? ORDER BY id`, acc),
+      recebimentos: all(`SELECT order_id, cold_temp, frozen_temp, vehicle_ok, packaging_ok, driver, note, problems, received_by, created_at FROM order_receipts
+        WHERE account_id = ? ORDER BY id`, acc),
+      visitas_de_vendedores: all(`SELECT supplier_id, store_id, day, contact, note, next_on, created_by, created_at FROM supplier_visits
+        WHERE account_id = ? ORDER BY day, id`, acc),
+      metas_com_fornecedores: all(`SELECT supplier_id, starts_on, ends_on, target_cents, reward, created_by, created_at FROM supplier_targets
+        WHERE account_id = ? ORDER BY id`, acc),
       atividade: all('SELECT created_at, user_name, store_id, quote_id, action, detail FROM activity WHERE account_id = ? ORDER BY id DESC LIMIT 5000', acc),
     };
     logActivity(db, { user: req.user, accountId: acc, storeId: null, action: 'dados_exportados' });

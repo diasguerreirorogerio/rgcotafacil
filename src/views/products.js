@@ -32,6 +32,7 @@ function productsPage({ products, categories = [], inactive = [], saved = null }
     <p class="mute">Tudo o que você já pôs numa cotação fica aqui. Na lista de uma cotação, é só marcar os produtos em vez de digitar de novo.</p></div>
     <div class="acts end"><a class="btn sm ghost" href="/produtos/importar">Importar planilha</a><a class="btn sm ghost" href="/validades">Validades</a>
       <a class="btn sm ghost" href="/contagem">Contagem de estoque</a><a class="btn sm ghost" href="/perdas">Perdas e quebras</a>
+      <a class="btn sm ghost" href="/valor-estoque">Valor do estoque</a><a class="btn sm ghost" href="/antes-do-aumento">Antes do aumento</a>
       <a class="btn sm ghost" href="/produtos/preferidos">Fornecedor preferido</a><a class="btn sm ghost" href="/produtos/validade-minima">Validade mínima</a>
       <a class="btn sm ghost" href="/concorrencia">Preço da concorrência</a></div></div>
   ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}

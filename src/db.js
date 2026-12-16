@@ -807,6 +807,80 @@ const MIGRATIONS = [
   );
   CREATE INDEX idx_supplier_docs_account ON supplier_docs(account_id, valid_until);
   `,
+  // 16: encomendas de clientes, recebimento com temperatura, visitas de vendedores, metas com fornecedor e desconto por pagar antes.
+  // Só acrescenta colunas e tabelas: nada do que já existe muda de valor.
+  `
+  ALTER TABLE users ADD COLUMN cold_max REAL NOT NULL DEFAULT 7;
+  ALTER TABLE users ADD COLUMN frozen_max REAL NOT NULL DEFAULT -12;
+  ALTER TABLE payables ADD COLUMN early_discount_cents INTEGER CHECK (early_discount_cents > 0);
+  ALTER TABLE payables ADD COLUMN early_until TEXT;
+  ALTER TABLE payables ADD COLUMN early_used_cents INTEGER;
+
+  CREATE TABLE customer_orders (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE CASCADE,
+    customer TEXT NOT NULL,
+    phone TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL,
+    qty REAL NOT NULL CHECK (qty > 0),
+    unit TEXT NOT NULL DEFAULT 'unidade',
+    price_cents INTEGER CHECK (price_cents >= 0),
+    deposit_cents INTEGER NOT NULL DEFAULT 0 CHECK (deposit_cents >= 0),
+    needed_by TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'aberta' CHECK (status IN ('aberta', 'pedida', 'chegou', 'entregue', 'cancelada')),
+    note_id INTEGER REFERENCES shopping_notes(id) ON DELETE SET NULL,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    arrived_at TEXT,
+    closed_at TEXT
+  );
+  CREATE INDEX idx_customer_orders_account ON customer_orders(account_id, status);
+
+  CREATE TABLE order_receipts (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id) ON DELETE CASCADE,
+    cold_temp REAL,
+    frozen_temp REAL,
+    vehicle_ok INTEGER CHECK (vehicle_ok IN (0, 1)),
+    packaging_ok INTEGER CHECK (packaging_ok IN (0, 1)),
+    driver TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    problems TEXT NOT NULL DEFAULT '',
+    received_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_order_receipts_account ON order_receipts(account_id, created_at);
+
+  CREATE TABLE supplier_visits (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    contact TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    next_on TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_supplier_visits_account ON supplier_visits(account_id, supplier_id, day);
+
+  CREATE TABLE supplier_targets (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+    starts_on TEXT NOT NULL,
+    ends_on TEXT NOT NULL,
+    target_cents INTEGER NOT NULL CHECK (target_cents > 0),
+    reward TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_supplier_targets_account ON supplier_targets(account_id, ends_on);
+  `,
 ];
 
 function openDb(file) {
