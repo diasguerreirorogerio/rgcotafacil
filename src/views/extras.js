@@ -123,7 +123,8 @@ function payablesPage({ month, prev, next, today, items, monthItems, overdue, we
   return html`<div class="top"><div><h1>Contas a pagar</h1>
     <p class="mute">As parcelas entram aqui quando um pedido é marcado como enviado, pela condição de pagamento que o fornecedor informou.</p></div>
     <div class="acts end"><a class="btn sm ghost" href="/contas/fixas">Contas fixas</a><a class="btn sm ghost" href="/contas/pagamentos">Pagamentos do mês</a>
-      <a class="btn sm ghost" href="/contas/fornecedores">Saldo por fornecedor</a><a class="btn sm ghost" href="/contas.csv">Baixar em planilha (CSV)</a></div></div>
+      <a class="btn sm ghost" href="/contas/fornecedores">Saldo por fornecedor</a><a class="btn sm ghost" href="/contas.csv">Baixar em planilha (CSV)</a>
+      <a class="btn sm ghost" href="/contas/extrato">Conferir extrato do banco</a><a class="btn sm ghost" href="/creditos">Créditos</a></div></div>
   ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}
   ${error ? errorBox(error) : ''}
   ${order ? html`<div class="card"><h2>Parcelas do pedido para ${order.supplier}</h2>${items.length ? items.map((p) => payRow(p, opts)) : html`<p class="mute">Este pedido não tem parcelas lançadas. Pedidos enviados antes desta versão não geram parcelas sozinhos: lance à mão abaixo.</p>`}

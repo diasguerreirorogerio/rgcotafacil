@@ -29,6 +29,8 @@ const { registerLoja } = require('./loja');
 const { registerCompras } = require('./compras');
 const { registerOperacao } = require('./operacao');
 const { registerRotina } = require('./rotina');
+const { registerNegocio } = require('./negocio');
+const { parseBonus } = require('./core/bonus');
 const opViews = require('./views/operacao');
 const { html } = require('./views/html');
 const { parseNfe, NfeError } = require('./core/nfe');
@@ -556,6 +558,9 @@ function createApp(db, config = {}) {
     frete: 'Frete e pedido mínimo salvos.',
     divisao: 'Pronto: a escolha agora é a divisão mais barata com o frete.',
     codigo: 'Produto adicionado pelo código de barras.',
+    bonificacao: 'Pronto: a escolha agora segue o menor preço por unidade contando a bonificação.',
+    preferidos: 'Pronto: os itens agora são comprados dos fornecedores preferidos, onde eles deram preço.',
+    direto: 'Pedido direto criado, com os preços anotados. Confira e marque como enviado quando mandar ao fornecedor.',
     recorrencia: 'Repetição automática ligada. A cotação nova aparece na lista no dia marcado, pronta para você mandar.',
     recorrencia_off: 'Repetição automática desligada.',
     faltas: (n) => `Cotação criada com ${n === 1 ? '1 item' : `${n} itens`} da lista de faltas. Confira as quantidades e chame os fornecedores.`,
@@ -1504,14 +1509,18 @@ function createApp(db, config = {}) {
     const imp = req.note;
     if (imp.status === 'importada') {
       const rows = db.prepare('SELECT * FROM price_history WHERE nfe_id = ? ORDER BY id').all(imp.id);
-      return send(res, { title: `Nota ${imp.number}`, user: req.user, body: [v.noteDone({ imp, rows }), loja.noteCheck(req, imp)] });
+      return send(res, { title: `Nota ${imp.number}`, user: req.user, body: [v.noteDone({ imp, rows }), hooks.noteExtra(req, imp), loja.noteCheck(req, imp)] });
     }
     const products = listProducts(db, req.user.account_id, 2000);
     const suppliers = db.prepare('SELECT id, name FROM suppliers WHERE user_id = ? ORDER BY name').all(req.user.account_id);
-    const lines = imp.items.map((line) => ({ ...line, suggestion: nfeImport.suggestProduct(products, line) }));
+    // Com ?custo=real o preço já vem com IPI, ICMS-ST, frete e outras despesas da nota rateados em cada item.
+    const real = req.query.custo === 'real';
+    const lines = imp.items.map((line) => ({
+      ...line, suggestion: nfeImport.suggestProduct(products, line), priceCents: real && line.realUnitCents != null ? line.realUnitCents : line.unitCents,
+    }));
     send(res, {
       title: `Conferir nota ${imp.number}`, user: req.user,
-      body: [v.notePreview({
+      body: [hooks.noteExtra(req, imp), v.notePreview({
         imp, lines, products, suppliers, supplierMatch: nfeImport.suggestSupplier(suppliers, imp.supplier_name),
         categories: categoryChoices(usedCategories(db, req.user.account_id)),
       }), loja.noteCheck(req, imp)],
@@ -1978,14 +1987,16 @@ function createApp(db, config = {}) {
     }
     // Marca ou observação de cada item (opcional) e até quando os preços valem.
     const obs = body.obs && typeof body.obs === 'object' ? body.obs : {};
+    // Unidades grátis de cada item (bonificação), opcional.
+    const bonus = body.bonus && typeof body.bonus === 'object' ? body.bonus : {};
     const validRaw = String(body.valid_until ?? '').trim();
     const validUntil = isDay(validRaw) ? validRaw : null;
     // Preços de antes, para guardar o que mudou quando o fornecedor altera uma resposta já dada.
     const before = new Map(db.prepare('SELECT item_id, price_cents FROM prices WHERE invite_id = ?').all(invite.id).map((r) => [r.item_id, r.price_cents]));
     db.transaction(() => {
       db.prepare('DELETE FROM prices WHERE invite_id = ?').run(invite.id);
-      const ins = db.prepare('INSERT INTO prices (invite_id, item_id, price_cents, note) VALUES (?, ?, ?, ?)');
-      for (const [itemId, cents] of Object.entries(prices)) ins.run(invite.id, Number(itemId), cents, clean(obs[`i${itemId}`], 80));
+      const ins = db.prepare('INSERT INTO prices (invite_id, item_id, price_cents, note, bonus_qty) VALUES (?, ?, ?, ?, ?)');
+      for (const [itemId, cents] of Object.entries(prices)) ins.run(invite.id, Number(itemId), cents, clean(obs[`i${itemId}`], 80), parseBonus(bonus[`i${itemId}`]));
       db.prepare(`UPDATE invites SET delivery = ?, payment = ?, note = ?, entered_by = ?, responded_at = datetime('now') WHERE id = ?`)
         .run(clean(body.delivery, 60), clean(body.payment, 60), clean(body.note, 500), enteredBy, invite.id);
       if ('valid_until' in body) db.prepare('UPDATE invites SET valid_until = ? WHERE id = ?').run(validUntil, invite.id);
@@ -2059,6 +2070,17 @@ function createApp(db, config = {}) {
     db, cfg, send, v, repo, needLogin, loadQuote, notFound, forbidden, log, back, clean, logActivity, hooks, saveAnswer,
     storeInfo: (id) => loja.storeInfo(id), shopName, counters: () => ({ extras, gestao, loja }),
   }));
+
+  // Oitava rodada: bonificação, fornecedor preferido, retorno para quem não ganhou, pedido direto, duplicatas e custo com
+  // impostos da NF-e, créditos com fornecedores, conferir o extrato do banco, indicadores e vasilhames.
+  const negocio = registerNegocio(app, {
+    db, cfg, send, repo, needLogin, loadQuote, notFound, forbidden, log, back, clean, logActivity, hooks, saveAnswer,
+    createQuote, limitRedirect, addItems, shopName,
+  });
+  Object.assign(hooks, { payablesMore: negocio.payablesMore, supplierExtra: negocio.supplierExtra });
+  const earlierCards = hooks.comparisonCards;
+  hooks.comparisonCards = (req, cmp) => html`${earlierCards ? earlierCards(req, cmp) : ''}${negocio.comparisonCards(req, cmp)}`;
+  hooks.noteExtra = negocio.noteExtra;
 
   app.use(notFound);
   // eslint-disable-next-line no-unused-vars

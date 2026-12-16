@@ -49,7 +49,8 @@ function issuedAt(ide) {
 
 /**
  * Devolve { key, number, series, issuedAt, supplier: { name, doc }, totalCents, items: [...] }.
- * Cada item: { code, ean, name, qty, unitRaw, unit, unitCents, totalCents }. O preço por unidade já tira o desconto da linha.
+ * Cada item: { code, ean, name, qty, unitRaw, unit, unitCents, totalCents, extraCents, realUnitCents }. O preço por unidade já tira o
+ * desconto da linha; realUnitCents soma IPI, ST, frete, seguro e outras despesas da linha. dups: [{ number, dueOn, cents }].
  * Lança NfeError com uma mensagem para mostrar na tela quando o texto não é uma NF-e.
  */
 function parseNfe(xml) {
@@ -81,6 +82,10 @@ function parseNfe(xml) {
     const net = Math.max(gross - vDesc, 0);
     const unitCents = Math.round((vDesc ? net / qty : (vUn != null ? vUn : gross / qty)) * 100);
     const ean = text(prod, 'cEAN');
+    // Custo com impostos e despesas da linha: IPI, ICMS-ST e FCP-ST (no bloco de impostos), frete, seguro e outras despesas.
+    const tax = tag(m[1], 'imposto') || '';
+    const extras = (num(tag(tax, 'IPI') || '', 'vIPI') || 0) + (num(tax, 'vICMSST') || 0) + (num(tax, 'vFCPST') || 0)
+      + (num(prod, 'vFrete') || 0) + (num(prod, 'vSeg') || 0) + (num(prod, 'vOutro') || 0);
     items.push({
       code: text(prod, 'cProd').slice(0, 60),
       ean: /^\d{8,14}$/.test(ean) ? ean : '',
@@ -90,12 +95,26 @@ function parseNfe(xml) {
       unit: unitFromNfe(text(prod, 'uCom')),
       unitCents,
       totalCents: Math.round(net * 100),
+      extraCents: Math.round(extras * 100),
+      realUnitCents: Math.round(((net + extras) / qty) * 100),
     });
   }
   if (!items.length) throw new NfeError('A nota não tem nenhum produto que dê para ler.');
   const totalNf = num(tag(inf, 'ICMSTot') || '', 'vNF');
   const when = issuedAt(ide);
   if (!when) throw new NfeError('Não achamos a data de emissão da nota.');
+  // Duplicatas (parcelas a pagar que a nota traz em <cobr>), na ordem do vencimento.
+  const dups = [];
+  const cobr = tag(inf, 'cobr') || '';
+  const reDup = /<dup\b[^>]*>([\s\S]*?)<\/dup>/g;
+  let d;
+  while ((d = reDup.exec(cobr)) && dups.length < 60) {
+    const dueOn = text(d[1], 'dVenc');
+    const value = num(d[1], 'vDup');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dueOn) || !(value > 0)) continue;
+    dups.push({ number: text(d[1], 'nDup').slice(0, 20), dueOn, cents: Math.round(value * 100) });
+  }
+  dups.sort((a, b) => a.dueOn.localeCompare(b.dueOn));
   return {
     key: idAttr ? idAttr[1] : '',
     number: text(ide, 'nNF').slice(0, 20),
@@ -107,6 +126,7 @@ function parseNfe(xml) {
     },
     totalCents: totalNf != null ? Math.round(totalNf * 100) : items.reduce((a, it) => a + it.totalCents, 0),
     items,
+    dups,
   };
 }
 

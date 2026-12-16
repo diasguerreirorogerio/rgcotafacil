@@ -92,6 +92,17 @@ const ACTION_TEXT = {
   cotacao_agenda: 'criou uma cotação pelo dia de pedido do fornecedor',
   cotacao_faltou: 'criou uma cotação com o que faltou na entrega',
   produtos_importados: 'importou produtos de uma planilha',
+  escolha_bonificacao: 'escolheu os preços pela bonificação',
+  escolha_preferidos: 'escolheu os fornecedores preferidos na comparação',
+  preferidos_salvos: 'mudou os fornecedores preferidos dos produtos',
+  pedido_direto: 'criou um pedido direto, sem cotação',
+  duplicatas_lancadas: 'lançou as duplicatas de uma nota em A pagar',
+  credito_lancado: 'anotou um crédito com fornecedor',
+  credito_usado: 'usou um crédito com fornecedor numa conta',
+  credito_apagado: 'apagou um crédito com fornecedor',
+  extrato_conferido: 'deu baixa em contas pelo extrato do banco',
+  vasilhame_anotado: 'anotou vasilhames recebidos ou devolvidos',
+  vasilhame_apagado: 'apagou um registro de vasilhames',
 };
 
 /** user: { id, name, account_id }. detail: texto curto que completa a ação. */

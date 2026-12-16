@@ -570,3 +570,14 @@ table.sheet td.blank { min-width: 120px; height: 28px; }
 table.sheet tr.grp td { background: var(--bg); }
 .folha .lines p { margin: 10px 0; }
 @media print { table.sheet th, table.sheet td { border-color: #000; } .folha { border: 0; } }
+
+/* Oitava rodada: bonificação, retorno para os fornecedores e quadros que abrem e fecham. */
+details.card > summary { cursor: pointer; list-style: none; }
+details.card > summary h2 { display: inline; }
+details.card > summary::before { content: "▸ "; color: var(--muted); }
+details.card[open] > summary::before { content: "▾ "; }
+tr.best td { background: var(--ok-soft); }
+.feedback { margin-top: 14px; }
+.feedback h3 { margin: 0 0 6px; font-size: 15px; }
+.feedback textarea { width: 100%; min-height: 110px; font-size: 14px; }
+input.bonus { margin-top: 4px; }

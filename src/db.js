@@ -700,6 +700,48 @@ const MIGRATIONS = [
     UNIQUE (account_id, day)
   );
   `,
+  // 14: bonificação na resposta do fornecedor, fornecedor preferido do produto, pedido direto, duplicatas da NF-e em A pagar,
+  // créditos com fornecedores e vasilhames emprestados. Só acrescenta colunas e tabelas: nada do que já existe muda de valor.
+  `
+  ALTER TABLE prices ADD COLUMN bonus_qty REAL;
+  ALTER TABLE products ADD COLUMN preferred_supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL;
+  ALTER TABLE quotes ADD COLUMN direct INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE nfe_imports ADD COLUMN dups_json TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE payables ADD COLUMN nfe_id INTEGER REFERENCES nfe_imports(id) ON DELETE SET NULL;
+
+  CREATE TABLE supplier_credits (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
+    supplier_name TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    reason TEXT NOT NULL DEFAULT '',
+    issue_id INTEGER REFERENCES delivery_issues(id) ON DELETE SET NULL,
+    order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    used_at TEXT,
+    used_by TEXT NOT NULL DEFAULT '',
+    payable_id INTEGER REFERENCES payables(id) ON DELETE SET NULL
+  );
+  CREATE INDEX idx_supplier_credits_account ON supplier_credits(account_id, used_at);
+
+  CREATE TABLE container_moves (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    qty INTEGER NOT NULL CHECK (qty != 0),
+    unit_cents INTEGER CHECK (unit_cents >= 0),
+    day TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_container_moves_account ON container_moves(account_id, supplier_id);
+  `,
 ];
 
 function openDb(file) {

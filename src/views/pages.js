@@ -105,7 +105,8 @@ function quotesList({
       ${expiring ? html`<a class="btn sm ghost" href="/validades">Validades <em class="dot" aria-label="${plural(expiring, 'lote vencido ou vencendo em 7 dias', 'lotes vencidos ou vencendo em 7 dias')}">${expiring}</em></a>` : ''}
       ${ordersToday ? html`<a class="btn sm ghost" href="/agenda-pedidos">Pedidos de hoje <em class="dot" aria-label="${plural(ordersToday, 'fornecedor para pedir hoje', 'fornecedores para pedir hoje')}">${ordersToday}</em></a>` : ''}
       <a class="btn sm ghost" href="/modelos">Modelos</a>
-      <a class="btn sm ghost" href="/recorrencias">Recorrentes</a></div></div>
+      <a class="btn sm ghost" href="/recorrencias">Recorrentes</a>
+      <a class="btn sm ghost" href="/pedido-direto">Pedido direto</a></div></div>
   <div class="grid2">
     <div class="card">
       ${archived ? html`<p class="mute">Cotações arquivadas: saem da lista principal, mas continuam no histórico, nos relatórios e na busca. <a href="/cotacoes">Voltar para a lista</a></p>` : ''}
@@ -741,7 +742,7 @@ function printOrder(data, g, { shop, today, store = null }) {
 
 // ---------- Tela do fornecedor (sem login) ----------
 
-function supplierForm({ invite, items, prices, notes = {} }, { saved, error, closed = null, deadline = '', counter = null, store = null, offers = [], staff = null }) {
+function supplierForm({ invite, items, prices, notes = {}, bonus = {} }, { saved, error, closed = null, deadline = '', counter = null, store = null, offers = [], staff = null }) {
   const open = !closed;
   const needBy = invite.need_by ? `${invite.need_by.slice(8, 10)}/${invite.need_by.slice(5, 7)}/${invite.need_by.slice(0, 4)}` : '';
   const itemRow = (it) => {
@@ -753,6 +754,8 @@ function supplierForm({ invite, items, prices, notes = {} }, { saved, error, clo
       <div class="sub" data-sub>${p != null ? `${R(lineTotal(p, it.qty))} no total` : 'Deixe em branco se não tiver'}</div>
       <input class="obs" name="obs[i${it.id}]" maxlength="80" value="${notes[it.id] || ''}" placeholder="Marca ou observação (opcional)"
         aria-label="Marca ou observação de ${it.name}"${open ? '' : ' disabled'}>
+      <input class="obs bonus" name="bonus[i${it.id}]" inputmode="decimal" maxlength="9" value="${bonus[it.id] ? String(bonus[it.id]).replace('.', ',') : ''}"
+        placeholder="Bonificação: quantos vão grátis (opcional)" aria-label="Bonificação de ${it.name}: quantos ${it.unit} vão de graça"${open ? '' : ' disabled'}>
     </div>`;
   };
   const rows = groupByCategory(items).map((g) => html`${g.label ? html`<p class="grp">${g.label}</p>` : ''}${g.rows.map(itemRow)}`);
@@ -840,7 +843,8 @@ function suppliersBook({ suppliers, ratings = new Map(), baseUrl = '', shop = ''
   return html`<div class="top"><div><h1>Fornecedores</h1><p class="mute">Os fornecedores que você já chamou ficam aqui para as próximas cotações.
     A avaliação vem dos pedidos que você conferiu: nota, entrega no prazo e itens que faltaram.</p></div>
     <div class="acts end"><a class="btn sm ghost" href="/grupos">Grupos</a><a class="btn sm ghost" href="/agenda-pedidos">Agenda de pedidos</a>
-      <a class="btn sm ghost" href="/desempenho">Desempenho</a></div></div>
+      <a class="btn sm ghost" href="/desempenho">Desempenho</a><a class="btn sm ghost" href="/vasilhames">Vasilhames</a>
+      <a class="btn sm ghost" href="/creditos">Créditos</a></div></div>
   <div class="grid2">
     <div class="card">
       ${active.length ? active.map((s) => supplierRow(s, ratings, { baseUrl, shop, canEdit })) : html`<p class="mute">Nenhum fornecedor ainda.</p>`}
@@ -1003,6 +1007,8 @@ function accountPage({ user, account, saved, mailOn = false, error = null }) {
         <li><a href="/orcamento">Orçamento por categoria</a></li>
         <li><a href="/inflacao">Inflação da loja</a> · <a href="/curva-abc">Curva ABC</a></li>
         <li><a href="/perdas">Perdas e quebras</a> · <a href="/contagem">Contagem de estoque</a></li>
+        <li><a href="/indicadores">Indicadores de compras</a> · <a href="/pedido-direto">Pedido direto</a></li>
+        <li><a href="/creditos">Créditos com fornecedores</a> · <a href="/vasilhames">Vasilhames</a></li>
         ${perms.seeLog ? html`<li><a href="/atividade">Registro de atividade</a></li>` : ''}
         ${owner ? html`<li><a href="/conta/exportar">Baixar todos os dados da conta (JSON)</a></li>` : ''}
       </ul>

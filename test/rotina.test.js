@@ -471,7 +471,7 @@ test('migração 13: um banco da versão do servidor (10) passa pela 11, 12 e 13
 
     const db = openDb(file);
     assert.equal(db.pragma('user_version', { simple: true }), MIGRATIONS.length);
-    assert.equal(MIGRATIONS.length, 13);
+    assert.ok(MIGRATIONS.length >= 13);
     assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
     assert.deepEqual(db.pragma('foreign_key_check'), []);
     for (const [name, rows] of before) {
