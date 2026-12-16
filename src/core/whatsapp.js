@@ -35,10 +35,14 @@ function reminderText({ shop, title, supplierName, link, deadline }) {
     + `. Ainda não recebemos seus preços. Dá para responder por este link, sem cadastro: ${link}`;
 }
 
-/** Texto do pedido de compra para mandar ao fornecedor. lines: [{ item, price, subtotal, note? }] (note: marca que o fornecedor deu) */
+/**
+ * Texto do pedido de compra para mandar ao fornecedor. lines: [{ item, price, subtotal, note? }]
+ * (note: marca que o fornecedor deu; item.note: o que a loja pediu sobre o item, como "validade longa").
+ */
 function orderText({ shop, title, supplierName, lines, total, delivery, payment, freight = 0, store = null }) {
   const body = lines
-    .map(({ item, price, subtotal, note }) => `• ${formatQty(item.qty, item.unit)} de ${item.name}${note ? ` (${note})` : ''}, a ${formatBRL(price)} (${formatBRL(subtotal)})`)
+    .map(({ item, price, subtotal, note }) => `• ${formatQty(item.qty, item.unit)} de ${item.name}${note ? ` (${note})` : ''}, a ${formatBRL(price)} (${formatBRL(subtotal)})`
+      + (item.note ? `\n  Obs.: ${item.note}` : ''))
     .join('\n');
   const terms = [delivery && `Entrega: ${delivery}`, payment && `Pagamento: ${payment}`].filter(Boolean).join(' · ');
   return `Olá, ${supplierName}! Aqui é do ${shop}.\n`

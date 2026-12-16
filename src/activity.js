@@ -62,6 +62,18 @@ const ACTION_TEXT = {
   aparelhos_desconectados: 'desconectou os outros aparelhos',
   equipe_desconectada: 'desconectou uma pessoa da equipe de todos os aparelhos',
   loja_entrega: 'mudou os dados de entrega da loja',
+  obs_itens: 'mudou as observações dos itens para os fornecedores',
+  modelo_salvo: 'salvou uma lista como modelo',
+  modelo_alterado: 'mudou um modelo de lista',
+  modelo_apagado: 'apagou um modelo de lista',
+  cotacao_modelo: 'criou uma cotação com um modelo de lista',
+  perda_registrada: 'anotou uma perda',
+  perda_apagada: 'apagou uma perda',
+  estoque_contado: 'fez uma contagem de estoque',
+  pedido_sem_nota: 'marcou um pedido como comprado sem nota',
+  pedido_espera_nota: 'voltou a esperar a nota de um pedido',
+  dia_util_ligado: 'ligou o vencimento em dia útil',
+  dia_util_desligado: 'desligou o vencimento em dia útil',
 };
 
 /** user: { id, name, account_id }. detail: texto curto que completa a ação. */

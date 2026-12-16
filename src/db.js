@@ -523,6 +523,94 @@ const MIGRATIONS = [
     PRIMARY KEY (user_id, day)
   );
   `,
+  // 11: modelos de lista, observação do item para o fornecedor, perdas e quebras, contagem de estoque, mudanças de preço
+  // do fornecedor, pedido dispensado de nota fiscal e vencimento em dia útil. Só acrescenta colunas e tabelas: nada do que
+  // já existe muda de valor (o vencimento em dia útil começa desligado).
+  `
+  ALTER TABLE items ADD COLUMN note TEXT NOT NULL DEFAULT '';
+  ALTER TABLE order_lines ADD COLUMN item_note TEXT NOT NULL DEFAULT '';
+
+  CREATE TABLE list_templates (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    used_at TEXT
+  );
+  CREATE INDEX idx_templates_account ON list_templates(account_id);
+  CREATE TABLE list_template_items (
+    id INTEGER PRIMARY KEY,
+    template_id INTEGER NOT NULL REFERENCES list_templates(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    qty REAL NOT NULL CHECK (qty > 0),
+    unit TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    position INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX idx_template_items ON list_template_items(template_id);
+
+  CREATE TABLE losses (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    item_key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL,
+    qty REAL NOT NULL CHECK (qty > 0),
+    reason TEXT NOT NULL,
+    unit_cost_cents INTEGER,
+    value_cents INTEGER NOT NULL DEFAULT 0,
+    stock_applied REAL NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_by_id INTEGER,
+    lost_on TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_losses_account ON losses(account_id, lost_on);
+
+  CREATE TABLE stock_counts (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    counted_by TEXT NOT NULL DEFAULT '',
+    lines INTEGER NOT NULL DEFAULT 0,
+    diffs INTEGER NOT NULL DEFAULT 0,
+    diff_value_cents INTEGER NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_stock_counts_account ON stock_counts(account_id, id);
+  CREATE TABLE stock_count_lines (
+    id INTEGER PRIMARY KEY,
+    count_id INTEGER NOT NULL REFERENCES stock_counts(id) ON DELETE CASCADE,
+    product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL,
+    before_qty REAL,
+    counted_qty REAL NOT NULL,
+    unit_cost_cents INTEGER
+  );
+  CREATE INDEX idx_stock_count_lines ON stock_count_lines(count_id);
+
+  CREATE TABLE price_changes (
+    id INTEGER PRIMARY KEY,
+    invite_id INTEGER NOT NULL REFERENCES invites(id) ON DELETE CASCADE,
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    old_cents INTEGER NOT NULL,
+    new_cents INTEGER,
+    changed_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_price_changes_invite ON price_changes(invite_id);
+
+  ALTER TABLE orders ADD COLUMN invoice_waived_at TEXT;
+  ALTER TABLE orders ADD COLUMN invoice_waived_by TEXT NOT NULL DEFAULT '';
+
+  ALTER TABLE users ADD COLUMN business_days INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 function openDb(file) {

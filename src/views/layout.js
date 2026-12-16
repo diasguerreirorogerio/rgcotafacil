@@ -30,12 +30,12 @@ const ICONS = {
 const icon = (name) => raw(`<svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`);
 
 const NAV = [
-  ['cotacoes', '/cotacoes', 'Cotações', ['/cotacoes', '/recorrencias', '/reposicao', '/aprovacoes', '/entregas', '/faltas', '/ocorrencias']],
-  ['produtos', '/produtos', 'Produtos', ['/produtos', '/precos-venda', '/etiquetas']],
+  ['cotacoes', '/cotacoes', 'Cotações', ['/cotacoes', '/recorrencias', '/reposicao', '/aprovacoes', '/entregas', '/faltas', '/ocorrencias', '/modelos']],
+  ['produtos', '/produtos', 'Produtos', ['/produtos', '/precos-venda', '/etiquetas', '/perdas', '/contagem']],
   ['fornecedores', '/fornecedores', 'Fornecedores', ['/fornecedores']],
-  ['historico', '/historico', 'Histórico', ['/historico', '/notas']],
+  ['historico', '/historico', 'Histórico', ['/historico', '/notas', '/pedidos-sem-nota']],
   ['economia', '/economia', 'Economia', ['/economia']],
-  ['relatorios', '/relatorios', 'Relatórios', ['/relatorios', '/orcamento']],
+  ['relatorios', '/relatorios', 'Relatórios', ['/relatorios', '/orcamento', '/inflacao', '/curva-abc']],
   ['contas', '/contas', 'A pagar', ['/contas']],
   ['conta', '/conta', 'Conta', ['/conta', '/planos', '/equipe', '/lojas', '/atividade']],
 ];

@@ -98,14 +98,14 @@ function calendar(month, items, today) {
     ${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'].map((w) => html`<div class="wd" aria-hidden="true">${w}</div>`)}${cells}</div>`;
 }
 
-function payablesPage({ month, prev, next, today, items, monthItems, overdue, week, later, paid, canEdit, canDelete, order = null, error = null, saved = null, values = {} }) {
+function payablesPage({ month, prev, next, today, items, monthItems, overdue, week, later, paid, canEdit, canDelete, order = null, error = null, saved = null, values = {}, extraBox = '' }) {
   const sum = (list) => list.reduce((a, p) => a + p.amount_cents, 0);
   const opts = { canEdit, canDelete, today };
   const section = (title, list, empty) => html`<h2>${title}${list.length ? html` <span class="mute">· ${R(sum(list))}</span>` : ''}</h2>
     ${list.length ? list.map((p) => payRow(p, opts)) : html`<p class="mute">${empty}</p>`}`;
   return html`<div class="top"><div><h1>Contas a pagar</h1>
     <p class="mute">As parcelas entram aqui quando um pedido é marcado como enviado, pela condição de pagamento que o fornecedor informou.</p></div>
-    <div class="acts end"><a class="btn sm ghost" href="/contas.csv">Baixar em planilha (CSV)</a></div></div>
+    <div class="acts end"><a class="btn sm ghost" href="/contas/fornecedores">Saldo por fornecedor</a><a class="btn sm ghost" href="/contas.csv">Baixar em planilha (CSV)</a></div></div>
   ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}
   ${error ? errorBox(error) : ''}
   ${order ? html`<div class="card"><h2>Parcelas do pedido para ${order.supplier}</h2>${items.length ? items.map((p) => payRow(p, opts)) : html`<p class="mute">Este pedido não tem parcelas lançadas. Pedidos enviados antes desta versão não geram parcelas sozinhos: lance à mão abaixo.</p>`}
@@ -139,7 +139,8 @@ function payablesPage({ month, prev, next, today, items, monthItems, overdue, we
           <button class="pri" type="submit">Lançar</button>
         </form>` : ''}
     </aside>
-  </div>`;
+  </div>
+  ${extraBox}`;
 }
 
 // ---------- Portal do fornecedor (sem login) ----------

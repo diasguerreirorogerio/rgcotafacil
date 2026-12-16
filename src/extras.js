@@ -20,6 +20,8 @@ const totp = require('./core/totp');
 const { weekKey, isDigestTime, weeklyData, digestLines } = require('./digest');
 const { assetVersion } = require('./views/layout');
 const views = require('./views/extras');
+const comprasViews = require('./views/compras');
+const { nextBusinessDay } = require('./core/businessdays');
 
 const HOUR = 60 * 60 * 1000;
 const inList = (ids) => ids.map(() => '?').join(',') || 'NULL';
@@ -134,6 +136,12 @@ function registerExtras(app, ctx) {
   };
   const PAY_OK = {
     lancada: 'Conta lançada.', paga: 'Conta marcada como paga.', desfeita: 'Pagamento desfeito.', salva: 'Conta alterada.', apagada: 'Conta apagada.',
+    dia_util: 'Vencimento em dia útil ligado. As parcelas novas que cairiam em fim de semana ou feriado passam para o próximo dia útil.',
+    dia_util_off: 'Vencimento em dia útil desligado.',
+  };
+  const businessDaysOn = (accountId) => {
+    const row = db.prepare('SELECT business_days FROM users WHERE id = ?').get(accountId);
+    return !!(row && row.business_days);
   };
 
   const payablesPage = (req, res, { error = null, values = {}, status = 200 } = {}) => {
@@ -163,7 +171,9 @@ function registerExtras(app, ctx) {
         later: open.filter((p) => p.due_on > week),
         paid: all.filter((p) => p.paid_at && p.paid_at >= paidFrom).reverse(),
         canEdit: req.user.perms.edit, canDelete: req.user.perms.approve,
-        saved: PAY_OK[req.query.ok] || null, error, values,
+        saved: PAY_OK[req.query.ok] || (req.query.ok === 'dia_util_n' ? `Vencimento em dia útil ligado. ${Number(req.query.n) === 1 ? '1 conta em aberto mudou' : `${Number(req.query.n) || 0} contas em aberto mudaram`} de data.` : null),
+        error, values,
+        extraBox: comprasViews.businessDaysForm({ on: businessDaysOn(req.user.account_id), canEdit: req.user.perms.approve }),
       }),
     }, status);
   };
@@ -184,6 +194,8 @@ function registerExtras(app, ctx) {
     else if (!Number.isInteger(n) || n < 1 || n > 24) error = 'As parcelas vão de 1 a 24.';
     if (error) return payablesPage(req, res, { error, values, status: 400 });
     const each = Math.floor(amount / n);
+    // O primeiro vencimento é o que a pessoa digitou; os seguintes seguem o vencimento em dia útil, se estiver ligado.
+    const shift = businessDaysOn(req.user.account_id) ? nextBusinessDay : (d) => d;
     const ins = db.prepare(`INSERT INTO payables (account_id, store_id, supplier_name, description, due_on, amount_cents, installment, installments)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
     db.transaction(() => {
@@ -191,7 +203,7 @@ function registerExtras(app, ctx) {
         // O que sobra da divisão fica na primeira parcela.
         const part = i === 0 ? amount - each * (n - 1) : each;
         ins.run(req.user.account_id, req.user.store ? req.user.store.id : null, values.supplier_name, values.description,
-          addDays(values.due_on, 30 * i), part, i + 1, n);
+          i === 0 ? values.due_on : shift(addDays(values.due_on, 30 * i)), part, i + 1, n);
       }
     })();
     log(req, 'conta_lancada', { detail: `${values.supplier_name}, ${R(amount)}` });

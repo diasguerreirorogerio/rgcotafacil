@@ -543,3 +543,18 @@ fieldset.offer label:first-child, fieldset.offer label:last-child { grid-column:
 .label .lprice sup { font-size: 18px; }
 .label .lfoot { display: flex; justify-content: space-between; gap: 6px; font-size: 10px; flex-wrap: wrap; }
 @media print { .labels { gap: 2mm; } .label { border-color: #000; } }
+
+/* Quinta rodada: observação do item, modelos, contagem, curva ABC e pedidos sem nota. */
+.fi small.itnote { color: var(--text); background: var(--warn-bg); border-radius: 6px; padding: 2px 6px; margin-top: 2px; }
+.ckrow.tpl, .ckrow.count { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
+.ckrow.tpl .nm, .ckrow.count .nm { grid-column: 1 / -1; }
+@media (min-width: 640px) {
+  .ckrow.tpl { grid-template-columns: minmax(0, 1fr) 110px 70px auto; }
+  .ckrow.count { grid-template-columns: minmax(0, 1fr) 140px 130px; }
+  .ckrow.tpl .nm, .ckrow.count .nm { grid-column: auto; }
+}
+table.stack tr.late td { background: var(--danger-soft); }
+.inline.tight { gap: 6px; margin: 0; }
+.badge.abc-a::before { background: var(--ok); }
+.badge.abc-b::before { background: var(--warn-line); }
+.badge.abc-c::before { background: var(--off); }

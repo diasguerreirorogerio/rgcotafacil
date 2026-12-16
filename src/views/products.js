@@ -28,7 +28,8 @@ function productsPage({ products, categories = [] }) {
     </div>
   </form>`;
   return html`<div class="top"><div><h1>Produtos</h1>
-    <p class="mute">Tudo o que você já pôs numa cotação fica aqui. Na lista de uma cotação, é só marcar os produtos em vez de digitar de novo.</p></div></div>
+    <p class="mute">Tudo o que você já pôs numa cotação fica aqui. Na lista de uma cotação, é só marcar os produtos em vez de digitar de novo.</p></div>
+    <div class="acts end"><a class="btn sm ghost" href="/contagem">Contagem de estoque</a><a class="btn sm ghost" href="/perdas">Perdas e quebras</a></div></div>
   <div class="grid2">
     <div class="card">
       ${products.length ? html`<div class="rhd withcat prodhd"><span>Produto</span><span>Categoria</span><span>Qtd de costume</span><span>Unidade</span><span></span></div>

@@ -5,6 +5,7 @@ const { formatBRL: R, formatQty, formatQtyNumber, centsToInput, lineTotal, UNITS
 const { waLink, inviteText, reminderText, orderText, discountText, shortageText } = require('../core/whatsapp');
 const { spDeadlineText } = require('../core/dates');
 const { groupByCategory } = require('../core/categories');
+const { itemNotesBox, saveTemplateForm } = require('./compras');
 const { describeRule, WEEKDAYS } = require('../core/recurrence');
 const { ROLE_LABEL, ROLE_HELP, INVITE_ROLES } = require('../core/roles');
 const { ORDER_STATUS } = require('../orders');
@@ -96,6 +97,7 @@ function quotesList({ quotes, account, user = null, storeBlocked = false, restoc
       <a class="btn sm ghost" href="/faltas">Faltas${shortlist ? html` <em class="dot" aria-label="${plural(shortlist, 'falta anotada', 'faltas anotadas')}">${shortlist}</em>` : ''}</a>
       <a class="btn sm ghost" href="/reposicao">Reposição${restock ? html` <em class="dot">${restock}</em>` : ''}</a>
       ${issues ? html`<a class="btn sm ghost" href="/ocorrencias">Problemas na entrega <em class="dot" aria-label="${plural(issues, 'problema aberto', 'problemas abertos')}">${issues}</em></a>` : ''}
+      <a class="btn sm ghost" href="/modelos">Modelos</a>
       <a class="btn sm ghost" href="/recorrencias">Recorrentes</a></div></div>
   <div class="grid2">
     <div class="card">
@@ -309,6 +311,7 @@ function quoteEdit(data, {
     ${productPicker(quote, products)}
     ${barcodeBox(quote, scanCode)}
     ${pasteForm(quote)}
+    ${itemNotesBox(quote, items, { canEdit: !perms || perms.edit })}
     ${deadlineBox(quote, deadline)}
     <div class="status-box">
       ${open
@@ -322,6 +325,7 @@ function quoteEdit(data, {
       ${items.length ? html`<form method="post" action="/cotacoes/${quote.id}/repetir" class="acts">
         <label class="check"><input type="checkbox" name="fornecedores" checked> Chamar os mesmos fornecedores</label>
         <button class="ghost" type="submit">Repetir cotação</button></form>` : ''}
+      ${!perms || perms.edit ? saveTemplateForm(quote, items) : ''}
       ${canApprove ? html`<form method="post" action="/cotacoes/${quote.id}/excluir" data-confirm="Excluir a cotação “${quote.title}” e todas as respostas?">
         <button class="ghost danger" type="submit">Excluir cotação</button></form>` : ''}
     </div>
@@ -583,7 +587,7 @@ function orderCard(quote, g, shop, today, { printLink = true, status = '', id = 
     <header><div><span class="lab">Pedido de compra</span><h3>${g.offer.name}</h3><span class="mute small">${g.offer.phone || ''}</span></div>
       <div class="r">${shop}<br>${today}</div></header>
     <table class="stack"><thead><tr><th>Produto</th><th class="n">Qtd</th><th class="n">Preço</th><th class="n">Subtotal</th></tr></thead>
-      <tbody>${lines.map((l) => html`<tr><td data-l="Produto">${l.item.name}${l.note ? html`<br><span class="mute small">${l.note}</span>` : ''}</td><td class="n" data-l="Qtd">${formatQty(l.item.qty, l.item.unit)}</td><td class="n" data-l="Preço">${R(l.price)}</td><td class="n" data-l="Subtotal">${R(l.subtotal)}</td></tr>`)}</tbody></table>
+      <tbody>${lines.map((l) => html`<tr><td data-l="Produto">${l.item.name}${l.note ? html`<br><span class="mute small">${l.note}</span>` : ''}${l.item.note ? html`<br><span class="small">Obs.: ${l.item.note}</span>` : ''}</td><td class="n" data-l="Qtd">${formatQty(l.item.qty, l.item.unit)}</td><td class="n" data-l="Preço">${R(l.price)}</td><td class="n" data-l="Subtotal">${R(l.subtotal)}</td></tr>`)}</tbody></table>
     <div class="meta">${freight ? html`<span>Produtos <b>${R(g.total)}</b></span><span>Frete <b>${R(freight)}</b></span><span>Total com frete <b>${R(g.total + freight)}</b></span>` : html`<span>Total <b>${R(g.total)}</b></span>`}${g.offer.delivery ? html`<span>Entrega <b>${g.offer.delivery}</b></span>` : ''}${g.offer.payment ? html`<span>Pagamento <b>${g.offer.payment}</b></span>` : ''}</div>
     ${g.offer.note ? html`<p class="mute small">Observação do fornecedor: ${g.offer.note}</p>` : ''}
     ${storeDeliveryBox(store)}
@@ -602,7 +606,7 @@ function savedGroup(o, invites) {
   const inv = invites.find((i) => i.id === o.invite_id) || {};
   return {
     offer: { id: o.invite_id, name: inv.name || 'Fornecedor', phone: inv.phone || '', delivery: o.delivery, payment: o.payment || inv.payment || '', note: inv.note || '' },
-    lines: o.lines.map((l) => ({ item: { name: l.name, qty: l.qty, unit: l.unit }, price: l.price_cents, subtotal: lineTotal(l.price_cents, l.qty), note: l.supplier_note || '' })),
+    lines: o.lines.map((l) => ({ item: { name: l.name, qty: l.qty, unit: l.unit, note: l.item_note || '' }, price: l.price_cents, subtotal: lineTotal(l.price_cents, l.qty), note: l.supplier_note || '' })),
     total: o.total_cents,
     freight: o.freight_cents || 0,
   };
@@ -723,7 +727,7 @@ function supplierForm({ invite, items, prices, notes = {} }, { saved, error, clo
   const itemRow = (it) => {
     const p = prices[it.id];
     return html`<div class="fi">
-      <div><b>${it.name}</b><small>${formatQty(it.qty, it.unit)}</small></div>
+      <div><b>${it.name}</b><small>${formatQty(it.qty, it.unit)}</small>${it.note ? html`<small class="itnote">A loja pede: ${it.note}</small>` : ''}</div>
       <label class="pin"><span>R$</span><input name="price[i${it.id}]" inputmode="decimal" placeholder="não tenho" data-qty="${it.qty}"
         aria-label="Preço por ${it.unit} de ${it.name}" value="${centsToInput(p)}"${open ? '' : ' disabled'}></label>
       <div class="sub" data-sub>${p != null ? `${R(lineTotal(p, it.qty))} no total` : 'Deixe em branco se não tiver'}</div>
@@ -970,6 +974,8 @@ function accountPage({ user, account, saved, mailOn = false, error = null }) {
         <li><a href="/reposicao">Reposição de estoque</a></li>
         <li><a href="/entregas">Agenda de entregas</a></li>
         <li><a href="/orcamento">Orçamento por categoria</a></li>
+        <li><a href="/inflacao">Inflação da loja</a> · <a href="/curva-abc">Curva ABC</a></li>
+        <li><a href="/perdas">Perdas e quebras</a> · <a href="/contagem">Contagem de estoque</a></li>
         ${perms.seeLog ? html`<li><a href="/atividade">Registro de atividade</a></li>` : ''}
         ${owner ? html`<li><a href="/conta/exportar">Baixar todos os dados da conta (JSON)</a></li>` : ''}
       </ul>

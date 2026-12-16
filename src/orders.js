@@ -5,6 +5,7 @@
 const { promisedDays, dueDay, supplierRatings } = require('./core/rating');
 const { sqlToDate, spDay } = require('./core/dates');
 const { installmentsFor } = require('./core/payterms');
+const { nextBusinessDay } = require('./core/businessdays');
 const { freightFor } = require('./core/split');
 const { itemKey } = require('./core/history');
 const { shortageValue, planAbatement, abatementNote } = require('./core/shortage');
@@ -35,9 +36,10 @@ function sendOrder(db, quoteId, group, { by = '', now = new Date(), approvedBy =
       dueDay(now, promisedDays(group.offer.delivery)), group.total,
       now.toISOString().slice(0, 19).replace('T', ' '), by, freight, group.offer.payment || '', approvedBy,
     ).lastInsertRowid;
-    const ins = db.prepare('INSERT INTO order_lines (order_id, item_id, name, qty, unit, price_cents, supplier_note) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const ins = db.prepare(`INSERT INTO order_lines (order_id, item_id, name, qty, unit, price_cents, supplier_note, item_note)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
     const notes = group.offer.notes || {};
-    for (const l of group.lines) ins.run(id, l.item.id, l.item.name, l.item.qty, l.item.unit, l.price, notes[l.item.id] || '');
+    for (const l of group.lines) ins.run(id, l.item.id, l.item.name, l.item.qty, l.item.unit, l.price, notes[l.item.id] || '', l.item.note || '');
     if (accountId != null) {
       addPayables(db, {
         accountId, storeId, orderId: id, supplierName: group.offer.name || '', terms: group.offer.payment || '',
@@ -52,6 +54,9 @@ function sendOrder(db, quoteId, group, { by = '', now = new Date(), approvedBy =
 function addPayables(db, { accountId, storeId = null, orderId = null, supplierName, terms, total, baseDay, description = '' }) {
   const { known, parts } = installmentsFor(terms, total, baseDay);
   const note = known ? '' : 'Confira o vencimento: a condição de pagamento não foi entendida.';
+  // Conta que escolheu vencimento em dia útil: parcela em fim de semana ou feriado nacional passa para o próximo dia útil.
+  const acc = db.prepare('SELECT business_days FROM users WHERE id = ?').get(accountId);
+  if (acc && acc.business_days) for (const p of parts) p.due_on = nextBusinessDay(p.due_on);
   const ins = db.prepare(`INSERT INTO payables (account_id, store_id, order_id, supplier_name, description, due_on, amount_cents,
     installment, installments, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   for (const p of parts) {
