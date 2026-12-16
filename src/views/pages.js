@@ -106,7 +106,8 @@ function quotesList({
       ${ordersToday ? html`<a class="btn sm ghost" href="/agenda-pedidos">Pedidos de hoje <em class="dot" aria-label="${plural(ordersToday, 'fornecedor para pedir hoje', 'fornecedores para pedir hoje')}">${ordersToday}</em></a>` : ''}
       <a class="btn sm ghost" href="/modelos">Modelos</a>
       <a class="btn sm ghost" href="/recorrencias">Recorrentes</a>
-      <a class="btn sm ghost" href="/pedido-direto">Pedido direto</a></div></div>
+      <a class="btn sm ghost" href="/pedido-direto">Pedido direto</a>
+      <a class="btn sm ghost" href="/encomendas">Encomendas</a></div></div>
   <div class="grid2">
     <div class="card">
       ${archived ? html`<p class="mute">Cotações arquivadas: saem da lista principal, mas continuam no histórico, nos relatórios e na busca. <a href="/cotacoes">Voltar para a lista</a></p>` : ''}
@@ -851,7 +852,8 @@ function suppliersBook({ suppliers, ratings = new Map(), baseUrl = '', shop = ''
     <div class="acts end"><a class="btn sm ghost" href="/grupos">Grupos</a><a class="btn sm ghost" href="/agenda-pedidos">Agenda de pedidos</a>
       <a class="btn sm ghost" href="/desempenho">Desempenho</a><a class="btn sm ghost" href="/vasilhames">Vasilhames</a>
       <a class="btn sm ghost" href="/acordos">Preço combinado</a><a class="btn sm ghost" href="/documentos-fornecedores">Documentos</a>
-      <a class="btn sm ghost" href="/creditos">Créditos</a></div></div>
+      <a class="btn sm ghost" href="/creditos">Créditos</a><a class="btn sm ghost" href="/visitas">Visitas</a>
+      <a class="btn sm ghost" href="/metas">Metas</a><a class="btn sm ghost" href="/tempo-resposta">Tempo de resposta</a></div></div>
   <div class="grid2">
     <div class="card">
       ${active.length ? active.map((s) => supplierRow(s, ratings, { baseUrl, shop, canEdit })) : html`<p class="mute">Nenhum fornecedor ainda.</p>`}
@@ -1020,6 +1022,10 @@ function accountPage({ user, account, saved, mailOn = false, error = null }) {
         <li><a href="/acordos">Preço combinado com fornecedor</a> · <a href="/concorrencia">Preço da concorrência</a></li>
         <li><a href="/vendas">Vendas do dia</a> · <a href="/fluxo-caixa">Fluxo de caixa</a> · <a href="/compras-vendas">Compras sobre vendas</a></li>
         <li><a href="/produtos/validade-minima">Validade mínima no recebimento</a> · <a href="/documentos-fornecedores">Documentos dos fornecedores</a></li>
+        <li><a href="/encomendas">Encomendas de clientes</a> · <a href="/recebimentos">Recebimento de mercadorias</a></li>
+        <li><a href="/visitas">Visitas de vendedores</a> · <a href="/metas">Metas com fornecedores</a> · <a href="/tempo-resposta">Tempo de resposta</a></li>
+        <li><a href="/sazonalidade">Sazonalidade</a> · <a href="/valor-estoque">Valor do estoque</a> · <a href="/antes-do-aumento">Comprar antes do aumento</a></li>
+        <li><a href="/contas/antecipar">Desconto por pagar antes</a>${canApproveAll ? html` · <a href="/compras-equipe">Compras por pessoa</a>` : ''}</li>
         ${perms.seeLog ? html`<li><a href="/atividade">Registro de atividade</a></li>` : ''}
         ${owner ? html`<li><a href="/conta/exportar">Baixar todos os dados da conta (JSON)</a></li>` : ''}
       </ul>

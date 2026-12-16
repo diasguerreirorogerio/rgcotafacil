@@ -323,6 +323,32 @@ pronto para mandar no WhatsApp ou imprimir.
 - **Documentos do fornecedor:** na ficha do fornecedor, alvará, licença sanitária, certidões e contratos com a validade.
   Uma tela junta os vencidos e os que vencem em 30 dias, e a tela Hoje avisa.
 
+### Planejar, receber e negociar
+
+- **Encomendas de clientes:** em Cotações > Encomendas, o que um cliente pediu para a loja trazer: nome, telefone, produto,
+  valor, sinal e para quando. Um toque põe o produto na lista de faltas. Quando chega, o aviso ao cliente fica pronto
+  para copiar ou abrir no WhatsApp, com o que falta pagar, e a tela Hoje mostra as que esperam o cliente.
+- **Recebimento com temperatura:** no pedido entregue, anota a temperatura dos refrigerados e congelados, se o veículo
+  estava limpo e as embalagens inteiras. O que passar do limite (7 °C e -12 °C, que o dono pode mudar) fica marcado.
+  A tela Recebimento de mercadorias junta os registros de 30, 90 ou 365 dias, para imprimir.
+- **Visitas de vendedores:** quando o vendedor passou, o que foi conversado e quando volta. A tela mostra as próximas
+  visitas e quem ficou de voltar e não voltou; a ficha do fornecedor mostra as últimas, e a tela Hoje, as do dia.
+- **Metas com fornecedor:** a meta de compras que dá bônus, desconto ou brinde. Soma os pedidos enviados ao fornecedor
+  no período e as notas importadas sem pedido, mostra quanto falta, quanto por semana e se o ritmo de agora alcança.
+- **Tempo de resposta dos fornecedores:** quanto cada um leva para responder (a mediana, da criação da cotação até a
+  resposta pelo link), quantos responderam e quantos em até 24 horas, em 3, 6 ou 12 meses.
+- **Sazonalidade:** o que a loja comprou no mesmo mês do ano passado (este mês ou o próximo) e quanto já comprou agora.
+  Os produtos marcados viram uma cotação, sem chamar nenhum fornecedor.
+- **Valor do estoque:** quanto vale o estoque, pela última contagem e o último preço pago, por categoria, com o dinheiro
+  parado em produtos sem compra há mais de 60 dias e os que têm estoque mas nenhum preço. Baixa em planilha.
+- **Comprar antes do aumento:** com o aumento anunciado (quanto e quando), mostra quanto comprar agora para cobrir 14, 30,
+  60 ou 90 dias depois do aumento, a economia e o custo do dinheiro parado pela taxa da conta, e cria a cotação.
+- **Desconto por pagar antes:** na conta a pagar, anota o desconto oferecido e até quando vale. Mostra quanto rende ao mês
+  comparado com a taxa da conta, e "Paga hoje com desconto" baixa a conta com o valor menor e uma observação. Se o
+  pagamento for desfeito, um toque volta ao valor cheio. A tela Hoje avisa os descontos que acabam em 2 dias.
+- **Compras por pessoa:** para o dono e quem aprova, quem criou cotações, mandou e aprovou pedidos, quanto somou e quantos
+  pedidos foram diretos, com uma proposta só ou com item acima do menor preço, em 3, 6 ou 12 meses.
+
 O sistema não manda mensagens para fornecedores. O WhatsApp abre com o texto pronto e quem manda é o lojista.
 Os únicos e-mails que o sistema manda são o link de confirmação de e-mail, o de nova senha, o aviso de resposta
 de fornecedor, o aviso de pedido de aprovação, o resumo semanal e o aviso de contas a vencer (para quem deixou ligado), e só depois que o envio
@@ -544,6 +570,9 @@ src/
                 com impostos da NF-e, créditos com fornecedores, extrato do banco, indicadores e vasilhames
   controle.js   regras de compra, compras acima do menor preço, preço combinado, validade mínima no recebimento,
                 preço da concorrência, vendas do dia, fluxo de caixa, compras sobre vendas e documentos do fornecedor
+  planejamento.js  encomendas de clientes, recebimento com temperatura, visitas de vendedores, metas com fornecedor,
+                tempo de resposta, sazonalidade, valor do estoque, comprar antes do aumento, desconto por pagar
+                antes e compras por pessoa
   holidays.js   feriados cadastrados pela loja
   digest.js     dados e texto do resumo semanal
   config.js     planos e cobrança a partir das variáveis de ambiente

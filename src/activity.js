@@ -113,6 +113,17 @@ const ACTION_TEXT = {
   saldo_caixa: 'mudou o saldo do caixa',
   documento_fornecedor: 'anotou um documento de fornecedor',
   documento_apagado: 'apagou um documento de fornecedor',
+  encomenda_anotada: 'anotou uma encomenda de cliente',
+  encomenda_situacao: 'mudou a situação de uma encomenda de cliente',
+  recebimento_registrado: 'anotou o recebimento de um pedido',
+  limites_temperatura: 'mudou os limites de temperatura do recebimento',
+  visita_anotada: 'anotou a visita de um vendedor',
+  meta_fornecedor: 'anotou uma meta de compras com fornecedor',
+  meta_apagada: 'apagou uma meta de compras com fornecedor',
+  cotacao_sazonal: 'criou uma cotação pela sazonalidade',
+  cotacao_aumento: 'criou uma cotação para comprar antes do aumento',
+  desconto_anotado: 'anotou um desconto por pagar antes',
+  conta_paga_desconto: 'pagou uma conta com desconto por pagar antes',
 };
 
 /** user: { id, name, account_id }. detail: texto curto que completa a ação. */
