@@ -21,6 +21,7 @@ const { weekKey, isDigestTime, weeklyData, digestLines } = require('./digest');
 const { assetVersion } = require('./views/layout');
 const views = require('./views/extras');
 const comprasViews = require('./views/compras');
+const { PAY_METHODS } = require('./views/operacao');
 const { nextBusinessDay } = require('./core/businessdays');
 
 const HOUR = 60 * 60 * 1000;
@@ -145,6 +146,8 @@ function registerExtras(app, ctx) {
   };
 
   const payablesPage = (req, res, { error = null, values = {}, status = 200 } = {}) => {
+    // Contas fixas do mês (aluguel, luz, internet): os vencimentos dos próximos 30 dias entram antes de montar a lista.
+    if (ctx.hooks && ctx.hooks.runFixedBills) ctx.hooks.runFixedBills(req.user.account_id);
     const now = today();
     const current = spMonth(cfg.now());
     const month = isMonth(req.query.mes) ? req.query.mes : current;
@@ -172,7 +175,7 @@ function registerExtras(app, ctx) {
         paid: all.filter((p) => p.paid_at && p.paid_at >= paidFrom).reverse(),
         canEdit: req.user.perms.edit, canDelete: req.user.perms.approve,
         saved: PAY_OK[req.query.ok] || (req.query.ok === 'dia_util_n' ? `Vencimento em dia útil ligado. ${Number(req.query.n) === 1 ? '1 conta em aberto mudou' : `${Number(req.query.n) || 0} contas em aberto mudaram`} de data.` : null),
-        error, values,
+        error: error || (req.query.erro === 'pagamento' ? 'Confira o dia do pagamento: ele não pode ser no futuro.' : null), values,
         extraBox: comprasViews.businessDaysForm({ on: businessDaysOn(req.user.account_id), canEdit: req.user.perms.approve }),
       }),
     }, status);
@@ -212,21 +215,26 @@ function registerExtras(app, ctx) {
 
   const backToPay = (res, p, ok) => res.redirect(`/contas?ok=${ok}#conta-${p.id}`);
 
-  app.post('/contas/:pid/pagar', needLogin, loadPayable, (req, res) => {
+  // Dia e forma do pagamento: sem dia, vale hoje. O dia não pode ser no futuro.
+  app.post('/contas/:pid(\\d+)/pagar', needLogin, loadPayable, (req, res) => {
     if (!req.payable.paid_at) {
-      db.prepare('UPDATE payables SET paid_at = ?, paid_by = ? WHERE id = ?').run(toSqlUtc(cfg.now()), req.user.name, req.payable.id);
-      log(req, 'conta_paga', { storeId: req.payable.store_id, detail: `${req.payable.supplier_name}, ${R(req.payable.amount_cents)}` });
+      const day = clean(req.body.paid_on, 10) || today();
+      if (!isDay(day) || day > today()) return res.redirect(`/contas?erro=pagamento#conta-${req.payable.id}`);
+      const method = PAY_METHODS.includes(req.body.method) ? req.body.method : '';
+      db.prepare('UPDATE payables SET paid_at = ?, paid_by = ?, paid_on = ?, paid_method = ? WHERE id = ?')
+        .run(toSqlUtc(cfg.now()), req.user.name, day, method, req.payable.id);
+      log(req, 'conta_paga', { storeId: req.payable.store_id, detail: `${req.payable.supplier_name}, ${R(req.payable.amount_cents)}${method ? `, ${method}` : ''}` });
     }
     backToPay(res, req.payable, 'paga');
   });
 
-  app.post('/contas/:pid/desfazer', needLogin, loadPayable, (req, res) => {
-    db.prepare("UPDATE payables SET paid_at = NULL, paid_by = '' WHERE id = ?").run(req.payable.id);
+  app.post('/contas/:pid(\\d+)/desfazer', needLogin, loadPayable, (req, res) => {
+    db.prepare("UPDATE payables SET paid_at = NULL, paid_by = '', paid_on = NULL, paid_method = '' WHERE id = ?").run(req.payable.id);
     log(req, 'conta_reaberta', { storeId: req.payable.store_id, detail: req.payable.supplier_name });
     backToPay(res, req.payable, 'desfeita');
   });
 
-  app.post('/contas/:pid', needLogin, loadPayable, (req, res) => {
+  app.post('/contas/:pid(\\d+)', needLogin, loadPayable, (req, res) => {
     const due = clean(req.body.due_on, 10);
     const amount = parseMoney(req.body.amount);
     if (!isDay(due) || amount == null) return payablesPage(req, res, { error: 'Confira a data e o valor da conta.', status: 400 });
@@ -235,7 +243,7 @@ function registerExtras(app, ctx) {
     backToPay(res, req.payable, 'salva');
   });
 
-  app.post('/contas/:pid/excluir', needLogin, needApprove, loadPayable, (req, res) => {
+  app.post('/contas/:pid(\\d+)/excluir', needLogin, needApprove, loadPayable, (req, res) => {
     db.prepare('DELETE FROM payables WHERE id = ?').run(req.payable.id);
     log(req, 'conta_apagada', { storeId: req.payable.store_id, detail: `${req.payable.supplier_name}, ${R(req.payable.amount_cents)}` });
     res.redirect('/contas?ok=apagada');
@@ -243,12 +251,12 @@ function registerExtras(app, ctx) {
 
   app.get('/contas.csv', needLogin, (req, res) => {
     const names = storeNames(req.user);
-    const rows = [['Vencimento', 'Fornecedor', 'Descrição', 'Parcela', 'Valor', 'Pago em', 'Loja', 'Observação']];
+    const rows = [['Vencimento', 'Fornecedor', 'Descrição', 'Parcela', 'Valor', 'Pago em', 'Forma de pagamento', 'Loja', 'Observação']];
     for (const p of db.prepare(`${PAY_SELECT} WHERE ${payWhere(req.user)} ORDER BY p.due_on, p.id`).all(...payArgs(req.user))) {
       rows.push([
         brDay(p.due_on), p.supplier_name, p.description, `${p.installment}/${p.installments}`, csvMoney(p.amount_cents),
-        p.paid_at ? sqlToDate(p.paid_at).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '',
-        p.store_id ? names.get(p.store_id) || '' : '', p.note,
+        p.paid_on ? brDay(p.paid_on) : p.paid_at ? sqlToDate(p.paid_at).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '',
+        p.paid_at ? p.paid_method : '', p.store_id ? names.get(p.store_id) || '' : '', p.note,
       ]);
     }
     res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="contas-a-pagar.csv"', 'Cache-Control': 'no-store' });

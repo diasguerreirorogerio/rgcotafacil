@@ -27,6 +27,9 @@ const { registerExtras } = require('./extras');
 const { registerGestao } = require('./gestao');
 const { registerLoja } = require('./loja');
 const { registerCompras } = require('./compras');
+const { registerOperacao } = require('./operacao');
+const opViews = require('./views/operacao');
+const { html } = require('./views/html');
 const { parseNfe, NfeError } = require('./core/nfe');
 const nfeImport = require('./nfe-import');
 const { nextRun, validRule, describeRule } = require('./core/recurrence');
@@ -202,9 +205,9 @@ function createApp(db, config = {}) {
     : forbidden(req, res, 'Só o dono da conta ou quem aprova compras pode fazer isso. Use “Pedir aprovação” nos pedidos.'));
   const needEdit = (req, res, next) => (req.user.perms.edit ? next() : forbidden(req, res, 'Seu acesso é só de leitura.'));
   const needLog = (req, res, next) => (req.user.perms.seeLog ? next() : forbidden(req, res, 'Só o dono da conta e quem aprova compras veem o registro de atividade.'));
-  const log = (req, action, { quoteId = null, storeId, detail = '' } = {}) => logActivity(db, {
+  const log = (req, action, { quoteId, storeId, detail = '' } = {}) => logActivity(db, {
     user: req.user, accountId: req.user.account_id, storeId: storeId === undefined ? (req.data ? req.data.quote.store_id : req.user.store && req.user.store.id) : storeId,
-    quoteId: quoteId ?? (req.data ? req.data.quote.id : null), action, detail,
+    quoteId: quoteId === undefined ? (req.data ? req.data.quote.id : null) : quoteId, action, detail,
   });
   const ownerOnly = (req, res, next) => (req.user.owner_id ? res.redirect('/planos') : next());
   const SEAT_MSG = 'O plano da loja não inclui mais este acesso. Peça para o dono da conta assinar um plano com mais acessos.';
@@ -450,6 +453,7 @@ function createApp(db, config = {}) {
   app.get('/cotacoes', needLogin, (req, res) => {
     runRecurrences({ accountId: req.user.account_id });
     const store = req.user.store;
+    const archived = req.query.arquivadas === '1';
     const quotes = store ? db.prepare(`SELECT q.*,
         (SELECT COUNT(*) FROM items i WHERE i.quote_id = q.id) AS item_count,
         (SELECT COUNT(*) FROM invites i WHERE i.quote_id = q.id) AS invited,
@@ -457,9 +461,15 @@ function createApp(db, config = {}) {
         (SELECT COUNT(*) FROM invites i WHERE i.quote_id = q.id AND i.responded_at IS NOT NULL
           AND (i.seen_at IS NULL OR i.seen_at < i.responded_at)) AS unseen,
         (SELECT COUNT(*) FROM orders o WHERE o.quote_id = q.id AND o.status != 'conferido') AS open_orders
-      FROM quotes q WHERE q.user_id = ? AND q.store_id = ? ORDER BY q.id DESC`).all(req.user.account_id, store.id) : [];
+      FROM quotes q WHERE q.user_id = ? AND q.store_id = ? AND (q.archived_at IS NULL) = ? ORDER BY q.id DESC`)
+      .all(req.user.account_id, store.id, archived ? 0 : 1) : [];
     const account = accountInfo(req.user.account_id);
-    const ok = { senha: 'Senha nova salva.', loja: store ? `Agora você está na loja ${store.name}.` : null }[req.query.ok] || null;
+    const n = Number(req.query.n) || 0;
+    const ok = {
+      senha: 'Senha nova salva.', loja: store ? `Agora você está na loja ${store.name}.` : null,
+      arquivada: 'Cotação arquivada. Ela continua no histórico e nos relatórios.', desarquivada: 'Cotação de volta à lista.',
+      arquivadas: n ? `${n === 1 ? '1 cotação arquivada' : `${n} cotações arquivadas`}. Elas continuam no histórico e nos relatórios.` : 'Nenhuma cotação para arquivar.',
+    }[req.query.ok] || null;
     // Alerta de preço também na lista: quantos preços das cotações abertas subiram além do limite.
     const pct = req.user.price_alert_pct;
     const open = quotes.filter((q) => q.status === 'aberta' && q.responded);
@@ -471,8 +481,10 @@ function createApp(db, config = {}) {
       }
     }
     send(res, {
-      title: 'Cotações', user: req.user, flash: ok,
+      title: archived ? 'Cotações arquivadas' : 'Cotações', user: req.user, flash: ok,
       body: v.quotesList({
+        archived, archivedCount: hooks.archivedCount(req.user), oldClosed: hooks.oldClosedCount(req.user),
+        expiring: hooks.expiringCount(req.user), ordersToday: hooks.todayOrderCount(req.user),
         quotes, account, user: req.user, storeBlocked: !storeOk(req.user, store),
         restock: extras.restockCount(req.user), approvals: req.user.perms.approve ? extras.approvalCount(req.user) : 0,
         deliveries: gestao.deliveryCount(req.user), shortlist: loja.shortListCount(req.user), issues: loja.openIssuesCount(req.user),
@@ -552,6 +564,12 @@ function createApp(db, config = {}) {
     obs: 'Observações salvas. Elas aparecem no link de cada fornecedor e no pedido.',
     modelo: 'Lista salva como modelo. Ela fica em Cotações > Modelos de lista.',
     modelo_usado: 'Cotação criada com o modelo. Confira as quantidades e chame os fornecedores.',
+    arquivada: 'Cotação arquivada: ela saiu da lista de cotações, mas continua no histórico, nos relatórios e na busca.',
+    desarquivada: 'Cotação de volta à lista.',
+    grupo: (n) => (n ? `${n === 1 ? '1 fornecedor do grupo foi chamado' : `${n} fornecedores do grupo foram chamados`}. Mande o link de cada um pelo WhatsApp.` : 'Todos os fornecedores desse grupo já estavam nesta cotação.'),
+    agenda: 'Cotação criada com os produtos que você costuma comprar desse fornecedor, e ele já está chamado. Confira as quantidades e mande o link.',
+    faltou: (n) => `Cotação criada com ${n === 1 ? 'o produto que faltou' : `os ${n} produtos que faltaram`}, chamando quem respondeu a cotação original. Confira e mande os links.`,
+    validade: 'Validades salvas. Elas aparecem em Validades.',
   };
   const QUOTE_ERR = {
     prazo: 'Confira a data e a hora do prazo. Ela precisa ser no futuro.',
@@ -565,6 +583,9 @@ function createApp(db, config = {}) {
     problema: 'Para registrar o problema, escolha o produto, o que houve e uma quantidade maior que zero.',
     modelo: 'A lista está vazia: ponha produtos antes de salvar como modelo.',
     modelos: 'Você chegou ao limite de 50 modelos. Apague um que não usa mais em Modelos de lista.',
+    arquivar: 'Só dá para arquivar uma cotação encerrada.',
+    grupo: 'Escolha um grupo de fornecedores.',
+    validade: 'Confira as validades: use uma data e, se preencher, uma quantidade maior que zero.',
   };
   const quotePage = (req, res, tab, body) => {
     const cmp = cmpOf(req.data);
@@ -595,6 +616,7 @@ function createApp(db, config = {}) {
       deadline: { input: sqlToSpInput(req.data.quote.deadline_at), text: spDeadlineText(req.data.quote.deadline_at), passed: deadlinePassed(req.data.quote) },
       suggestions: req.data.quote.status === 'aberta' && req.user.perms.edit ? gestao.suggestionsFor(req.user, req.data) : [],
       ratings: ratingsFor(db, req.user.account_id), comments: gestao.commentsOf(req.data.quote.id), me: req.user,
+      extraBox: hooks.quoteGroupBox(req), statusExtra: opViews.archiveForm(req.data.quote, !!req.user.perms.edit),
     }));
   });
 
@@ -1022,7 +1044,7 @@ function createApp(db, config = {}) {
     quotePage(req, res, 'pedidos', (cmp) => v.orders(req.data, cmp, {
       shop: shopName(req.user, req.data.quote), today: today(), saved: ordersOfQuote(db, req.data.quote.id), perms: req.user.perms,
       canSend: (total) => canSend(req.user, total), limit: req.user.approval_limit_cents, day: spDay(cfg.now()),
-      store: loja.storeInfo(req.data.quote.store_id), extraFor: loja.issuesExtra(req),
+      store: loja.storeInfo(req.data.quote.store_id), extraFor: bothExtras(loja.issuesExtra(req), hooks.orderExtra(req)),
     }));
   });
 
@@ -1215,7 +1237,7 @@ function createApp(db, config = {}) {
     res.redirect('/produtos');
   });
 
-  app.post('/produtos/:pid', needLogin, (req, res) => {
+  app.post('/produtos/:pid(\\d+)', needLogin, (req, res) => {
     const p = db.prepare('SELECT * FROM products WHERE id = ? AND account_id = ?').get(Number(req.params.pid), req.user.account_id);
     if (!p) return res.redirect('/produtos');
     const name = clean(req.body.name, 120) || p.name;
@@ -1253,7 +1275,7 @@ function createApp(db, config = {}) {
     res.redirect('/produtos');
   });
 
-  app.post('/produtos/:pid/excluir', needLogin, (req, res) => {
+  app.post('/produtos/:pid(\\d+)/excluir', needLogin, (req, res) => {
     db.prepare('DELETE FROM products WHERE id = ? AND account_id = ?').run(Number(req.params.pid), req.user.account_id);
     res.redirect('/produtos');
   });
@@ -1970,15 +1992,18 @@ function createApp(db, config = {}) {
 
   // Reposição, aprovações, contas a pagar, portal do fornecedor, código de barras, app no celular,
   // resumo semanal e verificação em duas etapas.
+  // Funções da sexta rodada (operacao.js), registrada por último, usadas pelas telas que vêm antes.
+  const hooks = {};
+  const bothExtras = (a, b) => (o, g) => html`${a(o, g)}${b(o, g)}`;
   const extras = registerExtras(app, {
-    db, cfg, send, v, repo, needLogin, needApprove, ownerOnly, adminOnly, loadQuote, notFound, forbidden, log, back, baseUrl, clean,
+    hooks, db, cfg, send, v, repo, needLogin, needApprove, ownerOnly, adminOnly, loadQuote, notFound, forbidden, log, back, baseUrl, clean,
     mail, messages, sessions, limiter, accountInfo, createQuote, limitRedirect, addItems, seatOk, secretKey, logActivity, SEAT_MSG,
   });
   app.sendWeeklyDigests = (opts) => extras.sendWeeklyDigests(opts);
 
   // Ficha do fornecedor, agenda de entregas, orçamento por categoria, conversa da equipe, busca e exportar os dados.
   const gestao = registerGestao(app, {
-    db, cfg, send, needLogin, needApprove, loadQuote, notFound, forbidden, log, back, clean, logActivity,
+    hooks, db, cfg, send, needLogin, needApprove, loadQuote, notFound, forbidden, log, back, clean, logActivity,
   });
 
   // Preço-alvo e de venda, etiquetas, faltas, ofertas extras, nota x pedido, aparelhos, problemas na entrega e aviso de contas.
@@ -1986,13 +2011,20 @@ function createApp(db, config = {}) {
     db, cfg, send, needLogin, ownerOnly, loadQuote, notFound, forbidden, log, back, clean, logActivity, mail, messages,
     createQuote, limitRedirect, addItems, shopName, seatOk,
   });
-  app.sendBillAlerts = (opts) => loja.sendBillAlerts(opts);
+  // As contas fixas entram em A pagar antes do aviso de contas, para o aviso já contar com elas.
+  app.sendBillAlerts = (opts) => { hooks.runFixedBills(); return loja.sendBillAlerts(opts); };
 
   // Modelos de lista, observação do item, saldo por fornecedor, perdas, contagem de estoque, inflação, curva ABC,
   // pedidos sem nota, mudanças de preço do fornecedor e vencimento em dia útil.
   const compras = registerCompras(app, {
     db, cfg, send, needLogin, loadQuote, notFound, forbidden, log, back, clean, logActivity, createQuote, limitRedirect, addItems,
   });
+
+  // Cotações arquivadas, contas fixas, dia e forma do pagamento, validades, limite de crédito e dia de pedido do fornecedor,
+  // grupos de fornecedores, agenda de pedidos, cotar o que faltou, desempenho dos fornecedores e importar produtos.
+  Object.assign(hooks, registerOperacao(app, {
+    db, cfg, send, needLogin, loadQuote, notFound, forbidden, log, back, clean, logActivity, createQuote, limitRedirect, addItems,
+  }));
 
   app.use(notFound);
   // eslint-disable-next-line no-unused-vars

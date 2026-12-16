@@ -611,6 +611,73 @@ const MIGRATIONS = [
 
   ALTER TABLE users ADD COLUMN business_days INTEGER NOT NULL DEFAULT 0;
   `,
+  // 12: cotação arquivada, contas fixas do mês, dia e forma do pagamento, validade dos produtos recebidos, limite de crédito e
+  // dia de pedido do fornecedor, grupos de fornecedores e cotação do que faltou na entrega. Só acrescenta colunas e tabelas:
+  // nada do que já existe muda de valor.
+  `
+  ALTER TABLE quotes ADD COLUMN archived_at TEXT;
+
+  CREATE TABLE fixed_bills (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    supplier_name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    day INTEGER NOT NULL CHECK (day BETWEEN 1 AND 31),
+    start_month TEXT NOT NULL,
+    end_month TEXT,
+    last_month TEXT,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_fixed_bills_account ON fixed_bills(account_id);
+  ALTER TABLE payables ADD COLUMN fixed_id INTEGER REFERENCES fixed_bills(id) ON DELETE SET NULL;
+  ALTER TABLE payables ADD COLUMN paid_on TEXT;
+  ALTER TABLE payables ADD COLUMN paid_method TEXT NOT NULL DEFAULT '';
+
+  CREATE TABLE product_lots (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    item_key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL,
+    qty REAL NOT NULL CHECK (qty > 0),
+    expires_on TEXT NOT NULL,
+    order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
+    line_id INTEGER,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    closed_at TEXT,
+    closed_reason TEXT CHECK (closed_reason IN ('acabou', 'perda')),
+    closed_by TEXT NOT NULL DEFAULT '',
+    loss_id INTEGER REFERENCES losses(id) ON DELETE SET NULL
+  );
+  CREATE INDEX idx_lots_account ON product_lots(account_id, closed_at, expires_on);
+  CREATE INDEX idx_lots_order ON product_lots(order_id);
+
+  ALTER TABLE suppliers ADD COLUMN credit_limit_cents INTEGER CHECK (credit_limit_cents > 0);
+  ALTER TABLE suppliers ADD COLUMN order_days TEXT NOT NULL DEFAULT '';
+
+  CREATE TABLE supplier_groups (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_supplier_groups_account ON supplier_groups(account_id);
+  CREATE TABLE supplier_group_members (
+    group_id INTEGER NOT NULL REFERENCES supplier_groups(id) ON DELETE CASCADE,
+    supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+    PRIMARY KEY (group_id, supplier_id)
+  );
+
+  ALTER TABLE orders ADD COLUMN requote_id INTEGER REFERENCES quotes(id) ON DELETE SET NULL;
+  `,
 ];
 
 function openDb(file) {

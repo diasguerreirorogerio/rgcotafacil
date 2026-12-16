@@ -7,6 +7,7 @@ const { html } = require('./html');
 const { formatBRL: R, formatQty, formatQtyNumber, centsToInput, lineTotal } = require('../core/money');
 const { plural, fmtDate, fmtDateTime, errorBox } = require('./helpers');
 const { ORDER_STATUS } = require('../orders');
+const { PAY_METHODS } = require('./operacao');
 
 const brDay = (day) => (day ? `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}` : '');
 const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
@@ -57,11 +58,18 @@ function payRow(p, { canEdit, canDelete, today }) {
   return html`<div class="sup pay${late ? ' late' : ''}" id="conta-${p.id}">
     <div class="t"><div><b>${p.supplier_name || 'Sem fornecedor'}</b>
       <div class="mute small">${p.description || ''}${p.installments > 1 ? ` · parcela ${p.installment} de ${p.installments}` : ''}${p.quote_id ? html` · <a href="/cotacoes/${p.quote_id}/pedidos#pedido-${p.invite_id}">ver pedido</a>` : ''}</div></div>
-      <div class="r"><b>${R(p.amount_cents)}</b><br><span class="small${late ? ' up' : ''}">${p.paid_at ? `pago em ${fmtDate(p.paid_at)}` : `vence ${brDay(p.due_on)}`}</span></div></div>
+      <div class="r"><b>${R(p.amount_cents)}</b><br><span class="small${late ? ' up' : ''}">${p.paid_at ? `pago em ${p.paid_on ? brDay(p.paid_on) : fmtDate(p.paid_at)}${p.paid_method ? ` (${p.paid_method.toLowerCase()})` : ''}` : `vence ${brDay(p.due_on)}`}</span></div></div>
     ${p.note ? html`<p class="hint">${p.note}</p>` : ''}
+    ${p.fixed_id ? html`<p class="hint">Conta fixa do mês. <a href="/contas/fixas">Ver contas fixas</a></p>` : ''}
     ${canEdit ? html`<div class="acts">
       ${p.paid_at ? html`<form method="post" action="/contas/${p.id}/desfazer"><button class="sm ghost" type="submit">Desfazer pagamento</button></form>`
-        : html`<form method="post" action="/contas/${p.id}/pagar"><button class="sm" type="submit">Marcar como paga</button></form>`}
+        : html`<form method="post" action="/contas/${p.id}/pagar"><button class="sm" type="submit">Marcar como paga hoje</button></form>
+          <details><summary>Paga em outro dia ou com a forma</summary>
+            <form method="post" action="/contas/${p.id}/pagar" class="two tight">
+              <label>Dia do pagamento<input type="date" name="paid_on" value="${today}" max="${today}"></label>
+              <label>Forma<select name="method"><option value="">Não informar</option>${PAY_METHODS.map((m) => html`<option>${m}</option>`)}</select></label>
+              <button class="ghost" type="submit">Marcar como paga</button>
+            </form></details>`}
       <details><summary>Mudar</summary>
         <form method="post" action="/contas/${p.id}" class="two tight">
           <label>Vencimento<input type="date" name="due_on" value="${p.due_on}" required></label>
@@ -105,7 +113,8 @@ function payablesPage({ month, prev, next, today, items, monthItems, overdue, we
     ${list.length ? list.map((p) => payRow(p, opts)) : html`<p class="mute">${empty}</p>`}`;
   return html`<div class="top"><div><h1>Contas a pagar</h1>
     <p class="mute">As parcelas entram aqui quando um pedido é marcado como enviado, pela condição de pagamento que o fornecedor informou.</p></div>
-    <div class="acts end"><a class="btn sm ghost" href="/contas/fornecedores">Saldo por fornecedor</a><a class="btn sm ghost" href="/contas.csv">Baixar em planilha (CSV)</a></div></div>
+    <div class="acts end"><a class="btn sm ghost" href="/contas/fixas">Contas fixas</a><a class="btn sm ghost" href="/contas/pagamentos">Pagamentos do mês</a>
+      <a class="btn sm ghost" href="/contas/fornecedores">Saldo por fornecedor</a><a class="btn sm ghost" href="/contas.csv">Baixar em planilha (CSV)</a></div></div>
   ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}
   ${error ? errorBox(error) : ''}
   ${order ? html`<div class="card"><h2>Parcelas do pedido para ${order.supplier}</h2>${items.length ? items.map((p) => payRow(p, opts)) : html`<p class="mute">Este pedido não tem parcelas lançadas. Pedidos enviados antes desta versão não geram parcelas sozinhos: lance à mão abaixo.</p>`}

@@ -79,7 +79,10 @@ function planBanner(account) {
     <a href="/planos">${upsell ? (left ? `Ver o plano ${pro}` : `Assinar o ${pro} para continuar`) : 'Ver planos'}</a></p>`;
 }
 
-function quotesList({ quotes, account, user = null, storeBlocked = false, restock = 0, approvals = 0, deliveries = 0, shortlist = 0, issues = 0 }) {
+function quotesList({
+  quotes, account, user = null, storeBlocked = false, restock = 0, approvals = 0, deliveries = 0, shortlist = 0, issues = 0,
+  archived = false, archivedCount = 0, oldClosed = 0, expiring = 0, ordersToday = 0,
+}) {
   const canEdit = !user || !user.perms || user.perms.edit;
   const multi = user && user.allStores && user.allStores.length > 1;
   const rows = quotes.map((q) => html`<li class="qrow">
@@ -88,7 +91,9 @@ function quotesList({ quotes, account, user = null, storeBlocked = false, restoc
     ${q.unseen ? html`<span class="badge new">${plural(q.unseen, 'resposta nova', 'respostas novas')}</span>` : ''}
     ${q.alerts ? html`<a class="badge warn" href="/cotacoes/${q.id}/comparacao">${q.alerts === 1 ? '1 preço subiu' : `${q.alerts} preços subiram`}</a>` : ''}
     ${q.invited ? html`<span class="meter" aria-hidden="true"><i data-w="${Math.round(q.responded / q.invited * 100)}"></i></span>` : ''}
-    <span class="badge${q.status === 'aberta' ? ' ok' : ''}">${q.status === 'aberta' ? 'Aberta' : 'Encerrada'}</span>
+    <span class="badge${q.status === 'aberta' ? ' ok' : ''}">${q.archived_at ? 'Arquivada' : q.status === 'aberta' ? 'Aberta' : 'Encerrada'}</span>
+    ${archived && canEdit ? html`<form method="post" action="/cotacoes/${q.id}/arquivar" class="inline"><input type="hidden" name="voltar" value="lista">
+      <button class="sm ghost" type="submit">Desarquivar</button></form>` : ''}
   </li>`);
   return html`<div class="top"><div><h1>Cotações${multi && user.store ? html` <span class="mute">· ${user.store.name}</span>` : ''}</h1><p class="mute">Cada cotação é uma lista de compras que você manda para os fornecedores.</p></div>
     <div class="acts end">
@@ -97,17 +102,25 @@ function quotesList({ quotes, account, user = null, storeBlocked = false, restoc
       <a class="btn sm ghost" href="/faltas">Faltas${shortlist ? html` <em class="dot" aria-label="${plural(shortlist, 'falta anotada', 'faltas anotadas')}">${shortlist}</em>` : ''}</a>
       <a class="btn sm ghost" href="/reposicao">Reposição${restock ? html` <em class="dot">${restock}</em>` : ''}</a>
       ${issues ? html`<a class="btn sm ghost" href="/ocorrencias">Problemas na entrega <em class="dot" aria-label="${plural(issues, 'problema aberto', 'problemas abertos')}">${issues}</em></a>` : ''}
+      ${expiring ? html`<a class="btn sm ghost" href="/validades">Validades <em class="dot" aria-label="${plural(expiring, 'lote vencido ou vencendo em 7 dias', 'lotes vencidos ou vencendo em 7 dias')}">${expiring}</em></a>` : ''}
+      ${ordersToday ? html`<a class="btn sm ghost" href="/agenda-pedidos">Pedidos de hoje <em class="dot" aria-label="${plural(ordersToday, 'fornecedor para pedir hoje', 'fornecedores para pedir hoje')}">${ordersToday}</em></a>` : ''}
       <a class="btn sm ghost" href="/modelos">Modelos</a>
       <a class="btn sm ghost" href="/recorrencias">Recorrentes</a></div></div>
   <div class="grid2">
     <div class="card">
+      ${archived ? html`<p class="mute">Cotações arquivadas: saem da lista principal, mas continuam no histórico, nos relatórios e na busca. <a href="/cotacoes">Voltar para a lista</a></p>` : ''}
+      ${!archived && oldClosed && canEdit ? html`<form method="post" action="/cotacoes/arquivar-antigas" class="inline">
+        <span class="mute small">${plural(oldClosed, 'cotação encerrada', 'cotações encerradas')} há mais de 60 dias.</span>
+        <button class="sm ghost" type="submit">Arquivar ${oldClosed === 1 ? 'essa' : 'essas'}</button></form>` : ''}
       ${quotes.length ? html`<ul class="qlist">${rows}</ul>`
+        : archived ? html`<div class="empty"><h2>Nenhuma cotação arquivada</h2><a class="btn" href="/cotacoes">Voltar para a lista</a></div>`
         : html`<div class="empty"><h2>Nenhuma cotação ainda</h2><p class="mute">Dê um nome à primeira cotação e siga estes passos.</p>
           <ol class="steps">
             <li><b>Monte a lista</b><span>Digite os produtos, cole uma lista do WhatsApp ou use os produtos que você já cotou.</span></li>
             <li><b>Chame os fornecedores</b><span>Cada um recebe um link pelo WhatsApp e responde os preços sem criar conta.</span></li>
             <li><b>Compare e gere os pedidos</b><span>O menor preço de cada item vem marcado, e os pedidos saem prontos para enviar.</span></li>
           </ol></div>`}
+      ${!archived && archivedCount ? html`<p class="small"><a href="/cotacoes?arquivadas=1">Ver ${plural(archivedCount, 'cotação arquivada', 'cotações arquivadas')}</a></p>` : ''}
     </div>
     <aside class="card">
       <h2>Nova cotação</h2>
@@ -249,6 +262,7 @@ function barcodeBox(quote, scanCode) {
 function quoteEdit(data, {
   baseUrl, book, shop, products = [], categories = [], perms = null, recurrence = null, activity = null,
   deadline = { input: '', text: '', passed: false }, scanCode = null, suggestions = [], ratings = new Map(), comments = null, me = null,
+  extraBox = '', statusExtra = '',
 }) {
   const { quote, items, invites } = data;
   const open = quote.status === 'aberta';
@@ -326,6 +340,7 @@ function quoteEdit(data, {
         <label class="check"><input type="checkbox" name="fornecedores" checked> Chamar os mesmos fornecedores</label>
         <button class="ghost" type="submit">Repetir cotação</button></form>` : ''}
       ${!perms || perms.edit ? saveTemplateForm(quote, items) : ''}
+      ${statusExtra}
       ${canApprove ? html`<form method="post" action="/cotacoes/${quote.id}/excluir" data-confirm="Excluir a cotação “${quote.title}” e todas as respostas?">
         <button class="ghost danger" type="submit">Excluir cotação</button></form>` : ''}
     </div>
@@ -341,6 +356,7 @@ function quoteEdit(data, {
       <label class="full">Chamar fornecedor já cadastrado<select name="supplier_id">${available.map((s) => html`<option value="${s.id}">${s.name}</option>`)}</select></label>
       <button class="ghost full" type="submit">Chamar para esta cotação</button>
     </form>` : ''}
+    ${extraBox}
     ${suggestionsBox(quote, suggestions, ratings, items.length)}
     <form method="post" action="/cotacoes/${quote.id}/convites" class="addsup">
       <input name="name" placeholder="Nome do novo fornecedor" aria-label="Nome do fornecedor" required maxlength="80">
@@ -813,7 +829,9 @@ function suppliersBook({ suppliers, ratings = new Map(), baseUrl = '', shop = ''
   const active = suppliers.filter((s) => !s.archived_at);
   const archived = suppliers.filter((s) => s.archived_at);
   return html`<div class="top"><div><h1>Fornecedores</h1><p class="mute">Os fornecedores que você já chamou ficam aqui para as próximas cotações.
-    A avaliação vem dos pedidos que você conferiu: nota, entrega no prazo e itens que faltaram.</p></div></div>
+    A avaliação vem dos pedidos que você conferiu: nota, entrega no prazo e itens que faltaram.</p></div>
+    <div class="acts end"><a class="btn sm ghost" href="/grupos">Grupos</a><a class="btn sm ghost" href="/agenda-pedidos">Agenda de pedidos</a>
+      <a class="btn sm ghost" href="/desempenho">Desempenho</a></div></div>
   <div class="grid2">
     <div class="card">
       ${active.length ? active.map((s) => supplierRow(s, ratings, { baseUrl, shop, canEdit })) : html`<p class="mute">Nenhum fornecedor ainda.</p>`}
