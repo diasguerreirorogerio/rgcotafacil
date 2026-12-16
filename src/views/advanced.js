@@ -60,6 +60,7 @@ function reportsPage({ span, store, stores, months, suppliers, products, categor
       <a class="btn sm ${span === 12 ? '' : 'ghost'}" href="${q({ meses: 12 })}">12 meses</a>
       <a class="btn sm ghost" href="/inflacao">Inflação da loja</a>
       <a class="btn sm ghost" href="/curva-abc">Curva ABC</a>
+      <a class="btn sm ghost" href="/indicadores">Indicadores</a>
     </nav></div>
   ${stores.length > 1 ? html`<nav class="tabs" aria-label="Loja"><a href="${q({ loja: null })}"${!store ? html` aria-current="page"` : ''}>Todas as lojas</a>
     ${stores.map((st) => html`<a href="${q({ loja: st.id })}"${store && store.id === st.id ? html` aria-current="page"` : ''}>${st.name}</a>`)}</nav>` : ''}`;
@@ -208,7 +209,7 @@ function notePreview({ imp, lines, products, suppliers, supplierMatch, categorie
             <option value="ignorar">Ignorar este item</option>
             ${products.length ? html`<optgroup label="Produtos da sua lista">${prodOptions(l.suggestion)}</optgroup>` : ''}
           </select></label>
-          <label>Preço pago por unidade (R$)<input name="l[l${i}][preco]" inputmode="decimal" value="${centsToInput(l.unitCents)}"></label>
+          <label>Preço pago por unidade (R$)<input name="l[l${i}][preco]" inputmode="decimal" value="${centsToInput(l.priceCents ?? l.unitCents)}"></label>
         </div>
         <details><summary>Se for produto novo</summary><div class="two">
           <label>Nome<input name="l[l${i}][nome]" value="${l.name}" maxlength="120"></label>

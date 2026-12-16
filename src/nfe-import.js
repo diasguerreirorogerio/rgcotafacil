@@ -44,10 +44,11 @@ function savePreview(db, { accountId, storeId, parsed, by }) {
     if (dup) return { duplicate: dup };
   }
   db.prepare(`DELETE FROM nfe_imports WHERE account_id = ? AND status = 'rascunho' AND created_at < datetime('now', '-1 day')`).run(accountId);
-  const id = db.prepare(`INSERT INTO nfe_imports (account_id, store_id, access_key, number, supplier_name, supplier_doc, issued_at, total_cents, items_json, created_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+  const id = db.prepare(`INSERT INTO nfe_imports (account_id, store_id, access_key, number, supplier_name, supplier_doc, issued_at, total_cents, items_json, created_by,
+      dups_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
     accountId, storeId, parsed.key, parsed.number, parsed.supplier.name, parsed.supplier.doc, toSqlUtc(parsed.issuedAt),
-    parsed.totalCents, JSON.stringify(parsed.items), by,
+    parsed.totalCents, JSON.stringify(parsed.items), by, JSON.stringify(parsed.dups || []),
   ).lastInsertRowid;
   return { id };
 }
@@ -57,7 +58,9 @@ function loadImport(db, id, accountId) {
   if (!row) return null;
   let items = [];
   try { items = JSON.parse(row.items_json); } catch { items = []; }
-  return { ...row, items };
+  let dups = [];
+  try { dups = JSON.parse(row.dups_json || '[]'); } catch { dups = []; }
+  return { ...row, items, dups: Array.isArray(dups) ? dups : [] };
 }
 
 /**
@@ -110,10 +113,11 @@ function confirmImport(db, imp, { choices, supplier, by }) {
   })();
 }
 
-/** Desfaz a importação: apaga as linhas do histórico e a nota. */
+/** Desfaz a importação: apaga as linhas do histórico, as duplicatas ainda não pagas que ela lançou em A pagar e a nota. */
 function deleteImport(db, imp) {
   db.transaction(() => {
     db.prepare('DELETE FROM price_history WHERE nfe_id = ?').run(imp.id);
+    db.prepare('DELETE FROM payables WHERE nfe_id = ? AND paid_at IS NULL').run(imp.id);
     db.prepare('DELETE FROM nfe_imports WHERE id = ?').run(imp.id);
   })();
 }

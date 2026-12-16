@@ -269,6 +269,36 @@ pronto para mandar no WhatsApp ou imprimir.
   dia, respostas novas, cotações com prazo terminando hoje, datas para receber chegando e as contagens de aprovações,
   reposição, faltas, validades e problemas de entrega.
 
+### Negociar, conferir e acompanhar as compras
+
+- **Bonificação:** no link da cotação, o fornecedor informa, item a item, quantas unidades manda de graça ("leve 12, pague
+  10"). A comparação mostra o preço por unidade contando as unidades grátis, avisa quando isso deixa outro fornecedor mais
+  barato e escolhe por esse preço com um toque. A anotação "+2 grátis" acompanha o item no pedido, para quem confere a entrega.
+- **Fornecedor preferido:** em Produtos, o fornecedor preferido de cada produto (pela qualidade, pela marca ou pela
+  confiança). Na comparação, um quadro mostra os itens em que ele não é o escolhido e quanto custa ficar com ele, e
+  escolhe os preferidos com um toque.
+- **Retorno para quem não ganhou:** na comparação, uma mensagem pronta para cada fornecedor que perdeu algum item,
+  dizendo em quais itens o preço ficou acima e quanto, em porcentagem, sem dizer quem ganhou nem o preço dele. Copia ou
+  abre no WhatsApp.
+- **Pedido direto:** para o fornecedor de sempre, sem cotar: escolhe o fornecedor, marca os produtos (com o último preço
+  pago a ele já preenchido) e gera o pedido, que segue como qualquer outro para Pedidos, A pagar e o histórico.
+- **Duplicatas da NF-e:** a nota importada traz as parcelas a pagar (duplicatas). Um toque as lança em A pagar com os
+  vencimentos da nota e, se a loja quiser, tira as parcelas em aberto do pedido ligado, para não pagar duas vezes.
+  Desfazer a importação tira as parcelas ainda não pagas.
+- **Custo com impostos:** ao conferir a nota, o sistema soma IPI, ICMS-ST, FCP-ST, frete, seguro e outras despesas de cada
+  item e mostra o custo de verdade por unidade. "Gravar com impostos e despesas no preço" leva esse custo para o histórico
+  e a margem.
+- **Créditos com fornecedores:** valores que o fornecedor ficou devendo (avaria creditada, falta numa entrega já paga,
+  devolução). O crédito aparece na conta do mesmo fornecedor em A pagar e abate com um toque; o que sobra continua para a
+  próxima conta. Problemas de entrega creditados e faltas não abatidas aparecem como sugestão.
+- **Conferir o extrato do banco:** em A pagar, manda o extrato baixado do banco (OFX ou planilha CSV). O sistema liga cada
+  saída de dinheiro à conta em aberto de mesmo valor com vencimento perto e a loja confirma quais marcar como pagas, no dia
+  e na forma (Pix, boleto...) do extrato. O arquivo não fica guardado e nada é enviado ao banco.
+- **Indicadores de compras:** total comprado, valor médio do pedido, prazo médio de pagamento, entrega no prazo, tempo de
+  entrega, compras com 2 ou mais propostas, quanto os maiores fornecedores levam e faltas, em 3, 6 ou 12 meses.
+- **Vasilhames:** engradados, garrafões, botijões e caixas que o fornecedor deixa e leva de volta. Anota o que chegou e o
+  que voltou; o saldo de cada fornecedor aparece na lista e na ficha dele, com o valor quando informado.
+
 O sistema não manda mensagens para fornecedores. O WhatsApp abre com o texto pronto e quem manda é o lojista.
 Os únicos e-mails que o sistema manda são o link de confirmação de e-mail, o de nova senha, o aviso de resposta
 de fornecedor, o aviso de pedido de aprovação, o resumo semanal e o aviso de contas a vencer (para quem deixou ligado), e só depois que o envio
@@ -458,7 +488,8 @@ src/
                 reposição, código do aplicativo autenticador, falta na entrega, sugestão de fornecedores,
                 orçamento, busca, preço de venda e margem, nota x pedido, aparelhos conectados, dias úteis e
                 feriados, curva ABC, inflação da loja, mudanças de preço, contas fixas, validades,
-                dias de pedido, planilha de produtos e desempenho dos fornecedores)
+                dias de pedido, planilha de produtos, desempenho dos fornecedores, bonificação, extrato do
+                banco, indicadores de compras e retorno para os fornecedores)
   billing/      assinatura: serviço de pagamentos e a integração com o Pix da Efí
   mail/         envio de e-mail por SMTP e os textos dos e-mails
   views/        páginas HTML
@@ -484,6 +515,8 @@ src/
                 de fornecedores, agenda de pedidos, cotar o que faltou, desempenho e importar produtos
   rotina.js     código do boleto, chave Pix do fornecedor, prazo de pagamento na comparação, feriados da loja,
                 resposta anotada, folha para imprimir, produto fora de linha, data para receber e a tela Hoje
+  negocio.js    bonificação, fornecedor preferido, retorno para quem não ganhou, pedido direto, duplicatas e custo
+                com impostos da NF-e, créditos com fornecedores, extrato do banco, indicadores e vasilhames
   holidays.js   feriados cadastrados pela loja
   digest.js     dados e texto do resumo semanal
   config.js     planos e cobrança a partir das variáveis de ambiente
