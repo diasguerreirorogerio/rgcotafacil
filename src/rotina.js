@@ -384,6 +384,7 @@ function registerRotina(app, ctx) {
       { label: 'Anotados na lista de faltas', href: '/faltas', n: loja.shortListCount(u) },
       { label: 'Validades nos próximos 7 dias', href: '/validades', n: hooks.expiringCount ? hooks.expiringCount(u) : 0 },
       { label: 'Problemas de entrega em aberto', href: '/ocorrencias', n: loja.openIssuesCount(u) },
+      ...(hooks.todayLinks ? hooks.todayLinks(u) : []),
     ];
     send(res, {
       title: 'Hoje', user: u,

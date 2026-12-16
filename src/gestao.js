@@ -343,6 +343,15 @@ function registerGestao(app, ctx) {
         used_at, used_by, payable_id FROM supplier_credits WHERE account_id = ? ORDER BY id`, acc),
       vasilhames: all(`SELECT id, store_id, supplier_id, kind, qty, unit_cents, day, note, created_by, created_at FROM container_moves
         WHERE account_id = ? ORDER BY day, id`, acc),
+      regras_de_compra: (({ min_offers: m, reason_above_lowest: r }) => ({ minimo_de_propostas: m || null, motivo_fora_do_menor_preco: !!r }))(
+        db.prepare('SELECT min_offers, reason_above_lowest FROM users WHERE id = ?').get(acc) || {}),
+      precos_combinados: all(`SELECT supplier_id, name, unit, price_cents, valid_until, note, created_by, created_at FROM price_agreements
+        WHERE account_id = ? ORDER BY id`, acc),
+      precos_da_concorrencia: all(`SELECT name, unit, competitor, price_cents, day, created_by, created_at FROM competitor_prices
+        WHERE account_id = ? ORDER BY day, id`, acc),
+      vendas_do_dia: all('SELECT store_id, day, amount_cents, note, created_by, updated_at FROM daily_sales WHERE account_id = ? ORDER BY day, store_id', acc),
+      documentos_de_fornecedores: all(`SELECT supplier_id, name, valid_until, note, created_by, created_at FROM supplier_docs
+        WHERE account_id = ? ORDER BY id`, acc),
       atividade: all('SELECT created_at, user_name, store_id, quote_id, action, detail FROM activity WHERE account_id = ? ORDER BY id DESC LIMIT 5000', acc),
     };
     logActivity(db, { user: req.user, accountId: acc, storeId: null, action: 'dados_exportados' });

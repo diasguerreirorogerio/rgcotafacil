@@ -61,6 +61,8 @@ function reportsPage({ span, store, stores, months, suppliers, products, categor
       <a class="btn sm ghost" href="/inflacao">Inflação da loja</a>
       <a class="btn sm ghost" href="/curva-abc">Curva ABC</a>
       <a class="btn sm ghost" href="/indicadores">Indicadores</a>
+      <a class="btn sm ghost" href="/acima-do-menor">Acima do menor preço</a>
+      <a class="btn sm ghost" href="/compras-vendas">Compras sobre vendas</a>
     </nav></div>
   ${stores.length > 1 ? html`<nav class="tabs" aria-label="Loja"><a href="${q({ loja: null })}"${!store ? html` aria-current="page"` : ''}>Todas as lojas</a>
     ${stores.map((st) => html`<a href="${q({ loja: st.id })}"${store && store.id === st.id ? html` aria-current="page"` : ''}>${st.name}</a>`)}</nav>` : ''}`;

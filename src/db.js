@@ -742,6 +742,71 @@ const MIGRATIONS = [
   );
   CREATE INDEX idx_container_moves_account ON container_moves(account_id, supplier_id);
   `,
+  // 15: regras de compra (mínimo de propostas e motivo fora do menor preço), preço combinado com fornecedor, validade mínima,
+  // pesquisa de preço da concorrência, vendas do dia, saldo para o fluxo de caixa e documentos do fornecedor.
+  // Só acrescenta colunas e tabelas: nada do que já existe muda de valor, e as regras começam desligadas.
+  `
+  ALTER TABLE users ADD COLUMN min_offers INTEGER;
+  ALTER TABLE users ADD COLUMN reason_above_lowest INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE users ADD COLUMN cash_balance_cents INTEGER;
+  ALTER TABLE users ADD COLUMN cash_balance_on TEXT;
+  ALTER TABLE orders ADD COLUMN rule_note TEXT NOT NULL DEFAULT '';
+  ALTER TABLE products ADD COLUMN min_shelf_days INTEGER;
+
+  CREATE TABLE price_agreements (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+    item_key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL,
+    price_cents INTEGER NOT NULL CHECK (price_cents > 0),
+    valid_until TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (account_id, supplier_id, item_key)
+  );
+
+  CREATE TABLE competitor_prices (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    item_key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL,
+    competitor TEXT NOT NULL,
+    price_cents INTEGER NOT NULL CHECK (price_cents > 0),
+    day TEXT NOT NULL,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_competitor_prices_account ON competitor_prices(account_id, day);
+
+  CREATE TABLE daily_sales (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (store_id, day)
+  );
+  CREATE INDEX idx_daily_sales_account ON daily_sales(account_id, day);
+
+  CREATE TABLE supplier_docs (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    valid_until TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_supplier_docs_account ON supplier_docs(account_id, valid_until);
+  `,
 ];
 
 function openDb(file) {

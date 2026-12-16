@@ -581,3 +581,7 @@ tr.best td { background: var(--ok-soft); }
 .feedback h3 { margin: 0 0 6px; font-size: 15px; }
 .feedback textarea { width: 100%; min-height: 110px; font-size: 14px; }
 input.bonus { margin-top: 4px; }
+
+/* Nona rodada: aviso das regras de compra dentro do pedido. */
+.rulebox { border-left: 3px solid var(--warn-line); padding: 6px 10px; margin: 8px 0; background: var(--warn-bg); border-radius: 6px; }
+.rulebox p { margin: 4px 0; }

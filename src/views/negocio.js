@@ -86,7 +86,7 @@ function feedbackCard({ rows }) {
 
 function directPage({ suppliers, supplier, products, terms, error, values, canEdit }) {
   const vl = values.l && typeof values.l === 'object' ? values.l : {};
-  const priceOf = (p) => (p.lastMine != null ? p.lastMine : p.lastAny);
+  const priceOf = (p) => (p.agreed != null ? p.agreed : p.lastMine != null ? p.lastMine : p.lastAny);
   return html`<div class="top"><div><h1>Pedido direto</h1>
     <p class="mute">Para o fornecedor de sempre, quando não vale a pena cotar: escolha os produtos, confira o preço e gere o pedido. Ele entra em Pedidos,
       A pagar e no histórico de preços como qualquer outro. Nada é enviado ao fornecedor sem você mandar.</p></div></div>
@@ -106,7 +106,8 @@ function directPage({ suppliers, supplier, products, terms, error, values, canEd
         const price = v.preco != null ? v.preco : centsToInput(priceOf(p));
         return html`<tr>
         <td data-l="Pedir"><input type="checkbox" name="l[p${p.id}][on]" aria-label="Pedir ${p.name}"${v.on === 'on' ? html` checked` : ''}></td>
-        <td data-l="Produto"><b>${p.name}</b>${p.preferred ? html` <span class="badge">preferido</span>` : ''}<br><span class="mute small">${p.lastMine != null ? `último preço com ${supplier.name}: ${R(p.lastMine)}`
+        <td data-l="Produto"><b>${p.name}</b>${p.preferred ? html` <span class="badge">preferido</span>` : ''}<br><span class="mute small">${p.agreed != null ? `preço combinado com ${supplier.name}: ${R(p.agreed)}`
+          : p.lastMine != null ? `último preço com ${supplier.name}: ${R(p.lastMine)}`
           : p.lastAny != null ? `nunca comprou dele; último preço pago: ${R(p.lastAny)}` : 'sem preço anterior'}</span></td>
         <td data-l="Quantidade"><input name="l[p${p.id}][qty]" inputmode="decimal" maxlength="9" value="${v.qty != null ? v.qty : formatQtyNumber(p.qty)}" aria-label="Quantidade de ${p.name} (${p.unit})"> <span class="mute small">${p.unit}</span></td>
         <td data-l="Preço (R$)"><input name="l[p${p.id}][preco]" inputmode="decimal" maxlength="12" value="${price}" aria-label="Preço por unidade de ${p.name}"></td></tr>`;

@@ -30,6 +30,7 @@ const { registerCompras } = require('./compras');
 const { registerOperacao } = require('./operacao');
 const { registerRotina } = require('./rotina');
 const { registerNegocio } = require('./negocio');
+const { registerControle } = require('./controle');
 const { parseBonus } = require('./core/bonus');
 const opViews = require('./views/operacao');
 const { html } = require('./views/html');
@@ -590,6 +591,8 @@ function createApp(db, config = {}) {
     desconto_dobrado: 'Já existe um pedido de desconto esperando resposta deste fornecedor.',
     codigo: 'Confira o código de barras: use só os números, de 8 a 14 dígitos.',
     limite: 'Este pedido passa do limite de valor que você pode aprovar. Peça aprovação.',
+    propostas: 'Esta cotação ainda não tem o mínimo de propostas que a conta pede. Espere mais respostas ou peça para quem aprova compras mandar o pedido.',
+    motivo: 'Escreva o motivo da compra antes de mandar o pedido. A regra de compra da conta pede isso.',
     problema: 'Para registrar o problema, escolha o produto, o que houve e uma quantidade maior que zero.',
     modelo: 'A lista está vazia: ponha produtos antes de salvar como modelo.',
     modelos: 'Você chegou ao limite de 50 modelos. Apague um que não usa mais em Modelos de lista.',
@@ -1058,6 +1061,7 @@ function createApp(db, config = {}) {
       shop: shopName(req.user, req.data.quote), today: today(), saved: ordersOfQuote(db, req.data.quote.id), perms: req.user.perms,
       canSend: (total) => canSend(req.user, total), limit: req.user.approval_limit_cents, day: spDay(cfg.now()),
       store: loja.storeInfo(req.data.quote.store_id), extraFor: bothExtras(loja.issuesExtra(req), hooks.orderExtra(req)),
+      gateFor: hooks.gateFor ? hooks.gateFor(req, cmp) : null,
     }));
   });
 
@@ -1085,12 +1089,21 @@ function createApp(db, config = {}) {
       if (req.user.perms.edit && req.user.approval_limit_cents != null) return back(req, res, `/pedidos?erro=limite#pedido-${g.offer.id}`);
       return needApprove(req, res);
     }
+    // Regras de compra da conta: mínimo de propostas e motivo quando não leva o menor preço.
+    const gate = hooks.sendGate ? hooks.sendGate(req, g, cmp) : null;
+    const motivo = clean(req.body.motivo, 300);
+    if (gate && gate.block) return back(req, res, `/pedidos?erro=propostas#pedido-${g.offer.id}`);
+    if (gate && gate.needNote && !motivo) return back(req, res, `/pedidos?erro=motivo#pedido-${g.offer.id}`);
     const id = sendOrder(db, req.data.quote.id, { ...g, quoteTitle: req.data.quote.title }, {
       by: req.user.name, now: cfg.now(), approvedBy: req.user.perms.approve ? req.user.name : '',
       accountId: req.user.account_id, storeId: req.data.quote.store_id,
     });
     if (id) {
       log(req, req.user.perms.approve ? 'pedido_enviado' : 'pedido_enviado_limite', { detail: `${g.offer.name}, ${R(full)}` });
+      if (gate && motivo) {
+        db.prepare('UPDATE orders SET rule_note = ? WHERE id = ?').run(motivo, id);
+        log(req, 'compra_com_motivo', { detail: `${g.offer.name}: ${motivo}` });
+      }
       const sent = new Set(db.prepare('SELECT invite_id FROM orders WHERE quote_id = ?').all(req.data.quote.id).map((o) => o.invite_id));
       if (cmp.orders.every((o) => sent.has(o.offer.id))) {
         db.prepare(`UPDATE quotes SET approval_requested_at = NULL, approval_requested_by = '' WHERE id = ?`).run(req.data.quote.id);
@@ -1917,6 +1930,7 @@ function createApp(db, config = {}) {
       body: v.supplierForm({ ...data, invite: { ...data.invite, shop_name: shop } }, {
         closed: closedReason(data.invite), deadline: spDeadlineText(data.invite.deadline_at),
         counter: pendingCounter(data.invite.id), store: loja.storeInfo(data.invite.store_id), offers: loja.pendingOffers(data.invite.id), ...extra,
+        minShelf: hooks.withMinShelf ? (items) => hooks.withMinShelf(data.invite.user_id, items) : null,
       }),
     }, status);
   };
@@ -2081,6 +2095,20 @@ function createApp(db, config = {}) {
   const earlierCards = hooks.comparisonCards;
   hooks.comparisonCards = (req, cmp) => html`${earlierCards ? earlierCards(req, cmp) : ''}${negocio.comparisonCards(req, cmp)}`;
   hooks.noteExtra = negocio.noteExtra;
+
+  // Nona rodada: regras de compra, compras acima do menor preço, preço combinado, validade mínima no recebimento,
+  // preço da concorrência, vendas do dia, fluxo de caixa, compras sobre vendas e documentos do fornecedor.
+  const controle = registerControle(app, {
+    db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks, shopName,
+  });
+  Object.assign(hooks, {
+    sendGate: controle.sendGate, gateFor: controle.gateFor, agreedPrices: controle.agreedPrices, withMinShelf: controle.withMinShelf,
+    supplierExtra: controle.supplierExtra, todayLinks: controle.todayLinks,
+  });
+  const earlierOrderExtra = hooks.orderExtra;
+  hooks.orderExtra = (req) => bothExtras(earlierOrderExtra(req), controle.orderExtra(req));
+  const cardsBefore = hooks.comparisonCards;
+  hooks.comparisonCards = (req, cmp) => html`${cardsBefore(req, cmp)}${controle.agreementCard(req, cmp)}`;
 
   app.use(notFound);
   // eslint-disable-next-line no-unused-vars
