@@ -26,6 +26,7 @@ const { splitPlan, freightFor } = require('./core/split');
 const { registerExtras } = require('./extras');
 const { registerGestao } = require('./gestao');
 const { registerLoja } = require('./loja');
+const { registerCompras } = require('./compras');
 const { parseNfe, NfeError } = require('./core/nfe');
 const nfeImport = require('./nfe-import');
 const { nextRun, validRule, describeRule } = require('./core/recurrence');
@@ -548,6 +549,9 @@ function createApp(db, config = {}) {
     oferta: 'Oferta posta na cotação, com o preço desse fornecedor.',
     oferta_off: 'Oferta dispensada.',
     problema: 'Problema na entrega registrado. Copie o pedido de troca ou abra o WhatsApp para mandar ao fornecedor.',
+    obs: 'Observações salvas. Elas aparecem no link de cada fornecedor e no pedido.',
+    modelo: 'Lista salva como modelo. Ela fica em Cotações > Modelos de lista.',
+    modelo_usado: 'Cotação criada com o modelo. Confira as quantidades e chame os fornecedores.',
   };
   const QUOTE_ERR = {
     prazo: 'Confira a data e a hora do prazo. Ela precisa ser no futuro.',
@@ -559,6 +563,8 @@ function createApp(db, config = {}) {
     codigo: 'Confira o código de barras: use só os números, de 8 a 14 dígitos.',
     limite: 'Este pedido passa do limite de valor que você pode aprovar. Peça aprovação.',
     problema: 'Para registrar o problema, escolha o produto, o que houve e uma quantidade maior que zero.',
+    modelo: 'A lista está vazia: ponha produtos antes de salvar como modelo.',
+    modelos: 'Você chegou ao limite de 50 modelos. Apague um que não usa mais em Modelos de lista.',
   };
   const quotePage = (req, res, tab, body) => {
     const cmp = cmpOf(req.data);
@@ -621,8 +627,8 @@ function createApp(db, config = {}) {
   });
 
   const copyItems = (quoteId, items) => {
-    const ins = db.prepare('INSERT INTO items (quote_id, name, qty, unit, category, position) VALUES (?, ?, ?, ?, ?, ?)');
-    items.forEach((it, i) => ins.run(quoteId, it.name, it.qty, it.unit, cleanCategory(it.category), i + 1));
+    const ins = db.prepare('INSERT INTO items (quote_id, name, qty, unit, category, note, position) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    items.forEach((it, i) => ins.run(quoteId, it.name, it.qty, it.unit, cleanCategory(it.category), clean(it.note, 120), i + 1));
   };
   const copySuppliers = (quoteId, supplierIds) => {
     const inv = db.prepare('INSERT OR IGNORE INTO invites (quote_id, supplier_id, token) VALUES (?, ?, ?)');
@@ -635,8 +641,8 @@ function createApp(db, config = {}) {
     const cats = categoryMap(db, accountId);
     const withCat = list.map((it) => ({ ...it, category: cleanCategory(it.category) || cats.get(itemKey(it.name, it.unit)) || '' }));
     const pos = db.prepare('SELECT COALESCE(MAX(position), 0) AS p FROM items WHERE quote_id = ?').get(quoteId).p;
-    const ins = db.prepare('INSERT INTO items (quote_id, name, qty, unit, category, position) VALUES (?, ?, ?, ?, ?, ?)');
-    db.transaction(() => { withCat.forEach((it, i) => ins.run(quoteId, it.name, it.qty, it.unit, it.category, pos + i + 1)); })();
+    const ins = db.prepare('INSERT INTO items (quote_id, name, qty, unit, category, note, position) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    db.transaction(() => { withCat.forEach((it, i) => ins.run(quoteId, it.name, it.qty, it.unit, it.category, clean(it.note, 120), pos + i + 1)); })();
     rememberProducts(db, accountId, withCat);
   };
 
@@ -759,6 +765,12 @@ function createApp(db, config = {}) {
     back(req, res);
   });
 
+  // Quadros a mais da comparação: preço-alvo e ofertas extras (loja) e preços mudados pelo fornecedor (compras).
+  const comparisonExtras = (req, cmp) => {
+    const ex = loja.comparisonExtras(req, cmp);
+    return { ...ex, after: [ex.after, compras.priceChangesCard(req.data.quote.id)] };
+  };
+
   app.get('/cotacoes/:id/comparacao', needLogin, loadQuote, (req, res) => {
     const { quote, items, offers } = req.data;
     const pct = req.user.price_alert_pct;
@@ -768,7 +780,7 @@ function createApp(db, config = {}) {
       alerts, pct, ratings: ratingsFor(db, req.user.account_id), counters: countersOf(quote.id),
       baseUrl: baseUrl(req), shop: shopName(req.user, quote), canAsk: quote.status === 'aberta',
       plan: splitPlan(items, offers, cmp.perItem), canEdit: req.user.perms.edit && quote.status === 'aberta',
-      today: spDay(cfg.now()), budget: gestao.budgetForQuote(req.user, req.data, cmp), ...loja.comparisonExtras(req, cmp),
+      today: spDay(cfg.now()), budget: gestao.budgetForQuote(req.user, req.data, cmp), ...comparisonExtras(req, cmp),
     }));
   });
 
@@ -858,7 +870,7 @@ function createApp(db, config = {}) {
     const rule = { frequency, day };
     const next = toSqlUtc(nextRun(rule, cfg.now()));
     const withSuppliers = req.body.fornecedores === 'on' ? 1 : 0;
-    const snap = JSON.stringify(items.map((it) => ({ name: it.name, qty: it.qty, unit: it.unit, category: it.category })));
+    const snap = JSON.stringify(items.map((it) => ({ name: it.name, qty: it.qty, unit: it.unit, category: it.category, note: it.note || '' })));
     const sups = JSON.stringify(invites.map((i) => i.supplier_id));
     const title = quote.title.replace(/ \(\d{2}\/\d{2}\)$/, '').replace(/ \(nova\)$/, '');
     if (current) {
@@ -890,7 +902,7 @@ function createApp(db, config = {}) {
       const base = [rec.last_quote_id, rec.source_quote_id].map((id) => id && db.prepare('SELECT id FROM quotes WHERE id = ?').get(id)).find(Boolean);
       let items; let suppliers;
       if (base) {
-        items = db.prepare('SELECT name, qty, unit, category FROM items WHERE quote_id = ? ORDER BY position, id').all(base.id);
+        items = db.prepare('SELECT name, qty, unit, category, note FROM items WHERE quote_id = ? ORDER BY position, id').all(base.id);
         suppliers = db.prepare('SELECT supplier_id FROM invites WHERE quote_id = ? ORDER BY id').all(base.id).map((r) => r.supplier_id);
       } else {
         try { items = JSON.parse(rec.items_json); } catch { items = []; }
@@ -1416,7 +1428,7 @@ function createApp(db, config = {}) {
     const ok = { importada: (n) => `Nota importada: ${n === 1 ? '1 preço entrou' : `${n} preços entraram`} no histórico.`, desfeita: () => 'Importação desfeita. Os preços da nota saíram do histórico.' }[req.query.ok];
     send(res, {
       title: 'Notas fiscais', user: req.user, flash: ok ? ok(Number(req.query.n) || 0) : null,
-      body: v.notesPage({ list, multiStore: req.user.allStores.length > 1, ...extra }),
+      body: v.notesPage({ list, multiStore: req.user.allStores.length > 1, pendingCount: compras.pendingInvoiceCount(req.user), ...extra }),
     }, status);
   };
 
@@ -1929,6 +1941,8 @@ function createApp(db, config = {}) {
     const obs = req.body.obs && typeof req.body.obs === 'object' ? req.body.obs : {};
     const validRaw = String(req.body.valid_until ?? '').trim();
     const validUntil = isDay(validRaw) ? validRaw : null;
+    // Preços de antes, para guardar o que mudou quando o fornecedor altera uma resposta já dada.
+    const before = new Map(db.prepare('SELECT item_id, price_cents FROM prices WHERE invite_id = ?').all(invite.id).map((r) => [r.item_id, r.price_cents]));
     db.transaction(() => {
       db.prepare('DELETE FROM prices WHERE invite_id = ?').run(invite.id);
       const ins = db.prepare('INSERT INTO prices (invite_id, item_id, price_cents, note) VALUES (?, ?, ?, ?)');
@@ -1947,6 +1961,7 @@ function createApp(db, config = {}) {
           .run(offerTotal(items, prices), clean(req.body.note, 300), counter.id);
       }
     })();
+    if (invite.responded_at) compras.recordPriceChanges(invite.id, before, prices);
     // Produtos que o fornecedor ofereceu fora da lista (opcional).
     if ('extra' in req.body) loja.saveSupplierOffers(invite.id, req.body.extra);
     notifyReply(req, invite);
@@ -1972,6 +1987,12 @@ function createApp(db, config = {}) {
     createQuote, limitRedirect, addItems, shopName, seatOk,
   });
   app.sendBillAlerts = (opts) => loja.sendBillAlerts(opts);
+
+  // Modelos de lista, observação do item, saldo por fornecedor, perdas, contagem de estoque, inflação, curva ABC,
+  // pedidos sem nota, mudanças de preço do fornecedor e vencimento em dia útil.
+  const compras = registerCompras(app, {
+    db, cfg, send, needLogin, loadQuote, notFound, forbidden, log, back, clean, logActivity, createQuote, limitRedirect, addItems,
+  });
 
   app.use(notFound);
   // eslint-disable-next-line no-unused-vars

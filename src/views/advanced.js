@@ -58,6 +58,8 @@ function reportsPage({ span, store, stores, months, suppliers, products, categor
     <nav class="acts end" aria-label="Período">
       <a class="btn sm ${span === 6 ? '' : 'ghost'}" href="${q({ meses: 6 })}">6 meses</a>
       <a class="btn sm ${span === 12 ? '' : 'ghost'}" href="${q({ meses: 12 })}">12 meses</a>
+      <a class="btn sm ghost" href="/inflacao">Inflação da loja</a>
+      <a class="btn sm ghost" href="/curva-abc">Curva ABC</a>
     </nav></div>
   ${stores.length > 1 ? html`<nav class="tabs" aria-label="Loja"><a href="${q({ loja: null })}"${!store ? html` aria-current="page"` : ''}>Todas as lojas</a>
     ${stores.map((st) => html`<a href="${q({ loja: st.id })}"${store && store.id === st.id ? html` aria-current="page"` : ''}>${st.name}</a>`)}</nav>` : ''}`;
@@ -156,9 +158,10 @@ function recurrencesPage({ list, multiStore }) {
 
 // ---------- Notas fiscais ----------
 
-function notesPage({ list, multiStore, error }) {
+function notesPage({ list, multiStore, error, pendingCount = 0 }) {
   return html`<div class="top"><div><a class="lab" href="/historico">← Histórico</a><h1>Notas fiscais de compra</h1>
-    <p class="mute">Importe o XML da NF-e que o fornecedor mandou. Os preços pagos entram no histórico e nos relatórios, mesmo das compras feitas fora de uma cotação.</p></div></div>
+    <p class="mute">Importe o XML da NF-e que o fornecedor mandou. Os preços pagos entram no histórico e nos relatórios, mesmo das compras feitas fora de uma cotação.</p></div>
+    <div class="acts end"><a class="btn sm ghost" href="/pedidos-sem-nota">Pedidos sem nota${pendingCount ? html` <em class="dot" aria-label="${plural(pendingCount, 'pedido sem nota', 'pedidos sem nota')}">${pendingCount}</em>` : ''}</a></div></div>
   ${error ? errorBox(error) : ''}
   <div class="grid2">
     <div class="card"><h2>Notas importadas</h2>

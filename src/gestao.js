@@ -277,10 +277,14 @@ function registerGestao(app, ctx) {
     const owner = db.prepare('SELECT name, shop_name, email, created_at FROM users WHERE id = ?').get(acc);
     const quotes = all('SELECT * FROM quotes WHERE user_id = ? ORDER BY id', acc).map((q) => ({
       ...q,
-      items: all('SELECT id, name, qty, unit, category, position FROM items WHERE quote_id = ? ORDER BY position, id', q.id),
+      items: all('SELECT id, name, qty, unit, category, note, position FROM items WHERE quote_id = ? ORDER BY position, id', q.id),
       invites: all(`SELECT i.id, i.supplier_id, s.name AS supplier_name, i.responded_at, i.delivery, i.payment, i.note, i.valid_until,
           i.freight_cents, i.min_order_cents, i.free_freight_cents FROM invites i JOIN suppliers s ON s.id = i.supplier_id WHERE i.quote_id = ? ORDER BY i.id`, q.id)
-        .map((i) => ({ ...i, prices: all('SELECT item_id, price_cents, note FROM prices WHERE invite_id = ?', i.id) })),
+        .map((i) => ({
+          ...i,
+          prices: all('SELECT item_id, price_cents, note FROM prices WHERE invite_id = ?', i.id),
+          price_changes: all('SELECT item_id, old_cents, new_cents, changed_at FROM price_changes WHERE invite_id = ? ORDER BY id', i.id),
+        })),
       picks: all('SELECT item_id, invite_id FROM picks WHERE quote_id = ?', q.id),
       orders: all('SELECT * FROM orders WHERE quote_id = ? ORDER BY id', q.id)
         .map((o) => ({ ...o, lines: all('SELECT * FROM order_lines WHERE order_id = ? ORDER BY id', o.id) })),
@@ -315,6 +319,13 @@ function registerGestao(app, ctx) {
         const { items_json: _, ...rest } = n;
         return { ...rest, itens };
       }),
+      vencimento_em_dia_util: !!(db.prepare('SELECT business_days FROM users WHERE id = ?').get(acc) || {}).business_days,
+      modelos_de_lista: all('SELECT id, name, created_by, created_at, used_at FROM list_templates WHERE account_id = ? ORDER BY id', acc)
+        .map((t) => ({ ...t, itens: all('SELECT name, qty, unit, category, note FROM list_template_items WHERE template_id = ? ORDER BY position, id', t.id) })),
+      perdas: all(`SELECT store_id, name, unit, qty, reason, unit_cost_cents, value_cents, stock_applied, note, created_by, lost_on, created_at
+        FROM losses WHERE account_id = ? ORDER BY lost_on, id`, acc),
+      contagens_de_estoque: all('SELECT id, store_id, counted_by, lines, diffs, diff_value_cents, note, created_at FROM stock_counts WHERE account_id = ? ORDER BY id', acc)
+        .map((c) => ({ ...c, itens: all('SELECT name, unit, before_qty, counted_qty, unit_cost_cents FROM stock_count_lines WHERE count_id = ? ORDER BY id', c.id) })),
       recorrencias: all(`SELECT title, frequency, day, with_suppliers, next_run_at, last_run_at, active FROM recurrences WHERE account_id = ?`, acc),
       orcamento: budgetsOf(acc),
       atividade: all('SELECT created_at, user_name, store_id, quote_id, action, detail FROM activity WHERE account_id = ? ORDER BY id DESC LIMIT 5000', acc),

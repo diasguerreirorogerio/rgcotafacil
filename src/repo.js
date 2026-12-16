@@ -5,7 +5,7 @@
 function quoteRepo(db) {
   const q = {
     quote: db.prepare('SELECT * FROM quotes WHERE id = ? AND user_id = ?'),
-    items: db.prepare('SELECT id, name, qty, unit, category FROM items WHERE quote_id = ? ORDER BY position, id'),
+    items: db.prepare('SELECT id, name, qty, unit, category, note FROM items WHERE quote_id = ? ORDER BY position, id'),
     invites: db.prepare(`SELECT i.*, s.name, s.phone FROM invites i JOIN suppliers s ON s.id = i.supplier_id
                          WHERE i.quote_id = ? ORDER BY i.id`),
     prices: db.prepare(`SELECT p.invite_id, p.item_id, p.price_cents, p.note FROM prices p

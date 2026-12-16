@@ -185,6 +185,30 @@ pronto para mandar no WhatsApp ou imprimir.
   configurado, o dono e quem aprova recebem de manhã (a partir das 8h) um e-mail por dia quando há conta atrasada ou
   vencendo até depois de amanhã. Cada um desliga em Conta.
 
+### Listas, contas, estoque e números da loja
+
+- **Observação no item:** na cotação, "Observações para os fornecedores" deixa um recado curto por item (marca, validade,
+  tamanho). Aparece no link do fornecedor como "A loja pede", no pedido, no texto do WhatsApp e na cópia da cotação.
+- **Modelos de lista:** "Salvar esta lista como modelo" guarda os itens da cotação. Em Cotações > Modelos (ou /modelos)
+  a loja muda o nome e as quantidades, tira itens e cria uma cotação nova com um toque, sem chamar fornecedor nenhum.
+- **Saldo por fornecedor:** em A pagar > Saldo por fornecedor, cada fornecedor mostra o que está em aberto, o que já
+  venceu, o próximo vencimento e o que foi pago nos últimos 90 dias, além de quanto vence em cada uma das próximas 8 semanas.
+- **Vencimento em dia útil:** em A pagar, quem aprova liga uma opção que passa para o próximo dia útil o vencimento que
+  cai em sábado, domingo ou feriado nacional (com Carnaval, Sexta-feira Santa e Corpus Christi). Vale para as parcelas
+  novas e, se marcado, para as contas em aberto que ainda não venceram. Feriados estaduais e municipais não entram.
+- **Perdas e quebras:** em Produtos > Perdas (ou /perdas), anota o que venceu, quebrou, sumiu ou foi para consumo da
+  loja. O valor vem do último preço pago, a quantidade sai do estoque (sem deixar negativo) e volta se a perda for apagada.
+- **Contagem de estoque:** em Produtos > Contagem (ou /contagem), digita o que foi contado na prateleira, por categoria.
+  O estoque passa a ser o contado, e a contagem guarda a diferença de cada produto e quanto ela vale em dinheiro.
+- **Inflação da loja:** em Relatórios > Inflação da loja (ou /inflacao), compara o preço médio pago no mês com o dos 3
+  meses anteriores, produto a produto, pesado pelo que a loja comprou. Mostra quanto a mais (ou a menos) isso custou.
+- **Curva ABC:** em Relatórios > Curva ABC (ou /curva-abc), separa os produtos pelo gasto em 3, 6 ou 12 meses: A são os
+  que somam 80% do gasto, B os 15% seguintes e C o resto.
+- **Pedidos sem nota:** em Notas > Pedidos sem nota (ou /pedidos-sem-nota), lista os pedidos entregues que ainda não têm
+  NF-e ligada, do mais antigo para o mais novo. A loja pode marcar "Comprado sem nota" e desfazer depois.
+- **Preços mudados pelo fornecedor:** quando o fornecedor responde de novo e muda um preço, a mudança fica guardada e a
+  comparação mostra o preço de antes e o de agora, e quando ele tirou um preço.
+
 O sistema não manda mensagens para fornecedores. O WhatsApp abre com o texto pronto e quem manda é o lojista.
 Os únicos e-mails que o sistema manda são o link de confirmação de e-mail, o de nova senha, o aviso de resposta
 de fornecedor, o aviso de pedido de aprovação, o resumo semanal e o aviso de contas a vencer (para quem deixou ligado), e só depois que o envio
@@ -372,7 +396,8 @@ src/
                 segredos, datas, lista colada, planilha, economia, categorias, papéis, recorrência,
                 avaliação, relatórios, leitura da NF-e, frete e divisão, condição de pagamento,
                 reposição, código do aplicativo autenticador, falta na entrega, sugestão de fornecedores,
-                orçamento, busca, preço de venda e margem, nota x pedido e aparelhos conectados)
+                orçamento, busca, preço de venda e margem, nota x pedido, aparelhos conectados, dias úteis e
+                feriados, curva ABC, inflação da loja e mudanças de preço)
   billing/      assinatura: serviço de pagamentos e a integração com o Pix da Efí
   mail/         envio de e-mail por SMTP e os textos dos e-mails
   views/        páginas HTML
@@ -392,6 +417,8 @@ src/
                 conversa da equipe, busca e exportar os dados
   loja.js       preço-alvo e preços de venda, etiquetas, lista de faltas, ofertas extras do fornecedor,
                 nota fiscal x pedido, aparelhos conectados, problemas na entrega e aviso de contas
+  compras.js    observação no item, modelos de lista, saldo por fornecedor, vencimento em dia útil,
+                perdas, contagem de estoque, inflação, curva ABC, pedidos sem nota e mudanças de preço
   digest.js     dados e texto do resumo semanal
   config.js     planos e cobrança a partir das variáveis de ambiente
   settings.js   planos, cobrança e e-mail salvos na área de administração (valem mais que o .env)
