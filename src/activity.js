@@ -103,6 +103,16 @@ const ACTION_TEXT = {
   extrato_conferido: 'deu baixa em contas pelo extrato do banco',
   vasilhame_anotado: 'anotou vasilhames recebidos ou devolvidos',
   vasilhame_apagado: 'apagou um registro de vasilhames',
+  regras_compra: 'mudou as regras de compra',
+  compra_com_motivo: 'mandou um pedido com motivo pela regra de compra',
+  preco_combinado: 'salvou um preço combinado com fornecedor',
+  preco_combinado_apagado: 'apagou um preço combinado com fornecedor',
+  validade_minima: 'mudou a validade mínima no recebimento',
+  concorrencia_anotada: 'anotou um preço da concorrência',
+  vendas_anotadas: 'anotou as vendas do dia',
+  saldo_caixa: 'mudou o saldo do caixa',
+  documento_fornecedor: 'anotou um documento de fornecedor',
+  documento_apagado: 'apagou um documento de fornecedor',
 };
 
 /** user: { id, name, account_id }. detail: texto curto que completa a ação. */

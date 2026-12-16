@@ -299,6 +299,30 @@ pronto para mandar no WhatsApp ou imprimir.
 - **Vasilhames:** engradados, garrafões, botijões e caixas que o fornecedor deixa e leva de volta. Anota o que chegou e o
   que voltou; o saldo de cada fornecedor aparece na lista e na ficha dele, com o valor quando informado.
 
+### Regras, acordos, caixa e concorrência
+
+- **Mínimo de propostas:** em Conta > Regras de compra, o dono escolhe quantas propostas uma cotação precisa ter (2 a 5)
+  antes de comprar. Abaixo disso, quem compra não manda o pedido; quem aprova pode mandar, escrevendo o motivo.
+  Começa desligado.
+- **Motivo fora do menor preço:** também em Regras de compra. Ligado, o pedido que leva algum item mais caro que o menor
+  preço cotado mostra a diferença e só vai com o motivo escrito, que fica guardado no pedido e no registro de atividade.
+- **Compras acima do menor preço:** em Relatórios, quanto foi pago a mais que o menor preço cotado nos últimos 3, 6 ou 12
+  meses, pedido a pedido, com o motivo de cada um.
+- **Preço combinado com fornecedor:** em Fornecedores, o preço acertado de um produto com um fornecedor, com validade se
+  quiser. A comparação avisa quando ele cota acima do combinado, não dá preço ou não é o escolhido, com a cobrança pronta
+  para copiar ou abrir no WhatsApp, e o pedido direto já vem com o preço combinado.
+- **Validade mínima no recebimento:** em Produtos, quantos dias de validade cada produto precisa ter ao chegar. O link da
+  cotação mostra isso ao fornecedor, e o pedido avisa o lote que chegou com validade menor, com o aviso pronto.
+- **Preço da concorrência:** em Produtos, anota o preço que viu em outro mercado. A tela mostra o último preço de cada
+  concorrente dos últimos 90 dias e quanto o seu preço de venda está acima ou abaixo do menor.
+- **Vendas do dia:** em A pagar, anota o total vendido em cada dia, por loja. Anotar de novo o mesmo dia troca o valor.
+- **Fluxo de caixa:** as próximas 8 semanas, com a entrada prevista pela média de vendas dos últimos 28 dias (com pelo
+  menos 7 dias anotados), as contas a pagar em aberto e as contas fixas que ainda vão entrar. Com o saldo de hoje
+  informado, avisa a semana em que o caixa fica negativo. É uma previsão, não um extrato.
+- **Compras sobre vendas:** em Relatórios, quanto as compras representam das vendas, mês a mês, em 6 ou 12 meses.
+- **Documentos do fornecedor:** na ficha do fornecedor, alvará, licença sanitária, certidões e contratos com a validade.
+  Uma tela junta os vencidos e os que vencem em 30 dias, e a tela Hoje avisa.
+
 O sistema não manda mensagens para fornecedores. O WhatsApp abre com o texto pronto e quem manda é o lojista.
 Os únicos e-mails que o sistema manda são o link de confirmação de e-mail, o de nova senha, o aviso de resposta
 de fornecedor, o aviso de pedido de aprovação, o resumo semanal e o aviso de contas a vencer (para quem deixou ligado), e só depois que o envio
@@ -489,7 +513,8 @@ src/
                 orçamento, busca, preço de venda e margem, nota x pedido, aparelhos conectados, dias úteis e
                 feriados, curva ABC, inflação da loja, mudanças de preço, contas fixas, validades,
                 dias de pedido, planilha de produtos, desempenho dos fornecedores, bonificação, extrato do
-                banco, indicadores de compras e retorno para os fornecedores)
+                banco, indicadores de compras, retorno para os fornecedores, regras de compra, fluxo de caixa,
+                preço combinado, concorrência, validade mínima e documentos do fornecedor)
   billing/      assinatura: serviço de pagamentos e a integração com o Pix da Efí
   mail/         envio de e-mail por SMTP e os textos dos e-mails
   views/        páginas HTML
@@ -517,6 +542,8 @@ src/
                 resposta anotada, folha para imprimir, produto fora de linha, data para receber e a tela Hoje
   negocio.js    bonificação, fornecedor preferido, retorno para quem não ganhou, pedido direto, duplicatas e custo
                 com impostos da NF-e, créditos com fornecedores, extrato do banco, indicadores e vasilhames
+  controle.js   regras de compra, compras acima do menor preço, preço combinado, validade mínima no recebimento,
+                preço da concorrência, vendas do dia, fluxo de caixa, compras sobre vendas e documentos do fornecedor
   holidays.js   feriados cadastrados pela loja
   digest.js     dados e texto do resumo semanal
   config.js     planos e cobrança a partir das variáveis de ambiente

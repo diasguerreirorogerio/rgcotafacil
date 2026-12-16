@@ -661,14 +661,18 @@ function shortageBox(quote, g, o, shop) {
       <a class="btn sm ghost" href="${waLink(g.offer.phone, text)}" target="_blank" rel="noopener">Avisar a falta pelo WhatsApp</a></div></div>`;
 }
 
-function orderStatus(quote, g, o, perms, { canSend = null, limit = null, shop = '', expired = false } = {}) {
+function orderStatus(quote, g, o, perms, { canSend = null, limit = null, shop = '', expired = false, gate = null } = {}) {
   const canApprove = !perms || perms.approve;
   if (!o) {
     const full = g.total + (g.freight ?? freightFor(g.offer, g.total));
     const may = canSend ? canSend(full) : canApprove;
+    if (may && gate && gate.block) {
+      return html`<div class="ostatus noprint"><span class="badge">Rascunho</span>${gate.box}</div>`;
+    }
     return html`<div class="ostatus noprint"><span class="badge">Rascunho</span>
       ${expired ? html`<p class="error small">A proposta deste fornecedor venceu em ${brDay(g.offer.valid_until)}. Confirme os preços com ele antes de mandar.</p>` : ''}
       ${may ? html`<form method="post" action="/cotacoes/${quote.id}/pedidos/${g.offer.id}/enviar">
+          ${gate ? html`${gate.box}${gate.field}` : ''}
           <button class="pri" type="submit">${canApprove ? 'Aprovar e marcar como enviado' : 'Marcar como enviado'}</button></form>
         <p class="hint">Marque depois de mandar o pedido ao fornecedor. A data de entrega prometida passa a contar para a avaliação dele, e as parcelas entram em Contas a pagar.</p>`
         : html`<p class="hint">${limit != null ? `Pedidos acima de ${R(limit)} esperam quem aprova compras.` : 'Quem aprova compras marca este pedido como enviado.'}</p>`}</div>`;
@@ -694,7 +698,7 @@ function orderStatus(quote, g, o, perms, { canSend = null, limit = null, shop = 
     <details${o.status === 'entregue' ? html` open` : ''}><summary>Conferir entrega item a item</summary>${checkForm(quote, o)}</details></div>`;
 }
 
-function orders(data, cmp, { shop, today, saved = [], perms = null, canSend = null, limit = null, day = null, store = null, extraFor = null }) {
+function orders(data, cmp, { shop, today, saved = [], perms = null, canSend = null, limit = null, day = null, store = null, extraFor = null, gateFor = null }) {
   const { quote, invites } = data;
   const byInvite = new Map(saved.map((o) => [o.invite_id, o]));
   const current = new Set(cmp.orders.map((g) => g.offer.id));
@@ -703,7 +707,8 @@ function orders(data, cmp, { shop, today, saved = [], perms = null, canSend = nu
       const o = byInvite.get(g.offer.id);
       const shown = o ? savedGroup(o, invites) : g;
       const expired = !o && !!day && !!g.offer.valid_until && g.offer.valid_until < day;
-      const status = html`${orderStatus(quote, shown, o, perms, { canSend, limit, shop, expired })}${extraFor ? extraFor(o, shown) : ''}`;
+      const gate = !o && gateFor ? gateFor(g) : null;
+      const status = html`${orderStatus(quote, shown, o, perms, { canSend, limit, shop, expired, gate })}${extraFor ? extraFor(o, shown) : ''}`;
       return orderCard(quote, shown, shop, today, { status, id: `pedido-${g.offer.id}`, store });
     }),
     ...saved.filter((o) => !current.has(o.invite_id)).map((o) => {
@@ -742,13 +747,14 @@ function printOrder(data, g, { shop, today, store = null }) {
 
 // ---------- Tela do fornecedor (sem login) ----------
 
-function supplierForm({ invite, items, prices, notes = {}, bonus = {} }, { saved, error, closed = null, deadline = '', counter = null, store = null, offers = [], staff = null }) {
+function supplierForm({ invite, items: rawItems, prices, notes = {}, bonus = {} }, { saved, error, closed = null, deadline = '', counter = null, store = null, offers = [], staff = null, minShelf = null }) {
+  const items = minShelf ? minShelf(rawItems) : rawItems;
   const open = !closed;
   const needBy = invite.need_by ? `${invite.need_by.slice(8, 10)}/${invite.need_by.slice(5, 7)}/${invite.need_by.slice(0, 4)}` : '';
   const itemRow = (it) => {
     const p = prices[it.id];
     return html`<div class="fi">
-      <div><b>${it.name}</b><small>${formatQty(it.qty, it.unit)}</small>${it.note ? html`<small class="itnote">A loja pede: ${it.note}</small>` : ''}</div>
+      <div><b>${it.name}</b><small>${formatQty(it.qty, it.unit)}</small>${it.note ? html`<small class="itnote">A loja pede: ${it.note}</small>` : ''}${it.min_shelf_days ? html`<small class="itnote">Validade mínima na entrega: ${plural(it.min_shelf_days, 'dia', 'dias')}</small>` : ''}</div>
       <label class="pin"><span>R$</span><input name="price[i${it.id}]" inputmode="decimal" placeholder="não tenho" data-qty="${it.qty}"
         aria-label="Preço por ${it.unit} de ${it.name}" value="${centsToInput(p)}"${open ? '' : ' disabled'}></label>
       <div class="sub" data-sub>${p != null ? `${R(lineTotal(p, it.qty))} no total` : 'Deixe em branco se não tiver'}</div>
@@ -844,6 +850,7 @@ function suppliersBook({ suppliers, ratings = new Map(), baseUrl = '', shop = ''
     A avaliação vem dos pedidos que você conferiu: nota, entrega no prazo e itens que faltaram.</p></div>
     <div class="acts end"><a class="btn sm ghost" href="/grupos">Grupos</a><a class="btn sm ghost" href="/agenda-pedidos">Agenda de pedidos</a>
       <a class="btn sm ghost" href="/desempenho">Desempenho</a><a class="btn sm ghost" href="/vasilhames">Vasilhames</a>
+      <a class="btn sm ghost" href="/acordos">Preço combinado</a><a class="btn sm ghost" href="/documentos-fornecedores">Documentos</a>
       <a class="btn sm ghost" href="/creditos">Créditos</a></div></div>
   <div class="grid2">
     <div class="card">
@@ -1009,6 +1016,10 @@ function accountPage({ user, account, saved, mailOn = false, error = null }) {
         <li><a href="/perdas">Perdas e quebras</a> · <a href="/contagem">Contagem de estoque</a></li>
         <li><a href="/indicadores">Indicadores de compras</a> · <a href="/pedido-direto">Pedido direto</a></li>
         <li><a href="/creditos">Créditos com fornecedores</a> · <a href="/vasilhames">Vasilhames</a></li>
+        <li><a href="/regras-compra">Regras de compra</a> · <a href="/acima-do-menor">Compras acima do menor preço</a></li>
+        <li><a href="/acordos">Preço combinado com fornecedor</a> · <a href="/concorrencia">Preço da concorrência</a></li>
+        <li><a href="/vendas">Vendas do dia</a> · <a href="/fluxo-caixa">Fluxo de caixa</a> · <a href="/compras-vendas">Compras sobre vendas</a></li>
+        <li><a href="/produtos/validade-minima">Validade mínima no recebimento</a> · <a href="/documentos-fornecedores">Documentos dos fornecedores</a></li>
         ${perms.seeLog ? html`<li><a href="/atividade">Registro de atividade</a></li>` : ''}
         ${owner ? html`<li><a href="/conta/exportar">Baixar todos os dados da conta (JSON)</a></li>` : ''}
       </ul>

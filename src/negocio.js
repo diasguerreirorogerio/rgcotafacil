@@ -174,9 +174,13 @@ function registerNegocio(app, ctx) {
     if (supplier) {
       const { mine, any } = lastPrices(acc, supplier.id);
       const prefs = preferredOf(acc);
+      // Preço combinado com o fornecedor (nona rodada) vem antes do último preço pago.
+      const agreed = hooks.agreedPrices ? hooks.agreedPrices(acc, supplier.id) : new Map();
       products = listProducts(db, acc, 2000).filter((p) => !p.inactive_at).map((p) => ({
         ...p, lastMine: mine.get(p.item_key) ?? null, lastAny: any.get(p.item_key) ?? null, preferred: prefs.get(p.item_key) === supplier.id,
-      })).sort((a, b) => (b.preferred - a.preferred) || ((b.lastMine != null) - (a.lastMine != null)) || a.name.localeCompare(b.name, 'pt-BR'));
+        agreed: agreed.get(p.item_key) ?? null,
+      })).sort((a, b) => (b.preferred - a.preferred) || ((b.agreed != null) - (a.agreed != null)) || ((b.lastMine != null) - (a.lastMine != null))
+        || a.name.localeCompare(b.name, 'pt-BR'));
       terms = db.prepare(`SELECT payment, delivery FROM orders WHERE supplier_id = ? ORDER BY id DESC LIMIT 1`).get(supplier.id) || terms;
     }
     send(res, {
