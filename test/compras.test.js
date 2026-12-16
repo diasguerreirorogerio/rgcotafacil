@@ -472,7 +472,7 @@ test('migração 11: um banco da versão 10 abre com tudo o que já existia igua
 
     const db = openDb(file);
     assert.equal(db.pragma('user_version', { simple: true }), MIGRATIONS.length);
-    assert.equal(MIGRATIONS.length, 11);
+    assert.ok(MIGRATIONS.length >= 11);
     assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
     for (const [name, rows] of before) {
       const after = db.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all();

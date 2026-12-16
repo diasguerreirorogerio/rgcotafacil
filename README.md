@@ -209,6 +209,36 @@ pronto para mandar no WhatsApp ou imprimir.
 - **Preços mudados pelo fornecedor:** quando o fornecedor responde de novo e muda um preço, a mudança fica guardada e a
   comparação mostra o preço de antes e o de agora, e quando ele tirou um preço.
 
+### Rotina de compras, validades e fornecedores
+
+- **Arquivar cotações:** uma cotação encerrada pode ser arquivada e sai da lista principal, sem sair do histórico, dos
+  relatórios e da busca. "Ver cotações arquivadas" mostra as guardadas, e um botão arquiva de uma vez as encerradas há
+  mais de 60 dias.
+- **Contas fixas:** em A pagar > Contas fixas (ou /contas/fixas), aluguel, luz, contador e outras contas do mês entram
+  sozinhas em A pagar no dia escolhido, uma vez por mês, até o mês de fim (se houver). Podem ser pausadas, e respeitam o
+  vencimento em dia útil. Uma conta apagada em A pagar não volta.
+- **Dia e forma do pagamento:** ao marcar uma conta como paga, dá para dizer o dia (não pode ser no futuro) e a forma
+  (Pix, boleto, dinheiro, cartão, transferência, cheque). Em A pagar > Pagamentos do mês, o total pago no mês por forma e
+  por fornecedor. A planilha de contas ganha a coluna "Forma de pagamento".
+- **Validades:** ao conferir um pedido, anota a validade de cada produto que chegou. Em Produtos > Validades (ou
+  /validades), o que venceu e o que vence em 7 e em 30 dias. Um lote vencido vira perda com um toque (com o valor do
+  último preço pago e baixa no estoque), ou é marcado como "acabou". A lista de cotações avisa quando há algo vencendo.
+- **Limite de crédito do fornecedor:** na ficha do fornecedor, a loja anota o limite de crédito. Na tela de pedidos,
+  um aviso aparece quando o pedido mais o que já está em aberto em A pagar passa do limite.
+- **Grupos de fornecedores:** em Fornecedores > Grupos (ou /grupos), a loja junta fornecedores (Mercearia, Hortifrúti,
+  Bebidas) e chama o grupo inteiro numa cotação de uma vez. Quem já foi chamado ou está arquivado fica de fora.
+- **Agenda de pedidos:** na ficha do fornecedor, os dias da semana em que a loja costuma fazer pedido para ele. Em
+  Fornecedores > Agenda de pedidos (ou /agenda-pedidos), a semana com quem pedir em cada dia e o que costuma comprar de
+  cada um. "Montar cotação" cria a cotação com esses produtos e já chama o fornecedor.
+- **Cotar o que faltou:** quando a conferência mostra que um produto veio a menos, "Cotar o que faltou" cria uma cotação
+  com a diferença e chama os fornecedores que responderam a cotação original (o que faltou só se a loja marcar).
+- **Desempenho dos fornecedores:** em Fornecedores > Desempenho (ou /desempenho), em 3, 6 ou 12 meses: quantas cotações
+  cada um respondeu, quanto da lista cotou, quantas vezes teve o menor preço, quanto ficou acima do menor quando não
+  ganhou, e quantos pedidos recebeu e quanto somaram.
+- **Importar produtos:** em Produtos > Importar planilha (ou /produtos/importar), cola as linhas copiadas do Excel ou de
+  um CSV (produto, unidade, categoria, código de barras, estoque, mínimo, preço de venda). A prévia mostra o que é novo,
+  o que muda e o que tem problema antes de gravar. Até 500 linhas por vez.
+
 O sistema não manda mensagens para fornecedores. O WhatsApp abre com o texto pronto e quem manda é o lojista.
 Os únicos e-mails que o sistema manda são o link de confirmação de e-mail, o de nova senha, o aviso de resposta
 de fornecedor, o aviso de pedido de aprovação, o resumo semanal e o aviso de contas a vencer (para quem deixou ligado), e só depois que o envio
@@ -397,7 +427,8 @@ src/
                 avaliação, relatórios, leitura da NF-e, frete e divisão, condição de pagamento,
                 reposição, código do aplicativo autenticador, falta na entrega, sugestão de fornecedores,
                 orçamento, busca, preço de venda e margem, nota x pedido, aparelhos conectados, dias úteis e
-                feriados, curva ABC, inflação da loja e mudanças de preço)
+                feriados, curva ABC, inflação da loja, mudanças de preço, contas fixas, validades,
+                dias de pedido, planilha de produtos e desempenho dos fornecedores)
   billing/      assinatura: serviço de pagamentos e a integração com o Pix da Efí
   mail/         envio de e-mail por SMTP e os textos dos e-mails
   views/        páginas HTML
@@ -419,6 +450,8 @@ src/
                 nota fiscal x pedido, aparelhos conectados, problemas na entrega e aviso de contas
   compras.js    observação no item, modelos de lista, saldo por fornecedor, vencimento em dia útil,
                 perdas, contagem de estoque, inflação, curva ABC, pedidos sem nota e mudanças de preço
+  operacao.js   cotações arquivadas, contas fixas, pagamentos do mês, validades, limite de crédito, grupos
+                de fornecedores, agenda de pedidos, cotar o que faltou, desempenho e importar produtos
   digest.js     dados e texto do resumo semanal
   config.js     planos e cobrança a partir das variáveis de ambiente
   settings.js   planos, cobrança e e-mail salvos na área de administração (valem mais que o .env)

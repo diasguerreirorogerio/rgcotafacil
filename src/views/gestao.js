@@ -23,7 +23,7 @@ const orderLink = (o) => `/cotacoes/${o.quote_id}/pedidos#pedido-${o.invite_id}`
 
 // ---------- Ficha do fornecedor ----------
 
-function supplierCard({ supplier: s, rating, invites, orders, bought, orderCount, products, canEdit, error }) {
+function supplierCard({ supplier: s, rating, invites, orders, bought, orderCount, products, canEdit, error, extra = '' }) {
   const rate = ratingText(rating);
   const answered = invites.answered || 0;
   const dis = canEdit ? '' : ' disabled';
@@ -47,6 +47,7 @@ function supplierCard({ supplier: s, rating, invites, orders, bought, orderCount
         <button class="sm ghost" type="submit">${s.archived_at ? 'Trazer de volta para a lista' : 'Arquivar fornecedor'}</button>
         <span class="hint">${s.archived_at ? 'Ele volta a aparecer para chamar nas cotações.' : 'Arquivado, ele some da lista para chamar e das sugestões. O que já respondeu continua guardado.'}</span>
       </form>` : ''}
+      ${extra}
     </div>
     <aside class="card">
       <h2>Com você</h2>

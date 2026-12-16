@@ -87,7 +87,7 @@ function registerGestao(app, ctx) {
       body: views.supplierCard({
         supplier: values ? { ...s, ...values } : s, rating: ratingsFor(db, acc).get(s.id), invites, orders: orders.slice(0, 15),
         bought: orders.reduce((a, o) => a + o.total_cents + (o.freight_cents || 0), 0), orderCount: orders.length,
-        products, canEdit: req.user.perms.edit, error,
+        products, canEdit: req.user.perms.edit, error, extra: ctx.hooks && ctx.hooks.supplierExtra ? ctx.hooks.supplierExtra(req, s) : '',
       }),
     }, status);
   };
@@ -297,7 +297,7 @@ function registerGestao(app, ctx) {
       conta: owner,
       lojas: all('SELECT id, name, doc, phone, address, hours, delivery_note, created_at FROM stores WHERE account_id = ? ORDER BY id', acc),
       equipe: all('SELECT name, email, role, store_id, created_at FROM users WHERE owner_id = ? ORDER BY id', acc),
-      fornecedores: all(`SELECT id, name, phone, doc, email, contact, schedule, notes, archived_at, created_at FROM suppliers
+      fornecedores: all(`SELECT id, name, phone, doc, email, contact, schedule, notes, archived_at, credit_limit_cents, order_days, created_at FROM suppliers
         WHERE user_id = ? ORDER BY id`, acc),
       produtos: all(`SELECT name, unit, qty, category, barcode, stock_qty, min_qty, target_cents, sale_cents, sale_updated_at, used_at FROM products WHERE account_id = ? ORDER BY name`, acc),
       acrescimos_de_venda: {
@@ -310,8 +310,14 @@ function registerGestao(app, ctx) {
       cotacoes: quotes,
       historico_de_precos: all(`SELECT recorded_at, store_id, quote_id, quote_title, item_name, unit, qty, supplier_id, supplier_name, price_cents, bought, source
         FROM price_history WHERE account_id = ? ORDER BY recorded_at, id`, acc),
-      contas_a_pagar: all(`SELECT id, store_id, order_id, supplier_name, description, due_on, amount_cents, installment, installments, paid_at, paid_by, note
-        FROM payables WHERE account_id = ? ORDER BY due_on, id`, acc),
+      contas_a_pagar: all(`SELECT id, store_id, order_id, fixed_id, supplier_name, description, due_on, amount_cents, installment, installments, paid_at,
+        paid_on, paid_method, paid_by, note FROM payables WHERE account_id = ? ORDER BY due_on, id`, acc),
+      contas_fixas: all(`SELECT id, store_id, supplier_name, description, amount_cents, day, start_month, end_month, last_month, active, created_by, created_at
+        FROM fixed_bills WHERE account_id = ? ORDER BY id`, acc),
+      validades: all(`SELECT store_id, name, unit, qty, expires_on, order_id, note, created_by, created_at, closed_at, closed_reason, closed_by
+        FROM product_lots WHERE account_id = ? ORDER BY expires_on, id`, acc),
+      grupos_de_fornecedores: all('SELECT id, name, created_at FROM supplier_groups WHERE account_id = ? ORDER BY id', acc)
+        .map((g) => ({ ...g, fornecedores: all('SELECT supplier_id FROM supplier_group_members WHERE group_id = ? ORDER BY supplier_id', g.id).map((m) => m.supplier_id) })),
       notas_fiscais: all(`SELECT id, store_id, number, access_key, supplier_name, supplier_doc, issued_at, total_cents, status, items_json, imported_at, order_id
         FROM nfe_imports WHERE account_id = ? ORDER BY id`, acc).map((n) => {
         let itens = [];
