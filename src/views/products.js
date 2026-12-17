@@ -34,7 +34,8 @@ function productsPage({ products, categories = [], inactive = [], saved = null }
       <a class="btn sm ghost" href="/contagem">Contagem de estoque</a><a class="btn sm ghost" href="/perdas">Perdas e quebras</a>
       <a class="btn sm ghost" href="/valor-estoque">Valor do estoque</a><a class="btn sm ghost" href="/antes-do-aumento">Antes do aumento</a>
       <a class="btn sm ghost" href="/produtos/preferidos">Fornecedor preferido</a><a class="btn sm ghost" href="/produtos/validade-minima">Validade mínima</a>
-      <a class="btn sm ghost" href="/concorrencia">Preço da concorrência</a></div></div>
+      <a class="btn sm ghost" href="/concorrencia">Preço da concorrência</a><a class="btn sm ghost" href="/ofertas">Ofertas</a>
+      <a class="btn sm ghost" href="/produtos/marcas">Marcas não aceitas</a><a class="btn sm ghost" href="/previsao-gasto">Previsão de gasto</a></div></div>
   ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}
   <div class="grid2">
     <div class="card">

@@ -107,7 +107,8 @@ function quotesList({
       <a class="btn sm ghost" href="/modelos">Modelos</a>
       <a class="btn sm ghost" href="/recorrencias">Recorrentes</a>
       <a class="btn sm ghost" href="/pedido-direto">Pedido direto</a>
-      <a class="btn sm ghost" href="/encomendas">Encomendas</a></div></div>
+      <a class="btn sm ghost" href="/encomendas">Encomendas</a>
+      <a class="btn sm ghost" href="/sem-cotar">Sem cotar</a><a class="btn sm ghost" href="/tarefas">Tarefas</a></div></div>
   <div class="grid2">
     <div class="card">
       ${archived ? html`<p class="mute">Cotações arquivadas: saem da lista principal, mas continuam no histórico, nos relatórios e na busca. <a href="/cotacoes">Voltar para a lista</a></p>` : ''}
@@ -755,7 +756,7 @@ function supplierForm({ invite, items: rawItems, prices, notes = {}, bonus = {} 
   const itemRow = (it) => {
     const p = prices[it.id];
     return html`<div class="fi">
-      <div><b>${it.name}</b><small>${formatQty(it.qty, it.unit)}</small>${it.note ? html`<small class="itnote">A loja pede: ${it.note}</small>` : ''}${it.min_shelf_days ? html`<small class="itnote">Validade mínima na entrega: ${plural(it.min_shelf_days, 'dia', 'dias')}</small>` : ''}</div>
+      <div><b>${it.name}</b><small>${formatQty(it.qty, it.unit)}</small>${it.note ? html`<small class="itnote">A loja pede: ${it.note}</small>` : ''}${it.min_shelf_days ? html`<small class="itnote">Validade mínima na entrega: ${plural(it.min_shelf_days, 'dia', 'dias')}</small>` : ''}${it.rejected_brands && it.rejected_brands.length ? html`<small class="itnote">A loja não aceita: ${it.rejected_brands.join(', ')}</small>` : ''}</div>
       <label class="pin"><span>R$</span><input name="price[i${it.id}]" inputmode="decimal" placeholder="não tenho" data-qty="${it.qty}"
         aria-label="Preço por ${it.unit} de ${it.name}" value="${centsToInput(p)}"${open ? '' : ' disabled'}></label>
       <div class="sub" data-sub>${p != null ? `${R(lineTotal(p, it.qty))} no total` : 'Deixe em branco se não tiver'}</div>
@@ -853,7 +854,9 @@ function suppliersBook({ suppliers, ratings = new Map(), baseUrl = '', shop = ''
       <a class="btn sm ghost" href="/desempenho">Desempenho</a><a class="btn sm ghost" href="/vasilhames">Vasilhames</a>
       <a class="btn sm ghost" href="/acordos">Preço combinado</a><a class="btn sm ghost" href="/documentos-fornecedores">Documentos</a>
       <a class="btn sm ghost" href="/creditos">Créditos</a><a class="btn sm ghost" href="/visitas">Visitas</a>
-      <a class="btn sm ghost" href="/metas">Metas</a><a class="btn sm ghost" href="/tempo-resposta">Tempo de resposta</a></div></div>
+      <a class="btn sm ghost" href="/metas">Metas</a><a class="btn sm ghost" href="/tempo-resposta">Tempo de resposta</a>
+      <a class="btn sm ghost" href="/tabelas-preco">Tabelas de preço</a><a class="btn sm ghost" href="/fornecedor-x-fornecedor">Fornecedor x fornecedor</a>
+      <a class="btn sm ghost" href="/contatos-fornecedores">Contatos</a></div></div>
   <div class="grid2">
     <div class="card">
       ${active.length ? active.map((s) => supplierRow(s, ratings, { baseUrl, shop, canEdit })) : html`<p class="mute">Nenhum fornecedor ainda.</p>`}
@@ -1026,6 +1029,9 @@ function accountPage({ user, account, saved, mailOn = false, error = null }) {
         <li><a href="/visitas">Visitas de vendedores</a> · <a href="/metas">Metas com fornecedores</a> · <a href="/tempo-resposta">Tempo de resposta</a></li>
         <li><a href="/sazonalidade">Sazonalidade</a> · <a href="/valor-estoque">Valor do estoque</a> · <a href="/antes-do-aumento">Comprar antes do aumento</a></li>
         <li><a href="/contas/antecipar">Desconto por pagar antes</a>${canApproveAll ? html` · <a href="/compras-equipe">Compras por pessoa</a>` : ''}</li>
+        <li><a href="/ofertas">Ofertas da loja</a> · <a href="/fiado">Caderneta de fiado</a> · <a href="/tarefas">Tarefas da equipe</a></li>
+        <li><a href="/tabelas-preco">Tabelas de preço</a> · <a href="/fornecedor-x-fornecedor">Fornecedor x fornecedor</a> · <a href="/contatos-fornecedores">Contatos dos fornecedores</a></li>
+        <li><a href="/sem-cotar">Produtos sem cotar</a> · <a href="/previsao-gasto">Previsão de gasto</a> · <a href="/produtos/marcas">Marcas não aceitas</a> · <a href="/contas/juros">Juros e multas pagos</a></li>
         ${perms.seeLog ? html`<li><a href="/atividade">Registro de atividade</a></li>` : ''}
         ${owner ? html`<li><a href="/conta/exportar">Baixar todos os dados da conta (JSON)</a></li>` : ''}
       </ul>

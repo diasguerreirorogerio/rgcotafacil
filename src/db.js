@@ -881,6 +881,104 @@ const MIGRATIONS = [
   );
   CREATE INDEX idx_supplier_targets_account ON supplier_targets(account_id, ends_on);
   `,
+  // 17: ofertas da loja, caderneta de fiado, tabelas de preço do fornecedor, contatos do fornecedor, marcas não aceitas,
+  // juros e multas pagos e tarefas da equipe. Só acrescenta colunas e tabelas: nada do que já existe muda de valor.
+  `
+  ALTER TABLE products ADD COLUMN rejected_brands TEXT NOT NULL DEFAULT '';
+  ALTER TABLE payables ADD COLUMN late_fee_cents INTEGER CHECK (late_fee_cents > 0);
+
+  CREATE TABLE store_promos (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE CASCADE,
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    promo_cents INTEGER NOT NULL CHECK (promo_cents > 0),
+    starts_on TEXT NOT NULL,
+    ends_on TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_store_promos_account ON store_promos(account_id, ends_on);
+
+  CREATE TABLE credit_customers (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL DEFAULT '',
+    limit_cents INTEGER CHECK (limit_cents > 0),
+    note TEXT NOT NULL DEFAULT '',
+    archived_at TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_credit_customers_account ON credit_customers(account_id, store_id);
+
+  CREATE TABLE credit_entries (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    customer_id INTEGER NOT NULL REFERENCES credit_customers(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('compra', 'pagamento')),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    day TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_credit_entries_customer ON credit_entries(customer_id, day);
+
+  CREATE TABLE price_lists (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+    received_on TEXT NOT NULL,
+    valid_until TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_price_lists_account ON price_lists(account_id, supplier_id, received_on);
+
+  CREATE TABLE price_list_items (
+    id INTEGER PRIMARY KEY,
+    list_id INTEGER NOT NULL REFERENCES price_lists(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL DEFAULT '',
+    price_cents INTEGER NOT NULL CHECK (price_cents > 0),
+    item_key TEXT
+  );
+  CREATE INDEX idx_price_list_items_list ON price_list_items(list_id);
+  CREATE INDEX idx_price_list_items_key ON price_list_items(item_key);
+
+  CREATE TABLE supplier_contacts (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_supplier_contacts_supplier ON supplier_contacts(account_id, supplier_id);
+
+  CREATE TABLE team_tasks (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    assignee_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    due_on TEXT,
+    supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
+    done_at TEXT,
+    done_by TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_team_tasks_account ON team_tasks(account_id, done_at, due_on);
+  `,
 ];
 
 function openDb(file) {

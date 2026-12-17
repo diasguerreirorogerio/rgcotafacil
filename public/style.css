@@ -585,3 +585,16 @@ input.bonus { margin-top: 4px; }
 /* Nona rodada: aviso das regras de compra dentro do pedido. */
 .rulebox { border-left: 3px solid var(--warn-line); padding: 6px 10px; margin: 8px 0; background: var(--warn-bg); border-radius: 6px; }
 .rulebox p { margin: 4px 0; }
+
+/* Cartazes de oferta (décima primeira rodada) */
+.posters { display: grid; grid-template-columns: repeat(auto-fill, minmax(90mm, 1fr)); gap: 6mm; }
+.poster { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2mm; min-height: 120mm; border: 2px solid #c00; border-radius: 6px; padding: 6mm; background: #fff; color: #000; break-inside: avoid; }
+.poster .ptag { background: #c00; color: #fff; font-weight: 800; font-size: 22px; letter-spacing: 2px; text-transform: uppercase; padding: 1mm 6mm; border-radius: 4px; }
+.poster .pname { font-weight: 800; font-size: 26px; line-height: 1.15; margin-top: 3mm; }
+.poster .punit { font-size: 14px; }
+.poster .pfrom { font-size: 18px; text-decoration: line-through; }
+.poster .pprice { font-size: 72px; font-weight: 900; line-height: 1; color: #c00; margin: 2mm 0; }
+.poster .pprice small { font-size: 26px; margin-right: 4px; }
+.poster .pprice sup { font-size: 34px; }
+.poster .pfoot { margin-top: auto; display: flex; flex-direction: column; gap: 1mm; font-size: 11px; }
+@media print { .posters { gap: 4mm; } .poster { border-color: #000; } .poster .ptag { background: #000; } .poster .pprice { color: #000; } }

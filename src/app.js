@@ -32,6 +32,7 @@ const { registerRotina } = require('./rotina');
 const { registerNegocio } = require('./negocio');
 const { registerControle } = require('./controle');
 const { registerPlanejamento } = require('./planejamento');
+const { registerVarejo } = require('./varejo');
 const { parseBonus } = require('./core/bonus');
 const opViews = require('./views/operacao');
 const { html } = require('./views/html');
@@ -2122,6 +2123,17 @@ function createApp(db, config = {}) {
   Object.assign(hooks, { supplierExtra: planejamento.supplierExtra, todayLinks: planejamento.todayLinks, payablesMore: planejamento.payablesMore });
   const orderExtraBefore = hooks.orderExtra;
   hooks.orderExtra = (req) => bothExtras(orderExtraBefore(req), planejamento.orderExtra(req));
+
+  // Décima primeira rodada: ofertas da loja, caderneta de fiado, tabelas de preço do fornecedor, fornecedor x fornecedor,
+  // produtos sem cotar, previsão de gasto, contatos do fornecedor, marcas não aceitas, juros e multas pagos e tarefas da equipe.
+  const varejo = registerVarejo(app, {
+    db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks, shopName, createQuote, limitRedirect, addItems,
+  });
+  Object.assign(hooks, {
+    supplierExtra: varejo.supplierExtra, todayLinks: varejo.todayLinks, payablesMore: varejo.payablesMore, withMinShelf: varejo.withMinShelf,
+  });
+  const cardsBeforeVarejo = hooks.comparisonCards;
+  hooks.comparisonCards = (req, cmp) => html`${cardsBeforeVarejo(req, cmp)}${varejo.brandCard(req, cmp)}`;
 
   app.use(notFound);
   // eslint-disable-next-line no-unused-vars

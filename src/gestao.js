@@ -360,6 +360,21 @@ function registerGestao(app, ctx) {
         WHERE account_id = ? ORDER BY day, id`, acc),
       metas_com_fornecedores: all(`SELECT supplier_id, starts_on, ends_on, target_cents, reward, created_by, created_at FROM supplier_targets
         WHERE account_id = ? ORDER BY id`, acc),
+      ofertas_da_loja: all(`SELECT o.store_id, p.name, p.unit, o.promo_cents, o.starts_on, o.ends_on, o.note, o.created_by, o.created_at
+        FROM store_promos o JOIN products p ON p.id = o.product_id WHERE o.account_id = ? ORDER BY o.id`, acc),
+      fiado_clientes: all(`SELECT id, store_id, name, phone, limit_cents, note, archived_at, created_by, created_at FROM credit_customers
+        WHERE account_id = ? ORDER BY id`, acc),
+      fiado_lancamentos: all(`SELECT customer_id, kind, amount_cents, day, note, created_by, created_at FROM credit_entries
+        WHERE account_id = ? ORDER BY day, id`, acc),
+      tabelas_de_preco: all(`SELECT id, supplier_id, received_on, valid_until, note, created_by, created_at FROM price_lists WHERE account_id = ? ORDER BY id`, acc)
+        .map((l) => ({ ...l, itens: all('SELECT name, unit, price_cents, item_key FROM price_list_items WHERE list_id = ? ORDER BY id', l.id) })),
+      contatos_de_fornecedores: all(`SELECT supplier_id, name, role, phone, email, note, created_at FROM supplier_contacts
+        WHERE account_id = ? ORDER BY id`, acc),
+      marcas_nao_aceitas: all("SELECT name, unit, rejected_brands FROM products WHERE account_id = ? AND rejected_brands != '' ORDER BY name", acc),
+      juros_e_multas: all(`SELECT supplier_name, due_on, paid_on, amount_cents, late_fee_cents FROM payables
+        WHERE account_id = ? AND late_fee_cents IS NOT NULL ORDER BY due_on, id`, acc),
+      tarefas: all(`SELECT store_id, title, assignee_id, due_on, supplier_id, done_at, done_by, created_by, created_at FROM team_tasks
+        WHERE account_id = ? ORDER BY id`, acc),
       atividade: all('SELECT created_at, user_name, store_id, quote_id, action, detail FROM activity WHERE account_id = ? ORDER BY id DESC LIMIT 5000', acc),
     };
     logActivity(db, { user: req.user, accountId: acc, storeId: null, action: 'dados_exportados' });
