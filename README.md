@@ -349,6 +349,32 @@ pronto para mandar no WhatsApp ou imprimir.
 - **Compras por pessoa:** para o dono e quem aprova, quem criou cotações, mandou e aprovou pedidos, quanto somou e quantos
   pedidos foram diretos, com uma proposta só ou com item acima do menor preço, em 3, 6 ou 12 meses.
 
+### Ofertas, fiado e o dia a dia com fornecedores
+
+- **Ofertas da loja:** o preço de oferta de cada produto, com o começo e o fim. Mostra o desconto sobre o preço normal, a
+  margem na oferta pelo último custo e avisa quando fica abaixo do custo. Os cartazes "De / Por" saem prontos para imprimir,
+  e a tela Hoje avisa as ofertas que acabam hoje ou amanhã.
+- **Caderneta de fiado:** o que cada cliente levou para pagar depois e o que pagou, com saldo, limite e dias sem pagar.
+  O lembrete para o cliente fica pronto para copiar ou abrir no WhatsApp. A tela Hoje mostra quem passou do limite ou
+  está há mais de 30 dias sem pagar.
+- **Tabelas de preço do fornecedor:** cola a tabela que o fornecedor mandou (planilha, WhatsApp ou PDF copiado). O sistema
+  liga cada linha ao produto parecido, você confere antes de guardar, e a tela mostra o menor preço entre as tabelas que
+  ainda valem, comparado com o último preço pago.
+- **Fornecedor x fornecedor:** escolhe dois fornecedores e vê, nas cotações em que os dois deram preço para o mesmo produto,
+  quem ganhou mais vezes, a diferença média e quanto custaria comprar tudo de um ou do outro, em 3, 6 ou 12 meses.
+- **Produtos sem cotar:** o que a loja comprou nos últimos 6 meses e não passa por uma cotação com dois ou mais preços há
+  mais de 60, 90 ou 180 dias. Os marcados viram uma cotação, sem chamar nenhum fornecedor.
+- **Previsão de gasto:** quanto a loja deve gastar nos próximos 7, 15 ou 30 dias, por categoria, pelo consumo médio e o
+  último preço pago, comparado com o orçamento da categoria. Baixa em planilha.
+- **Contatos do fornecedor:** na ficha do fornecedor, quem é o vendedor, o financeiro e as entregas, com telefone e e-mail.
+  A tela Contatos dos fornecedores junta todos, com busca.
+- **Marcas não aceitas:** em Produtos, as marcas que a loja não aceita em cada produto. O fornecedor vê o aviso no link da
+  cotação, e na comparação o preço com essa marca na observação fica marcado.
+- **Juros e multas pagos:** na conta paga depois do vencimento, anota quanto pagou de juros e multa, com a porcentagem ao
+  mês. O relatório soma por mês e por fornecedor, em 3, 6 ou 12 meses.
+- **Tarefas da equipe:** o que precisa ser feito, para quem e até quando, ligado ou não a um fornecedor. As atrasadas e as
+  de hoje aparecem na tela Hoje de quem vai fazer.
+
 O sistema não manda mensagens para fornecedores. O WhatsApp abre com o texto pronto e quem manda é o lojista.
 Os únicos e-mails que o sistema manda são o link de confirmação de e-mail, o de nova senha, o aviso de resposta
 de fornecedor, o aviso de pedido de aprovação, o resumo semanal e o aviso de contas a vencer (para quem deixou ligado), e só depois que o envio
@@ -573,6 +599,9 @@ src/
   planejamento.js  encomendas de clientes, recebimento com temperatura, visitas de vendedores, metas com fornecedor,
                 tempo de resposta, sazonalidade, valor do estoque, comprar antes do aumento, desconto por pagar
                 antes e compras por pessoa
+  varejo.js     ofertas da loja, caderneta de fiado, tabelas de preço do fornecedor, fornecedor x fornecedor,
+                produtos sem cotar, previsão de gasto, contatos do fornecedor, marcas não aceitas, juros e
+                multas pagos e tarefas da equipe
   holidays.js   feriados cadastrados pela loja
   digest.js     dados e texto do resumo semanal
   config.js     planos e cobrança a partir das variáveis de ambiente

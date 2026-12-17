@@ -124,6 +124,19 @@ const ACTION_TEXT = {
   cotacao_aumento: 'criou uma cotação para comprar antes do aumento',
   desconto_anotado: 'anotou um desconto por pagar antes',
   conta_paga_desconto: 'pagou uma conta com desconto por pagar antes',
+  oferta_criada: 'anotou uma oferta da loja',
+  fiado_cliente: 'cadastrou um cliente na caderneta de fiado',
+  fiado_compra: 'anotou uma compra no fiado',
+  fiado_pagamento: 'anotou um pagamento do fiado',
+  fiado_apagado: 'apagou um lançamento do fiado',
+  tabela_preco: 'guardou uma tabela de preços de fornecedor',
+  tabela_apagada: 'apagou uma tabela de preços de fornecedor',
+  cotacao_sem_cotar: 'criou uma cotação com produtos sem cotar',
+  contato_fornecedor: 'anotou um contato de fornecedor',
+  marcas_nao_aceitas: 'mudou as marcas não aceitas',
+  juros_anotados: 'anotou juros e multa numa conta paga',
+  tarefa_criada: 'anotou uma tarefa',
+  tarefa_feita: 'concluiu uma tarefa',
 };
 
 /** user: { id, name, account_id }. detail: texto curto que completa a ação. */
