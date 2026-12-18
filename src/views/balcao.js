@@ -120,7 +120,7 @@ function loansPage({ rows, suppliers, supplierList, today, canEdit, saved, error
   return html`<div class="top"><div><h1>Equipamentos em comodato</h1>
     <p class="mute">Freezers, expositores, chopeiras e outros equipamentos que o fornecedor deixou na loja emprestados. Guarde o patrimônio, até quando
       vai o contrato e o que foi combinado (compra mínima, só produtos da marca), para não ter surpresa quando o fornecedor vier buscar ou cobrar.</p></div>
-    <div class="acts end"><a class="btn sm ghost" href="/vasilhames">Vasilhames</a></div></div>
+    <div class="acts end"><a class="btn sm ghost" href="/vasilhames">Vasilhames</a><a class="btn sm ghost" href="/equipamentos">Equipamentos da loja</a></div></div>
   ${flash(saved)}${error ? errorBox(error) : ''}
   ${late ? html`<p class="hint">${plural(late, 'contrato vencido ou acabando nos próximos 30 dias', 'contratos vencidos ou acabando nos próximos 30 dias')}.</p>` : ''}
   <div class="grid2"><div class="card"><h2>Na loja</h2>
@@ -166,7 +166,7 @@ function recipesPage({ recipes, canEdit, saved, error }) {
   return html`<div class="top"><div><h1>Fichas técnicas</h1>
     <p class="mute">Para o que a loja produz: pão, bolo, salgado, marmita, sanduíche. Cada ficha soma os ingredientes pelo último preço pago e mostra o custo
       de cada unidade, o preço sugerido e a margem. Quando um ingrediente sobe, o custo da ficha acompanha.</p></div>
-    <div class="acts end"><a class="btn sm ghost" href="/produtos/embalagem">Embalagem e medida</a></div></div>
+    <div class="acts end"><a class="btn sm ghost" href="/produtos/embalagem">Embalagem e medida</a><a class="btn sm ghost" href="/producao">Compra pela produção</a></div></div>
   ${flash(saved)}${error ? errorBox(error) : ''}
   <div class="grid2"><div class="card">
     ${recipes.length ? html`<table class="stack"><thead><tr><th>Ficha</th><th>Custo por unidade</th><th>Venda</th><th>Margem</th></tr></thead><tbody>

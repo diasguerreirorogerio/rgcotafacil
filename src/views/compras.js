@@ -136,7 +136,8 @@ function lossesPage({ month, prev, next, losses, products, byReason, byProduct, 
     <td data-l="">${canEdit && (canDeleteAll || l.created_by_id === meId) ? html`<form method="post" action="/perdas/${l.id}/apagar" data-confirm="Apagar este registro de perda?${l.stock_applied ? ' O estoque volta.' : ''}">
       <button class="sm ghost" type="submit">Apagar</button></form>` : ''}</td></tr>`;
   return html`<div class="top"><div><a class="lab" href="/produtos">← Produtos</a><h1>Perdas e quebras</h1>
-    <p class="mute">Anote o que venceu, quebrou, sumiu ou foi usado na loja. O valor sai do último preço pago e, nos produtos com estoque, a quantidade sai do estoque.</p></div>
+    <p class="mute">Anote o que venceu, quebrou, sumiu ou foi usado na loja. O valor sai do último preço pago e, nos produtos com estoque, a quantidade sai do estoque.
+      <a href="/perdas/fornecedores">Ver perdas por fornecedor</a>.</p></div>
     <div class="monthnav"><a class="btn sm ghost" href="/perdas?mes=${prev}">‹ Anterior</a><b>${monthName(month)}</b>
       ${next ? html`<a class="btn sm ghost" href="/perdas?mes=${next}">Próximo ›</a>` : html`<span></span>`}</div></div>
   ${flashBox(saved)}

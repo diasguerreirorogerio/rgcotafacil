@@ -146,6 +146,16 @@ const ACTION_TEXT = {
   ficha_tecnica: 'criou uma ficha técnica',
   embalagem_medida: 'mudou a embalagem e a medida de produtos',
   minimo_sugerido: 'usou o estoque mínimo sugerido',
+  cotacao_producao: 'criou uma cotação pela produção planejada',
+  equipamento_anotado: 'anotou um equipamento da loja',
+  equipamento_manutencao: 'anotou a manutenção de um equipamento',
+  calculadora_padrao: 'mudou as porcentagens da calculadora de preço',
+  preco_calculadora: 'mudou o preço de venda pela calculadora',
+  amostra_anotada: 'anotou uma amostra de produto',
+  amostra_decidida: 'decidiu sobre uma amostra de produto',
+  procura_faltas: 'pôs produtos procurados na lista de faltas',
+  substituto_anotado: 'anotou um produto substituto',
+  substituto_na_cotacao: 'pôs um produto substituto na cotação',
 };
 
 /** user: { id, name, account_id }. detail: texto curto que completa a ação. */
