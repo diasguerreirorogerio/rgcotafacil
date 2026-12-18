@@ -37,6 +37,7 @@ const { registerBalcao } = require('./balcao');
 const { registerRetaguarda } = require('./retaguarda');
 const { registerAlmoxarifado } = require('./almoxarifado');
 const { registerAtendimento } = require('./atendimento');
+const { registerBastidores } = require('./bastidores');
 const { parseBonus } = require('./core/bonus');
 const opViews = require('./views/operacao');
 const { html } = require('./views/html');
@@ -2167,6 +2168,12 @@ function createApp(db, config = {}) {
   // e fechamento do caixa.
   const atendimento = registerAtendimento(app, { db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks });
   Object.assign(hooks, { todayLinks: atendimento.todayLinks });
+
+  // Décima sexta rodada: temperatura das geladeiras, etiquetas de fracionados, checklist de abertura e fechamento,
+  // escala da equipe, taxas das maquininhas, consumo interno, empréstimos, meta de vendas, retiradas do dono e
+  // rateio de despesas entre lojas.
+  const bastidores = registerBastidores(app, { db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks });
+  Object.assign(hooks, { todayLinks: bastidores.todayLinks });
 
   app.use(notFound);
   // eslint-disable-next-line no-unused-vars

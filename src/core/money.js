@@ -6,13 +6,15 @@ const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' 
 
 /**
  * Lê um preço digitado no jeito brasileiro e devolve centavos.
- * Aceita "24,90", "1.234,56", "R$ 24,90" e também "24.90".
+ * Aceita "24,90", "1.234,56", "R$ 24,90", "24.90" e também "1.500" ou "100.000" (ponto separando os milhares,
+ * como se escreve no Brasil).
  * Devolve null quando o campo está vazio ou não é um número válido.
  */
 function parseMoney(input) {
   let s = String(input ?? '').trim().replace(/R\$|\s/g, '');
   if (!s) return null;
   if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
   if (!/^\d+(\.\d+)?$/.test(s)) return null;
   const n = Number(s);
   if (!Number.isFinite(n) || n < 0) return null;

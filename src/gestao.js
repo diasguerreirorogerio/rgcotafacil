@@ -428,6 +428,21 @@ function registerGestao(app, ctx) {
         WHERE account_id = ? ORDER BY id`, acc).map((r) => ({ ...r, changes: JSON.parse(r.changes || '[]') })),
       fechamentos_do_caixa: all(`SELECT store_id, day, opening_cents, cash_sales_cents, withdrawals_cents, expenses_cents, counted_cents, note, closed_by, created_at
         FROM cash_closings WHERE account_id = ? ORDER BY day, store_id`, acc),
+      temperaturas: all(`SELECT u.store_id, u.name AS equipamento, u.kind, u.min_temp, u.max_temp, u.retired_on, r.day, r.period, r.temp, r.action, r.read_by
+        FROM cold_units u LEFT JOIN cold_readings r ON r.unit_id = u.id WHERE u.account_id = ? ORDER BY u.id, r.day, r.period`, acc),
+      fracionados: all('SELECT name, keep, shelf_days, note, archived_at FROM fraction_items WHERE account_id = ? ORDER BY name', acc),
+      etiquetas_de_fracionados: all('SELECT store_id, name, keep, made_on, expires_on, copies, made_by FROM fraction_labels WHERE account_id = ? ORDER BY made_on', acc),
+      checklist: all(`SELECT i.moment, i.text, i.archived_at, m.store_id, m.day, m.done_by
+        FROM checklist_items i LEFT JOIN checklist_marks m ON m.item_id = i.id WHERE i.account_id = ? ORDER BY i.id, m.day`, acc),
+      escala: all('SELECT store_id, person, day, starts, ends, off, note FROM staff_shifts WHERE account_id = ? ORDER BY day, person', acc),
+      maquininhas: all(`SELECT name, debit_pct, credit_pct, installment_pct, pix_pct, monthly_cents, credit_days, note, archived_at
+        FROM card_machines WHERE account_id = ? ORDER BY name`, acc),
+      consumo_interno: all('SELECT store_id, name, unit, qty, unit_cents, reason, used_on, note, created_by FROM internal_uses WHERE account_id = ? ORDER BY used_on', acc),
+      emprestimos: all(`SELECT store_id, lender, kind, principal_cents, installment_cents, installments, first_due, paid_count, note
+        FROM loans WHERE account_id = ? ORDER BY first_due`, acc),
+      metas_de_vendas: all('SELECT store_id, month, goal_cents FROM sales_goals WHERE account_id = ? ORDER BY month, store_id', acc),
+      retiradas_do_dono: all('SELECT kind, drawn_on, amount_cents, note FROM owner_draws WHERE account_id = ? ORDER BY drawn_on', acc),
+      rateios: all('SELECT description, amount_cents, spent_on, method, shares, launched FROM shared_expenses WHERE account_id = ? ORDER BY spent_on', acc),
       atividade: all('SELECT created_at, user_name, store_id, quote_id, action, detail FROM activity WHERE account_id = ? ORDER BY id DESC LIMIT 5000', acc),
     };
     logActivity(db, { user: req.user, accountId: acc, storeId: null, action: 'dados_exportados' });

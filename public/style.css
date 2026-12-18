@@ -611,3 +611,8 @@ input.bonus { margin-top: 4px; }
 .voucher .voucher-code { font-size: 1.4rem; letter-spacing: .1em; margin: .4rem 0; }
 .voucher-acts { text-align: center; }
 @media print { .voucher { border-color: #000; } }
+
+/* Décima sexta rodada: escala, etiquetas de fracionados, checklist. */
+.shift { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0; }
+.label.flabel { min-height: 28mm; }
+.label.flabel .fline { font-size: 13px; }

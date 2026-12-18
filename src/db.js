@@ -1410,6 +1410,198 @@ const MIGRATIONS = [
   );
   CREATE INDEX idx_cash_closings_account ON cash_closings(account_id, day);
   `,
+  // 22: temperatura das geladeiras, etiquetas de fracionados, checklist de abertura e fechamento, escala da equipe, taxas das
+  // maquininhas, consumo interno, empréstimos, meta de vendas, retiradas do dono e rateio de despesas entre lojas.
+  // Só tabelas novas: nada do que já existe muda.
+  `
+  CREATE TABLE cold_units (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'geladeira' CHECK (kind IN ('geladeira', 'freezer', 'balcao', 'camara', 'outro')),
+    min_temp REAL,
+    max_temp REAL,
+    retired_on TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_cold_units_account ON cold_units(account_id, store_id);
+  CREATE TABLE cold_readings (
+    id INTEGER PRIMARY KEY,
+    unit_id INTEGER NOT NULL REFERENCES cold_units(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    period TEXT NOT NULL CHECK (period IN ('manha', 'tarde', 'noite')),
+    temp REAL NOT NULL,
+    action TEXT NOT NULL DEFAULT '',
+    read_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (unit_id, day, period)
+  );
+
+  CREATE TABLE fraction_items (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    keep TEXT NOT NULL DEFAULT 'refrigerado' CHECK (keep IN ('refrigerado', 'congelado', 'ambiente')),
+    shelf_days INTEGER NOT NULL CHECK (shelf_days BETWEEN 1 AND 365),
+    note TEXT NOT NULL DEFAULT '',
+    archived_at TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_fraction_items_account ON fraction_items(account_id);
+  CREATE TABLE fraction_labels (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    item_id INTEGER REFERENCES fraction_items(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    keep TEXT NOT NULL,
+    made_on TEXT NOT NULL,
+    expires_on TEXT NOT NULL,
+    copies INTEGER NOT NULL CHECK (copies BETWEEN 1 AND 60),
+    made_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_fraction_labels_account ON fraction_labels(account_id, made_on);
+
+  CREATE TABLE checklist_items (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    moment TEXT NOT NULL CHECK (moment IN ('abertura', 'fechamento')),
+    text TEXT NOT NULL,
+    archived_at TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_checklist_items_account ON checklist_items(account_id);
+  CREATE TABLE checklist_marks (
+    id INTEGER PRIMARY KEY,
+    item_id INTEGER NOT NULL REFERENCES checklist_items(id) ON DELETE CASCADE,
+    store_id INTEGER NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    done_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (item_id, store_id, day)
+  );
+  CREATE INDEX idx_checklist_marks_store ON checklist_marks(store_id, day);
+
+  CREATE TABLE staff_shifts (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+    person TEXT NOT NULL,
+    day TEXT NOT NULL,
+    starts TEXT,
+    ends TEXT,
+    off INTEGER NOT NULL DEFAULT 0 CHECK (off IN (0, 1)),
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    CHECK (off = 1 OR (starts IS NOT NULL AND ends IS NOT NULL))
+  );
+  CREATE INDEX idx_staff_shifts_store ON staff_shifts(store_id, day);
+
+  CREATE TABLE card_machines (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    debit_pct REAL CHECK (debit_pct >= 0),
+    credit_pct REAL CHECK (credit_pct >= 0),
+    installment_pct REAL CHECK (installment_pct >= 0),
+    pix_pct REAL CHECK (pix_pct >= 0),
+    monthly_cents INTEGER NOT NULL DEFAULT 0 CHECK (monthly_cents >= 0),
+    credit_days INTEGER CHECK (credit_days >= 0),
+    note TEXT NOT NULL DEFAULT '',
+    archived_at TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_card_machines_account ON card_machines(account_id);
+
+  CREATE TABLE internal_uses (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL DEFAULT 'unidade',
+    qty REAL NOT NULL CHECK (qty > 0),
+    unit_cents INTEGER CHECK (unit_cents >= 0),
+    reason TEXT NOT NULL DEFAULT 'outro' CHECK (reason IN ('limpeza', 'embalagem', 'copa', 'escritorio', 'manutencao', 'outro')),
+    used_on TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_internal_uses_account ON internal_uses(account_id, used_on);
+
+  CREATE TABLE loans (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    lender TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'emprestimo' CHECK (kind IN ('emprestimo', 'financiamento', 'capital', 'cartao', 'outro')),
+    principal_cents INTEGER NOT NULL CHECK (principal_cents > 0),
+    installment_cents INTEGER NOT NULL CHECK (installment_cents > 0),
+    installments INTEGER NOT NULL CHECK (installments BETWEEN 1 AND 480),
+    first_due TEXT NOT NULL,
+    paid_count INTEGER NOT NULL DEFAULT 0 CHECK (paid_count >= 0),
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_loans_account ON loans(account_id);
+
+  CREATE TABLE sales_goals (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+    month TEXT NOT NULL,
+    goal_cents INTEGER NOT NULL CHECK (goal_cents > 0),
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (store_id, month)
+  );
+
+  CREATE TABLE owner_draws (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL DEFAULT 'retirada' CHECK (kind IN ('prolabore', 'retirada', 'lucro', 'pessoal')),
+    drawn_on TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_owner_draws_account ON owner_draws(account_id, drawn_on);
+  CREATE TABLE owner_draw_limits (
+    account_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    limit_cents INTEGER NOT NULL CHECK (limit_cents > 0)
+  );
+
+  CREATE TABLE split_shares (
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+    pct REAL NOT NULL CHECK (pct >= 0 AND pct <= 100),
+    PRIMARY KEY (account_id, store_id)
+  );
+  CREATE TABLE shared_expenses (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    description TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    spent_on TEXT NOT NULL,
+    method TEXT NOT NULL CHECK (method IN ('percentual', 'vendas', 'igual')),
+    shares TEXT NOT NULL DEFAULT '[]',
+    launched INTEGER NOT NULL DEFAULT 0 CHECK (launched IN (0, 1)),
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_shared_expenses_account ON shared_expenses(account_id, spent_on);
+  `,
 ];
 
 function openDb(file) {
