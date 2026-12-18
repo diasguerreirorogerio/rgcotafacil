@@ -427,6 +427,30 @@ pronto para mandar no WhatsApp ou imprimir.
 - **Produtos substitutos:** o que pode ir no lugar de outro (outra marca, outro tamanho). Na comparação, os itens que nenhum
   fornecedor cotou mostram o substituto, e um toque põe ele na cotação.
 
+### Caixa, vencimentos, cestas e fornecedores
+
+- **Despesas do caixa:** o gelo, o gás, o produto de limpeza, o lanche do entregador. Anote cada gasto pequeno com categoria
+  e forma de pagamento e veja o total do mês por categoria, comparado com os dois meses anteriores e a média.
+- **Rebaixa por vencimento:** os lotes que vencem em até 15 dias com um preço sugerido (10% a 50% de desconto, pelos dias que
+  faltam), sem descer abaixo do custo até os 2 últimos dias. Um toque cria a oferta da loja até o dia em que o lote vence.
+  A tela Hoje avisa os produtos para rebaixar nos próximos 5 dias.
+- **Endereço dos produtos:** corredor, prateleira, câmara fria. Anote em lista e imprima o roteiro da loja na ordem em que
+  se anda, com espaço para anotar a contagem.
+- **Cestas e kits:** junte produtos numa cesta, veja o custo pelo último preço pago, o preço sugerido pelo acréscimo, a margem
+  e quanto o cliente economiza contra os itens avulsos. Para montar várias, a compra é somada e vira uma cotação.
+- **Contas repetidas:** contas em aberto com o mesmo código de boleto, ou o mesmo fornecedor e valor vencendo com até 7 dias
+  de diferença. Marque "não é repetida" ou apague a que sobra. A tela Hoje avisa quando aparece uma.
+- **Fornecedor suspenso:** suspenda um fornecedor com o motivo e, se quiser, até quando, sem arquivar. Ele aparece com aviso
+  nas cotações e na lista de suspensos.
+- **Contagem rotativa:** cada categoria com a última contagem e quando contar de novo (a cada 7, 15, 30, 60 ou 90 dias), as
+  atrasadas primeiro, e um toque abre a contagem só daquela categoria. A tela Hoje avisa as categorias atrasadas.
+- **Desconto por quantidade:** o fornecedor baixa o preço se levar mais. A conta mostra a economia, quanto tempo a compra dura,
+  o custo do dinheiro parado e o que venceria antes de vender, e diz se vale a pena.
+- **Extrato para o fornecedor:** pedidos, contas pagas e em aberto e créditos com um fornecedor no período, para imprimir ou
+  abrir no WhatsApp e conferir se o controle dos dois bate.
+- **Fornecedores parados:** de quem a loja comprou e parou há 60, 90 ou 180 dias, com quanto comprava antes, e os cadastrados
+  de quem nunca comprou.
+
 O sistema não manda mensagens para fornecedores. O WhatsApp abre com o texto pronto e quem manda é o lojista.
 Os únicos e-mails que o sistema manda são o link de confirmação de e-mail, o de nova senha, o aviso de resposta
 de fornecedor, o aviso de pedido de aprovação, o resumo semanal e o aviso de contas a vencer (para quem deixou ligado), e só depois que o envio
@@ -656,6 +680,8 @@ src/
                 multas pagos e tarefas da equipe
   balcao.js     cheques emitidos, comodato de equipamentos, datas comerciais, fichas técnicas, embalagem e medida,
                 cobertura do estoque, estoque mínimo sugerido, tabela de preços para clientes e margem por categoria
+  almoxarifado.js  despesas do caixa, rebaixa por vencimento, endereço dos produtos, cestas e kits, contas repetidas,
+                fornecedor suspenso, contagem rotativa, desconto por quantidade, extrato para o fornecedor e fornecedores parados
   holidays.js   feriados cadastrados pela loja
   digest.js     dados e texto do resumo semanal
   config.js     planos e cobrança a partir das variáveis de ambiente

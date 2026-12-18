@@ -35,6 +35,7 @@ const { registerPlanejamento } = require('./planejamento');
 const { registerVarejo } = require('./varejo');
 const { registerBalcao } = require('./balcao');
 const { registerRetaguarda } = require('./retaguarda');
+const { registerAlmoxarifado } = require('./almoxarifado');
 const { parseBonus } = require('./core/bonus');
 const opViews = require('./views/operacao');
 const { html } = require('./views/html');
@@ -2152,6 +2153,13 @@ function createApp(db, config = {}) {
   Object.assign(hooks, { todayLinks: retaguarda.todayLinks });
   const cardsBeforeRetaguarda = hooks.comparisonCards;
   hooks.comparisonCards = (req, cmp) => html`${cardsBeforeRetaguarda(req, cmp)}${retaguarda.substituteCard(req, cmp)}`;
+
+  // Décima quarta rodada: despesas do caixa, rebaixa por vencimento, endereço dos produtos, cestas e kits, contas repetidas,
+  // fornecedor suspenso, contagem rotativa, desconto por quantidade, extrato para o fornecedor e fornecedores parados.
+  const almoxarifado = registerAlmoxarifado(app, {
+    db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks, createQuote, limitRedirect, addItems,
+  });
+  Object.assign(hooks, { supplierExtra: almoxarifado.supplierExtra, todayLinks: almoxarifado.todayLinks, inviteExtra: almoxarifado.inviteExtra });
 
   app.use(notFound);
   // eslint-disable-next-line no-unused-vars

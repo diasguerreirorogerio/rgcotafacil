@@ -396,6 +396,15 @@ function registerGestao(app, ctx) {
         WHERE account_id = ? ORDER BY asked_on, id`, acc),
       produtos_substitutos: all(`SELECT p.name AS produto, p.unit AS unidade, s.name AS substituto, s.unit AS unidade_do_substituto, x.created_at
         FROM product_substitutes x JOIN products p ON p.id = x.product_id JOIN products s ON s.id = x.substitute_id WHERE x.account_id = ? ORDER BY x.id`, acc),
+      despesas_do_caixa: all(`SELECT store_id, spent_on, description, category, method, amount_cents, created_by, created_at FROM cash_expenses
+        WHERE account_id = ? ORDER BY spent_on, id`, acc),
+      enderecos_dos_produtos: all("SELECT name, unit, category, location FROM products WHERE account_id = ? AND location != '' ORDER BY location, name", acc),
+      cestas_e_kits: all('SELECT id, name, markup_pct, sale_cents, note, created_by, created_at FROM kits WHERE account_id = ? ORDER BY id', acc)
+        .map((k) => ({ ...k, itens: all(`SELECT p.name, p.unit, i.qty FROM kit_items i JOIN products p ON p.id = i.product_id WHERE i.kit_id = ? ORDER BY i.id`, k.id) })),
+      contas_que_nao_sao_repetidas: all('SELECT first_id, second_id, marked_by, created_at FROM payable_not_duplicates WHERE account_id = ? ORDER BY id', acc),
+      fornecedores_suspensos: all(`SELECT id, name, suspended_on, suspended_until, suspended_reason, suspended_by FROM suppliers
+        WHERE user_id = ? AND suspended_on IS NOT NULL ORDER BY id`, acc),
+      contagem_rotativa_a_cada_dias: (all('SELECT count_every_days FROM users WHERE id = ?', acc)[0] || {}).count_every_days ?? null,
       atividade: all('SELECT created_at, user_name, store_id, quote_id, action, detail FROM activity WHERE account_id = ? ORDER BY id DESC LIMIT 5000', acc),
     };
     logActivity(db, { user: req.user, accountId: acc, storeId: null, action: 'dados_exportados' });
