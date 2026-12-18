@@ -8,6 +8,7 @@ const { formatBRL: R, formatQty, formatQtyNumber, centsToInput, UNITS } = requir
 const { plural, fmtDate, fmtDateTime, options, errorBox } = require('./helpers');
 const { waLink } = require('../core/whatsapp');
 const { describeAgent } = require('../core/devices');
+const { perMeasureText } = require('../core/counter');
 const { formatDoc } = require('../core/nfe');
 
 const brDay = (day) => (day ? `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}` : '');
@@ -25,7 +26,7 @@ function pricingPage({ rows, defaultPct, categoryPcts, categories, canEdit, save
     return html`<div class="ckrow pricing${cls}" id="produto-${p.id}">
       <label class="check nm"><input type="checkbox" name="sel" value="${p.id}"${dis}> <b>${p.name}</b>
         <span class="mute small">${p.unit}${p.category ? ` · ${p.category}` : ''}</span></label>
-      <span class="small">${r.cost != null ? html`Custo <b>${R(r.cost)}</b>${r.supplier ? ` (${r.supplier}, ${fmtDate(r.costAt)})` : ''}` : html`<span class="mute">sem compra no histórico</span>`}<br>
+      <span class="small">${r.cost != null ? html`Custo <b>${R(r.cost)}</b>${r.packCost != null && r.packCost !== r.cost ? ` por unidade (embalagem com ${String(r.product.pack_qty).replace('.', ',')} a ${R(r.packCost)})` : ''}${r.supplier ? ` (${r.supplier}, ${fmtDate(r.costAt)})` : ''}` : html`<span class="mute">sem compra no histórico</span>`}<br>
         ${r.suggested != null ? html`Com ${pctText(r.pct)} de acréscimo: <b>${R(r.suggested)}</b>` : ''}
         ${r.sale != null && r.margin != null ? html`<br><span class="${r.low ? 'up' : 'mute'}">Hoje: margem de ${pctText(r.margin)} sobre a venda (acréscimo de ${pctText(r.markup)})</span>` : ''}
         ${r.belowCost ? html`<br><b class="up">Vendendo abaixo do custo.</b>` : r.low ? html`<br><b class="up">Abaixo da margem desejada.</b>` : ''}
@@ -37,7 +38,8 @@ function pricingPage({ rows, defaultPct, categoryPcts, categories, canEdit, save
   };
   return html`<div class="top"><div><h1>Preços de venda</h1>
     <p class="mute">O custo é o último preço pago por cada produto (cotações encerradas e notas fiscais). O sistema sugere o preço de venda com o acréscimo que você escolher e avisa quando o custo subiu e a margem caiu.</p></div>
-    <div class="acts end"><a class="btn sm ghost" href="/produtos">Produtos</a></div></div>
+    <div class="acts end"><a class="btn sm ghost" href="/produtos">Produtos</a><a class="btn sm ghost" href="/margem-categorias">Margem por categoria</a>
+      <a class="btn sm ghost" href="/produtos/embalagem">Embalagem e medida</a><a class="btn sm ghost" href="/tabela-clientes">Tabela para clientes</a></div></div>
   ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}
   ${error ? errorBox(error) : ''}
   ${low || changed ? html`<p class="error">${low ? `${plural(low, 'produto está', 'produtos estão')} abaixo da margem desejada. ` : ''}${changed ? `${plural(changed, 'produto teve', 'produtos tiveram')} o custo mudado depois do último preço.` : ''}</p>` : ''}
@@ -93,7 +95,7 @@ function labelsPage({ products, shop, today, empty = false }) {
     const [reais, cents] = centsToInput(p.sale_cents).split(',');
     return html`<div class="label"><span class="lname">${p.name}</span>
       <span class="lprice"><small>R$</small>${reais}<sup>,${cents}</sup></span>
-      <span class="lfoot"><span>${p.unit}</span>${p.barcode ? html`<span>${p.barcode}</span>` : ''}<span>${shop} · ${today}</span></span></div>`;
+      <span class="lfoot"><span>${p.unit}${perMeasureText(p, p.sale_cents) ? ` · ${perMeasureText(p, p.sale_cents)}` : ''}</span>${p.barcode ? html`<span>${p.barcode}</span>` : ''}<span>${shop} · ${today}</span></span></div>`;
   })}</div>`;
 }
 

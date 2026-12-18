@@ -979,6 +979,76 @@ const MIGRATIONS = [
   );
   CREATE INDEX idx_team_tasks_account ON team_tasks(account_id, done_at, due_on);
   `,
+  // 18: cheques emitidos, comodato de equipamentos, ficha técnica, unidades por embalagem e conteúdo do produto (preço por
+  // quilo ou litro). Só acrescenta colunas e tabelas: nada do que já existe muda de valor.
+  `
+  ALTER TABLE products ADD COLUMN pack_qty REAL CHECK (pack_qty > 0);
+  ALTER TABLE products ADD COLUMN content_qty REAL CHECK (content_qty > 0);
+  ALTER TABLE products ADD COLUMN content_unit TEXT NOT NULL DEFAULT '';
+
+  CREATE TABLE cheques (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
+    payee TEXT NOT NULL,
+    number TEXT NOT NULL DEFAULT '',
+    bank TEXT NOT NULL DEFAULT '',
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    issued_on TEXT NOT NULL,
+    good_for TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'aberto' CHECK (status IN ('aberto', 'compensado', 'devolvido', 'cancelado')),
+    status_on TEXT,
+    payable_id INTEGER REFERENCES payables(id) ON DELETE SET NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_cheques_account ON cheques(account_id, status, good_for);
+
+  CREATE TABLE equipment_loans (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    tag TEXT NOT NULL DEFAULT '',
+    started_on TEXT NOT NULL,
+    ends_on TEXT,
+    terms TEXT NOT NULL DEFAULT '',
+    returned_on TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_equipment_loans_account ON equipment_loans(account_id, supplier_id);
+
+  CREATE TABLE recipes (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    yield_qty REAL NOT NULL DEFAULT 1 CHECK (yield_qty > 0),
+    yield_unit TEXT NOT NULL DEFAULT 'unidade',
+    other_cents INTEGER NOT NULL DEFAULT 0 CHECK (other_cents >= 0),
+    markup_pct REAL CHECK (markup_pct >= 0),
+    sale_cents INTEGER CHECK (sale_cents > 0),
+    saved_cost_cents INTEGER,
+    saved_at TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_recipes_account ON recipes(account_id, name);
+
+  CREATE TABLE recipe_items (
+    id INTEGER PRIMARY KEY,
+    recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    qty REAL NOT NULL CHECK (qty > 0),
+    qty_unit TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX idx_recipe_items_recipe ON recipe_items(recipe_id);
+  `,
 ];
 
 function openDb(file) {

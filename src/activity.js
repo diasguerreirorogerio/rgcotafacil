@@ -137,6 +137,15 @@ const ACTION_TEXT = {
   juros_anotados: 'anotou juros e multa numa conta paga',
   tarefa_criada: 'anotou uma tarefa',
   tarefa_feita: 'concluiu uma tarefa',
+  cheque_anotado: 'anotou um cheque emitido',
+  conta_paga_cheque: 'pagou uma conta com cheque',
+  cheque_situacao: 'mudou a situação de um cheque',
+  comodato_anotado: 'anotou um equipamento em comodato',
+  comodato_devolvido: 'marcou um equipamento em comodato como devolvido',
+  cotacao_data_comercial: 'criou uma cotação para uma data comercial',
+  ficha_tecnica: 'criou uma ficha técnica',
+  embalagem_medida: 'mudou a embalagem e a medida de produtos',
+  minimo_sugerido: 'usou o estoque mínimo sugerido',
 };
 
 /** user: { id, name, account_id }. detail: texto curto que completa a ação. */

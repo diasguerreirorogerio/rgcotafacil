@@ -375,6 +375,31 @@ pronto para mandar no WhatsApp ou imprimir.
 - **Tarefas da equipe:** o que precisa ser feito, para quem e até quando, ligado ou não a um fornecedor. As atrasadas e as
   de hoje aparecem na tela Hoje de quem vai fazer.
 
+### Cheques, comodato, fichas técnicas e preços para o balcão
+
+- **Cheques emitidos:** os cheques que a loja deu, à vista ou pré-datados, com quanto sai em cada uma das próximas 4 semanas.
+  Marca quando compensou, voltou ou foi cancelado. Na conta de A pagar, "Pagar com cheque" marca a conta como paga e põe o
+  cheque na lista. A tela Hoje avisa os que podem compensar até amanhã. O sistema não fala com o banco.
+- **Equipamentos em comodato:** freezer, expositor ou chopeira que o fornecedor deixou na loja, com patrimônio, data do
+  contrato e a condição combinada. Aparece na ficha do fornecedor, e a tela Hoje avisa contrato vencido ou acabando em 30 dias.
+- **Datas comerciais:** as próximas datas de venda forte (Carnaval, Páscoa, Dia das Mães, Natal e outras), com o que a loja
+  comprou nos 30 dias antes da mesma data no ano passado, comparado com o normal. Os marcados viram uma cotação.
+- **Fichas técnicas:** para o que a loja produz. Soma os ingredientes pelo último preço pago (em gramas, quilos, mililitros
+  ou litros, pelo conteúdo do produto), mais outros custos, e mostra o custo por unidade, o preço sugerido e a margem.
+  Guarda o custo de um dia para mostrar quanto mudou depois.
+- **Unidades por embalagem:** quem compra a caixa com 12 e vende a unidade anota 12, e Preços de venda, Ofertas e Margem
+  passam a usar o custo de cada unidade.
+- **Preço por quilo ou litro:** com o conteúdo de cada unidade vendida (500 g, 2 litro), as etiquetas, os cartazes de oferta
+  e a tabela para clientes mostram o preço por quilo, litro ou metro. Embalagem e conteúdo ficam em Produtos > Embalagem e medida.
+- **Cobertura do estoque:** por quantos dias o estoque de cada produto dura pelo consumo médio. Mostra o que acaba em até
+  7 dias e o que passa de 30, 60 ou 90 dias de estoque, com o dinheiro parado.
+- **Estoque mínimo sugerido:** o mínimo de cada produto pelo consumo dos dias até a mercadoria chegar (3, 7 ou 14), mais 50%
+  de folga. Os marcados passam a valer na Reposição.
+- **Tabela de preços para clientes:** os preços de venda, com as ofertas de hoje, por categoria, prontos para copiar, abrir
+  no WhatsApp ou imprimir para o balcão.
+- **Margem por categoria:** a margem média de cada categoria contra a desejada pelo acréscimo, a menor margem e quantos
+  produtos estão abaixo do custo, abaixo do acréscimo ou sem preço de venda.
+
 O sistema não manda mensagens para fornecedores. O WhatsApp abre com o texto pronto e quem manda é o lojista.
 Os únicos e-mails que o sistema manda são o link de confirmação de e-mail, o de nova senha, o aviso de resposta
 de fornecedor, o aviso de pedido de aprovação, o resumo semanal e o aviso de contas a vencer (para quem deixou ligado), e só depois que o envio
@@ -602,6 +627,8 @@ src/
   varejo.js     ofertas da loja, caderneta de fiado, tabelas de preço do fornecedor, fornecedor x fornecedor,
                 produtos sem cotar, previsão de gasto, contatos do fornecedor, marcas não aceitas, juros e
                 multas pagos e tarefas da equipe
+  balcao.js     cheques emitidos, comodato de equipamentos, datas comerciais, fichas técnicas, embalagem e medida,
+                cobertura do estoque, estoque mínimo sugerido, tabela de preços para clientes e margem por categoria
   holidays.js   feriados cadastrados pela loja
   digest.js     dados e texto do resumo semanal
   config.js     planos e cobrança a partir das variáveis de ambiente

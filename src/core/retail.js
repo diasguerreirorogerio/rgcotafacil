@@ -11,7 +11,7 @@ const { normalizeUnit, splitLine } = require('./sheet');
 const { daysBetween } = require('./stock');
 const { addDays } = require('./payterms');
 const { averageConsumption } = require('./consumption');
-const { marginPct } = require('./pricing');
+const { marginPct, unitCost } = require('./pricing');
 const { cleanCategory } = require('./categories');
 
 const dayOf = (sql) => String(sql || '').slice(0, 10);
@@ -38,7 +38,7 @@ function promoRows(promos, products, lastPaid, today) {
     const product = products.get(promo.product_id);
     if (!product) continue;
     const normal = product.sale_cents ?? null;
-    const cost = (lastPaid.get(product.item_key) || {}).price_cents ?? null;
+    const cost = unitCost(product, (lastPaid.get(product.item_key) || {}).price_cents ?? null);
     out.push({
       promo, product, normal, cost, status: promoStatus(promo, today),
       discountPct: normal > 0 && normal > promo.promo_cents ? pct1(((normal - promo.promo_cents) / normal) * 100) : null,

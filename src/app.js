@@ -33,6 +33,7 @@ const { registerNegocio } = require('./negocio');
 const { registerControle } = require('./controle');
 const { registerPlanejamento } = require('./planejamento');
 const { registerVarejo } = require('./varejo');
+const { registerBalcao } = require('./balcao');
 const { parseBonus } = require('./core/bonus');
 const opViews = require('./views/operacao');
 const { html } = require('./views/html');
@@ -2134,6 +2135,13 @@ function createApp(db, config = {}) {
   });
   const cardsBeforeVarejo = hooks.comparisonCards;
   hooks.comparisonCards = (req, cmp) => html`${cardsBeforeVarejo(req, cmp)}${varejo.brandCard(req, cmp)}`;
+
+  // Décima segunda rodada: cheques emitidos, comodato de equipamentos, datas comerciais, ficha técnica, embalagem e medida,
+  // cobertura do estoque, estoque mínimo sugerido, tabela de preços para clientes e margem por categoria.
+  const balcao = registerBalcao(app, {
+    db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks, createQuote, limitRedirect, addItems,
+  });
+  Object.assign(hooks, { supplierExtra: balcao.supplierExtra, todayLinks: balcao.todayLinks, payablesMore: balcao.payablesMore });
 
   app.use(notFound);
   // eslint-disable-next-line no-unused-vars
