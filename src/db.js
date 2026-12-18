@@ -1049,6 +1049,105 @@ const MIGRATIONS = [
   );
   CREATE INDEX idx_recipe_items_recipe ON recipe_items(recipe_id);
   `,
+  // 19: equipamentos da loja e manutenções, custos fixos extras do ponto de equilíbrio, porcentagens da calculadora de preço,
+  // amostras de produtos, procura sem estoque e produtos substitutos. Só acrescenta colunas e tabelas.
+  `
+  ALTER TABLE users ADD COLUMN sale_tax_pct REAL CHECK (sale_tax_pct >= 0 AND sale_tax_pct < 100);
+  ALTER TABLE users ADD COLUMN card_fee_pct REAL CHECK (card_fee_pct >= 0 AND card_fee_pct < 100);
+  ALTER TABLE users ADD COLUMN other_fee_pct REAL CHECK (other_fee_pct >= 0 AND other_fee_pct < 100);
+  ALTER TABLE users ADD COLUMN net_margin_pct REAL CHECK (net_margin_pct >= 0 AND net_margin_pct < 100);
+  ALTER TABLE users ADD COLUMN break_even_margin_pct REAL CHECK (break_even_margin_pct > 0 AND break_even_margin_pct < 100);
+
+  CREATE TABLE store_assets (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    brand TEXT NOT NULL DEFAULT '',
+    serial TEXT NOT NULL DEFAULT '',
+    bought_on TEXT,
+    cost_cents INTEGER CHECK (cost_cents >= 0),
+    seller TEXT NOT NULL DEFAULT '',
+    warranty_until TEXT,
+    service_every_days INTEGER CHECK (service_every_days > 0),
+    retired_on TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_store_assets_account ON store_assets(account_id, retired_on);
+
+  CREATE TABLE asset_services (
+    id INTEGER PRIMARY KEY,
+    asset_id INTEGER NOT NULL REFERENCES store_assets(id) ON DELETE CASCADE,
+    done_on TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'preventiva' CHECK (kind IN ('preventiva', 'conserto')),
+    cost_cents INTEGER CHECK (cost_cents >= 0),
+    provider TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_asset_services_asset ON asset_services(asset_id, done_on);
+
+  CREATE TABLE break_even_costs (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_break_even_costs_account ON break_even_costs(account_id);
+
+  CREATE TABLE product_samples (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL DEFAULT 'unidade',
+    offered_cents INTEGER CHECK (offered_cents > 0),
+    received_on TEXT NOT NULL,
+    rating INTEGER CHECK (rating BETWEEN 1 AND 5),
+    comment TEXT NOT NULL DEFAULT '',
+    decision TEXT NOT NULL DEFAULT 'pendente' CHECK (decision IN ('pendente', 'aprovada', 'recusada')),
+    decided_on TEXT,
+    decided_by TEXT NOT NULL DEFAULT '',
+    product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_product_samples_account ON product_samples(account_id, decision);
+
+  CREATE TABLE lost_demand (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL DEFAULT 'unidade',
+    qty REAL CHECK (qty > 0),
+    asked_on TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    noted_at TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_lost_demand_account ON lost_demand(account_id, asked_on);
+
+  CREATE TABLE product_substitutes (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    substitute_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (product_id, substitute_id),
+    CHECK (product_id != substitute_id)
+  );
+  CREATE INDEX idx_product_substitutes_account ON product_substitutes(account_id, product_id);
+  `,
 ];
 
 function openDb(file) {

@@ -34,6 +34,7 @@ const { registerControle } = require('./controle');
 const { registerPlanejamento } = require('./planejamento');
 const { registerVarejo } = require('./varejo');
 const { registerBalcao } = require('./balcao');
+const { registerRetaguarda } = require('./retaguarda');
 const { parseBonus } = require('./core/bonus');
 const opViews = require('./views/operacao');
 const { html } = require('./views/html');
@@ -2142,6 +2143,15 @@ function createApp(db, config = {}) {
     db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks, createQuote, limitRedirect, addItems,
   });
   Object.assign(hooks, { supplierExtra: balcao.supplierExtra, todayLinks: balcao.todayLinks, payablesMore: balcao.payablesMore });
+
+  // Décima terceira rodada: compra pela produção, equipamentos da loja, ponto de equilíbrio, calculadora de preço, amostras,
+  // procura sem estoque, compras por loja, perdas por fornecedor, reajuste por fornecedor e produtos substitutos.
+  const retaguarda = registerRetaguarda(app, {
+    db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks, createQuote, limitRedirect, addItems,
+  });
+  Object.assign(hooks, { todayLinks: retaguarda.todayLinks });
+  const cardsBeforeRetaguarda = hooks.comparisonCards;
+  hooks.comparisonCards = (req, cmp) => html`${cardsBeforeRetaguarda(req, cmp)}${retaguarda.substituteCard(req, cmp)}`;
 
   app.use(notFound);
   // eslint-disable-next-line no-unused-vars

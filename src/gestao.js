@@ -385,6 +385,17 @@ function registerGestao(app, ctx) {
           WHERE i.recipe_id = ? ORDER BY i.id`, r.id) })),
       embalagem_e_medida: all(`SELECT name, unit, pack_qty, content_qty, content_unit FROM products
         WHERE account_id = ? AND (pack_qty IS NOT NULL OR content_qty IS NOT NULL) ORDER BY name`, acc),
+      equipamentos_da_loja: all(`SELECT id, store_id, name, brand, serial, bought_on, cost_cents, seller, warranty_until, service_every_days, retired_on, note, created_by, created_at
+        FROM store_assets WHERE account_id = ? ORDER BY id`, acc)
+        .map((e) => ({ ...e, manutencoes: all('SELECT done_on, kind, cost_cents, provider, note, created_by, created_at FROM asset_services WHERE asset_id = ? ORDER BY done_on, id', e.id) })),
+      custos_do_ponto_de_equilibrio: all('SELECT store_id, name, amount_cents, created_by, created_at FROM break_even_costs WHERE account_id = ? ORDER BY id', acc),
+      calculadora_de_preco: all(`SELECT sale_tax_pct, card_fee_pct, other_fee_pct, net_margin_pct, break_even_margin_pct FROM users WHERE id = ?`, acc)[0] || null,
+      amostras: all(`SELECT store_id, supplier_id, name, unit, offered_cents, received_on, rating, comment, decision, decided_on, decided_by, product_id, created_by, created_at
+        FROM product_samples WHERE account_id = ? ORDER BY id`, acc),
+      procura_sem_estoque: all(`SELECT store_id, product_id, name, unit, qty, asked_on, note, noted_at, created_by, created_at FROM lost_demand
+        WHERE account_id = ? ORDER BY asked_on, id`, acc),
+      produtos_substitutos: all(`SELECT p.name AS produto, p.unit AS unidade, s.name AS substituto, s.unit AS unidade_do_substituto, x.created_at
+        FROM product_substitutes x JOIN products p ON p.id = x.product_id JOIN products s ON s.id = x.substitute_id WHERE x.account_id = ? ORDER BY x.id`, acc),
       atividade: all('SELECT created_at, user_name, store_id, quote_id, action, detail FROM activity WHERE account_id = ? ORDER BY id DESC LIMIT 5000', acc),
     };
     logActivity(db, { user: req.user, accountId: acc, storeId: null, action: 'dados_exportados' });

@@ -400,6 +400,33 @@ pronto para mandar no WhatsApp ou imprimir.
 - **Margem por categoria:** a margem média de cada categoria contra a desejada pelo acréscimo, a menor margem e quantos
   produtos estão abaixo do custo, abaixo do acréscimo ou sem preço de venda.
 
+### Produção, equipamentos, preço certo e o que os clientes procuram
+
+- **Compra pela produção:** escreva quanto vai produzir de cada ficha técnica. A conta soma os ingredientes de todas as fichas,
+  converte para a unidade de compra (gramas viram sacos pelo conteúdo do produto), tira o estoque e arredonda para cima.
+  Os marcados viram uma cotação, sem chamar fornecedor.
+- **Equipamentos da loja:** balança, freezer, forno, ar-condicionado, com nota, garantia e de quantos em quantos dias fazer
+  manutenção. Anota cada manutenção e conserto com o valor. A tela Hoje avisa manutenção atrasada ou nos próximos 7 dias e
+  garantia acabando em 30 dias, e o equipamento mostra quando os consertos já passaram da metade do valor dele.
+- **Ponto de equilíbrio:** quanto a loja precisa vender no mês para pagar as contas fixas e os outros custos (pró-labore,
+  salários). Usa a margem média dos preços de venda, menos impostos e taxas, e compara com as vendas do dia já anotadas:
+  quanto falta, quanto por dia nos dias que faltam e em quanto o mês fecha no ritmo de hoje.
+- **Calculadora de preço:** o preço que paga o custo, os impostos, a taxa do cartão e outras porcentagens e ainda deixa a
+  margem líquida desejada. Mostra para onde vai cada real, avisa quando o preço atual dá prejuízo e salva o preço no produto.
+  As porcentagens guardadas também entram no ponto de equilíbrio.
+- **Amostras de produtos:** o que o vendedor deixou para testar, com fornecedor, preço oferecido, nota de 1 a 5 e comentário.
+  Aprovar pode já pôr o produto na lista, com o fornecedor preferido. A tela Hoje lembra amostras em teste há mais de 14 dias.
+- **Procura sem estoque:** anote em segundos quando um cliente pede algo que a loja não tem. O ranking dos últimos 7, 30 ou
+  90 dias mostra o que mais procuram, e os marcados vão para a lista de faltas com quantas vezes foram pedidos.
+- **Compras por loja:** quanto cada loja comprou mês a mês (3, 6 ou 12 meses), a fatia de cada uma, a compra média e a
+  categoria que mais pesa.
+- **Perdas por fornecedor:** cada perda vai para o último fornecedor que vendeu o produto antes dela, com quanto isso pesa
+  sobre o que foi comprado dele e os produtos que mais se perdem.
+- **Reajuste por fornecedor:** quanto cada fornecedor subiu ou baixou os preços no período, comparando o primeiro e o último
+  preço de cada produto e pesando pelo que a loja gastou. Bom para levar à negociação.
+- **Produtos substitutos:** o que pode ir no lugar de outro (outra marca, outro tamanho). Na comparação, os itens que nenhum
+  fornecedor cotou mostram o substituto, e um toque põe ele na cotação.
+
 O sistema não manda mensagens para fornecedores. O WhatsApp abre com o texto pronto e quem manda é o lojista.
 Os únicos e-mails que o sistema manda são o link de confirmação de e-mail, o de nova senha, o aviso de resposta
 de fornecedor, o aviso de pedido de aprovação, o resumo semanal e o aviso de contas a vencer (para quem deixou ligado), e só depois que o envio

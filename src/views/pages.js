@@ -857,7 +857,8 @@ function suppliersBook({ suppliers, ratings = new Map(), baseUrl = '', shop = ''
       <a class="btn sm ghost" href="/creditos">Créditos</a><a class="btn sm ghost" href="/visitas">Visitas</a>
       <a class="btn sm ghost" href="/metas">Metas</a><a class="btn sm ghost" href="/tempo-resposta">Tempo de resposta</a>
       <a class="btn sm ghost" href="/tabelas-preco">Tabelas de preço</a><a class="btn sm ghost" href="/fornecedor-x-fornecedor">Fornecedor x fornecedor</a>
-      <a class="btn sm ghost" href="/contatos-fornecedores">Contatos</a><a class="btn sm ghost" href="/comodato">Comodato</a></div></div>
+      <a class="btn sm ghost" href="/contatos-fornecedores">Contatos</a><a class="btn sm ghost" href="/comodato">Comodato</a>
+      <a class="btn sm ghost" href="/amostras">Amostras</a><a class="btn sm ghost" href="/reajuste-fornecedores">Reajuste</a></div></div>
   <div class="grid2">
     <div class="card">
       ${active.length ? active.map((s) => supplierRow(s, ratings, { baseUrl, shop, canEdit })) : html`<p class="mute">Nenhum fornecedor ainda.</p>`}
@@ -1036,6 +1037,9 @@ function accountPage({ user, account, saved, mailOn = false, error = null }) {
         <li><a href="/cheques">Cheques emitidos</a> · <a href="/comodato">Equipamentos em comodato</a> · <a href="/datas-comerciais">Datas comerciais</a> · <a href="/fichas">Fichas técnicas</a></li>
         <li><a href="/produtos/embalagem">Embalagem e medida</a> · <a href="/cobertura">Cobertura do estoque</a> · <a href="/minimo-sugerido">Estoque mínimo sugerido</a></li>
         <li><a href="/tabela-clientes">Tabela de preços para clientes</a> · <a href="/margem-categorias">Margem por categoria</a></li>
+        <li><a href="/producao">Compra pela produção</a> · <a href="/equipamentos">Equipamentos da loja</a> · <a href="/ponto-equilibrio">Ponto de equilíbrio</a> · <a href="/calculadora-preco">Calculadora de preço</a></li>
+        <li><a href="/amostras">Amostras de produtos</a> · <a href="/procuras">Procura sem estoque</a> · <a href="/compras-lojas">Compras por loja</a> · <a href="/perdas/fornecedores">Perdas por fornecedor</a></li>
+        <li><a href="/reajuste-fornecedores">Reajuste por fornecedor</a> · <a href="/produtos/substitutos">Produtos substitutos</a></li>
         ${perms.seeLog ? html`<li><a href="/atividade">Registro de atividade</a></li>` : ''}
         ${owner ? html`<li><a href="/conta/exportar">Baixar todos os dados da conta (JSON)</a></li>` : ''}
       </ul>

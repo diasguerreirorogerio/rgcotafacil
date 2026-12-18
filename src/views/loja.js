@@ -39,7 +39,8 @@ function pricingPage({ rows, defaultPct, categoryPcts, categories, canEdit, save
   return html`<div class="top"><div><h1>Preços de venda</h1>
     <p class="mute">O custo é o último preço pago por cada produto (cotações encerradas e notas fiscais). O sistema sugere o preço de venda com o acréscimo que você escolher e avisa quando o custo subiu e a margem caiu.</p></div>
     <div class="acts end"><a class="btn sm ghost" href="/produtos">Produtos</a><a class="btn sm ghost" href="/margem-categorias">Margem por categoria</a>
-      <a class="btn sm ghost" href="/produtos/embalagem">Embalagem e medida</a><a class="btn sm ghost" href="/tabela-clientes">Tabela para clientes</a></div></div>
+      <a class="btn sm ghost" href="/produtos/embalagem">Embalagem e medida</a><a class="btn sm ghost" href="/tabela-clientes">Tabela para clientes</a>
+      <a class="btn sm ghost" href="/calculadora-preco">Calculadora de preço</a></div></div>
   ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}
   ${error ? errorBox(error) : ''}
   ${low || changed ? html`<p class="error">${low ? `${plural(low, 'produto está', 'produtos estão')} abaixo da margem desejada. ` : ''}${changed ? `${plural(changed, 'produto teve', 'produtos tiveram')} o custo mudado depois do último preço.` : ''}</p>` : ''}
