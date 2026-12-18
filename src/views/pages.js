@@ -1043,6 +1043,9 @@ function accountPage({ user, account, saved, mailOn = false, error = null }) {
         <li><a href="/despesas">Despesas do caixa</a> · <a href="/rebaixa">Rebaixa por vencimento</a> · <a href="/produtos/enderecos">Endereço dos produtos</a></li>
         <li><a href="/kits">Cestas e kits</a> · <a href="/contas/repetidas">Contas repetidas</a> · <a href="/contagem-rotativa">Contagem rotativa</a></li>
         <li><a href="/desconto-quantidade">Desconto por quantidade</a> · <a href="/fornecedores-suspensos">Fornecedores suspensos</a> · <a href="/fornecedores-parados">Fornecedores parados</a></li>
+        <li><a href="/trocas">Trocas com fornecedor</a> · <a href="/consignado">Mercadoria consignada</a> · <a href="/reclamacoes">Reclamações de clientes</a> · <a href="/vales">Vale-presente</a></li>
+        <li><a href="/conferencia-precos">Conferência de preço na gôndola</a> · <a href="/documentos-loja">Documentos da loja</a> · <a href="/consumo">Contas de consumo</a></li>
+        <li><a href="/orcamentos-servico">Orçamentos de serviço</a> · <a href="/precos-venda/reajuste">Reajuste de preços em lote</a> · <a href="/fechamento-caixa">Fechamento do caixa</a></li>
         ${perms.seeLog ? html`<li><a href="/atividade">Registro de atividade</a></li>` : ''}
         ${owner ? html`<li><a href="/conta/exportar">Baixar todos os dados da conta (JSON)</a></li>` : ''}
       </ul>
