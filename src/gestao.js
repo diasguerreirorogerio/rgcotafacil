@@ -405,6 +405,29 @@ function registerGestao(app, ctx) {
       fornecedores_suspensos: all(`SELECT id, name, suspended_on, suspended_until, suspended_reason, suspended_by FROM suppliers
         WHERE user_id = ? AND suspended_on IS NOT NULL ORDER BY id`, acc),
       contagem_rotativa_a_cada_dias: (all('SELECT count_every_days FROM users WHERE id = ?', acc)[0] || {}).count_every_days ?? null,
+      trocas_com_fornecedor: all(`SELECT store_id, supplier_name, name, unit, qty, unit_cents, reason, note, separated_on, status, closed_on, closed_by,
+        created_by, created_at FROM supplier_returns WHERE account_id = ? ORDER BY separated_on, id`, acc),
+      mercadoria_consignada: all(`SELECT store_id, supplier_name, name, unit, received_qty, unit_cents, sale_cents, received_on, settle_on, sold_qty,
+        returned_qty, settled_on, settled_cents, settled_by, note, created_by, created_at FROM consignments WHERE account_id = ? ORDER BY received_on, id`, acc),
+      reclamacoes_de_clientes: all(`SELECT store_id, name, supplier_name, kind, heard_on, customer, note, action, resolved_on, resolved_by, created_by, created_at
+        FROM customer_complaints WHERE account_id = ? ORDER BY heard_on, id`, acc),
+      vales: all(`SELECT id, store_id, code, kind, amount_cents, customer, issued_on, expires_on, cancelled_on, cancelled_by, note, created_by, created_at
+        FROM gift_vouchers WHERE account_id = ? ORDER BY id`, acc)
+        .map((v) => ({ ...v, usos: all('SELECT used_on, amount_cents, used_by, created_at FROM gift_voucher_uses WHERE voucher_id = ? ORDER BY id', v.id) })),
+      conferencia_de_precos: all(`SELECT c.store_id, p.name, p.unit, c.checked_on, c.shelf_cents, c.expected_cents, c.promo, c.fixed_on, c.fixed_by, c.checked_by
+        FROM shelf_price_checks c JOIN products p ON p.id = c.product_id WHERE c.account_id = ? ORDER BY c.checked_on, c.id`, acc),
+      documentos_da_loja: all(`SELECT store_id, kind, name, number, expires_on, renewed_on, note, created_by, created_at FROM store_docs
+        WHERE account_id = ? ORDER BY expires_on, id`, acc),
+      contas_de_consumo: all(`SELECT store_id, kind, month, amount_cents, usage, created_by, created_at FROM utility_bills
+        WHERE account_id = ? ORDER BY month, store_id, kind`, acc),
+      orcamentos_de_servico: all(`SELECT id, store_id, title, note, chosen_bid_id, chosen_on, chosen_by, created_by, created_at FROM service_jobs
+        WHERE account_id = ? ORDER BY id`, acc)
+        .map((j) => ({ ...j, propostas: all(`SELECT id, provider, phone, amount_cents, days, warranty_months, payment, note, created_by, created_at
+          FROM service_bids WHERE job_id = ? ORDER BY id`, j.id) })),
+      reajustes_de_preco: all(`SELECT label, pct, rounding, changes, undone_at, undone_by, created_by, created_at FROM price_adjustments
+        WHERE account_id = ? ORDER BY id`, acc).map((r) => ({ ...r, changes: JSON.parse(r.changes || '[]') })),
+      fechamentos_do_caixa: all(`SELECT store_id, day, opening_cents, cash_sales_cents, withdrawals_cents, expenses_cents, counted_cents, note, closed_by, created_at
+        FROM cash_closings WHERE account_id = ? ORDER BY day, store_id`, acc),
       atividade: all('SELECT created_at, user_name, store_id, quote_id, action, detail FROM activity WHERE account_id = ? ORDER BY id DESC LIMIT 5000', acc),
     };
     logActivity(db, { user: req.user, accountId: acc, storeId: null, action: 'dados_exportados' });

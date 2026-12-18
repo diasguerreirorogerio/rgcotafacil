@@ -36,6 +36,7 @@ const { registerVarejo } = require('./varejo');
 const { registerBalcao } = require('./balcao');
 const { registerRetaguarda } = require('./retaguarda');
 const { registerAlmoxarifado } = require('./almoxarifado');
+const { registerAtendimento } = require('./atendimento');
 const { parseBonus } = require('./core/bonus');
 const opViews = require('./views/operacao');
 const { html } = require('./views/html');
@@ -2160,6 +2161,12 @@ function createApp(db, config = {}) {
     db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks, createQuote, limitRedirect, addItems,
   });
   Object.assign(hooks, { supplierExtra: almoxarifado.supplierExtra, todayLinks: almoxarifado.todayLinks, inviteExtra: almoxarifado.inviteExtra });
+
+  // Décima quinta rodada: trocas com fornecedor, mercadoria consignada, reclamações de clientes, vale-presente,
+  // conferência de preço na gôndola, documentos da loja, contas de consumo, orçamentos de serviço, reajuste em lote
+  // e fechamento do caixa.
+  const atendimento = registerAtendimento(app, { db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks });
+  Object.assign(hooks, { todayLinks: atendimento.todayLinks });
 
   app.use(notFound);
   // eslint-disable-next-line no-unused-vars

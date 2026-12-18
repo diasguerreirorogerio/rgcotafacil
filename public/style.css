@@ -603,3 +603,11 @@ input.bonus { margin-top: 4px; }
 .sup.late { background: var(--danger-soft); padding-left: 10px; padding-right: 10px; border-radius: 8px; }
 .sup > .acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; margin-top: 8px; }
 .small.ok { color: var(--ok); }
+
+/* Décima quinta rodada: vale-presente para imprimir */
+.voucher { max-width: 360px; margin: 2rem auto; border: 2px dashed #333; padding: 1.5rem; text-align: center; }
+.voucher h1 { margin: .4rem 0; }
+.voucher .voucher-value { font-size: 2rem; margin: .4rem 0; }
+.voucher .voucher-code { font-size: 1.4rem; letter-spacing: .1em; margin: .4rem 0; }
+.voucher-acts { text-align: center; }
+@media print { .voucher { border-color: #000; } }
