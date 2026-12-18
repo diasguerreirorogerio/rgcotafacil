@@ -1148,6 +1148,64 @@ const MIGRATIONS = [
   );
   CREATE INDEX idx_product_substitutes_account ON product_substitutes(account_id, product_id);
   `,
+  // 20: despesas do caixa, endereço dos produtos, cestas e kits, contas que não são repetidas, fornecedor suspenso e
+  // de quantos em quantos dias contar cada categoria. Nada do que já existe muda.
+  `
+  CREATE TABLE cash_expenses (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    spent_on TEXT NOT NULL,
+    description TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'Outros',
+    method TEXT NOT NULL DEFAULT 'dinheiro' CHECK (method IN ('dinheiro', 'pix', 'cartao')),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_cash_expenses_account ON cash_expenses(account_id, spent_on);
+
+  ALTER TABLE products ADD COLUMN location TEXT NOT NULL DEFAULT '';
+
+  CREATE TABLE kits (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    markup_pct REAL CHECK (markup_pct >= 0 AND markup_pct <= 1000),
+    sale_cents INTEGER CHECK (sale_cents > 0),
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_kits_account ON kits(account_id);
+  CREATE TABLE kit_items (
+    id INTEGER PRIMARY KEY,
+    kit_id INTEGER NOT NULL REFERENCES kits(id) ON DELETE CASCADE,
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    qty REAL NOT NULL CHECK (qty > 0),
+    UNIQUE (kit_id, product_id)
+  );
+  CREATE INDEX idx_kit_items_kit ON kit_items(kit_id);
+
+  CREATE TABLE payable_not_duplicates (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    first_id INTEGER NOT NULL REFERENCES payables(id) ON DELETE CASCADE,
+    second_id INTEGER NOT NULL REFERENCES payables(id) ON DELETE CASCADE,
+    marked_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (first_id, second_id),
+    CHECK (first_id < second_id)
+  );
+  CREATE INDEX idx_payable_not_duplicates_account ON payable_not_duplicates(account_id);
+
+  ALTER TABLE suppliers ADD COLUMN suspended_on TEXT;
+  ALTER TABLE suppliers ADD COLUMN suspended_until TEXT;
+  ALTER TABLE suppliers ADD COLUMN suspended_reason TEXT NOT NULL DEFAULT '';
+  ALTER TABLE suppliers ADD COLUMN suspended_by TEXT NOT NULL DEFAULT '';
+
+  ALTER TABLE users ADD COLUMN count_every_days INTEGER NOT NULL DEFAULT 30 CHECK (count_every_days BETWEEN 1 AND 365);
+  `,
 ];
 
 function openDb(file) {
