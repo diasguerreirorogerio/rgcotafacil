@@ -443,6 +443,33 @@ function registerGestao(app, ctx) {
       metas_de_vendas: all('SELECT store_id, month, goal_cents FROM sales_goals WHERE account_id = ? ORDER BY month, store_id', acc),
       retiradas_do_dono: all('SELECT kind, drawn_on, amount_cents, note FROM owner_draws WHERE account_id = ? ORDER BY drawn_on', acc),
       rateios: all('SELECT description, amount_cents, spent_on, method, shares, launched FROM shared_expenses WHERE account_id = ? ORDER BY spent_on', acc),
+      cartao_fidelidade: {
+        regra: all('SELECT cents_per_point, points_goal, reward FROM loyalty_settings WHERE account_id = ?', acc)[0] || null,
+        clientes: all('SELECT id, name, phone, birthday, note, archived_at, created_by, created_at FROM loyalty_customers WHERE account_id = ? ORDER BY id', acc)
+          .map((c) => ({ ...c, lancamentos: all('SELECT store_id, kind, points, amount_cents, note, created_by, created_at FROM loyalty_entries WHERE customer_id = ? ORDER BY id', c.id) })),
+      },
+      adiantamentos: all('SELECT store_id, person, amount_cents, given_on, settled_on, note, created_by FROM staff_advances WHERE account_id = ? ORDER BY given_on', acc),
+      comissoes: {
+        porcentagens: all('SELECT person, pct FROM commission_rates WHERE account_id = ? ORDER BY person', acc),
+        vendas: all('SELECT store_id, person, sold_on, amount_cents, pct, note, created_by FROM commission_sales WHERE account_id = ? ORDER BY sold_on', acc),
+      },
+      ferias: all('SELECT store_id, person, starts_on, ends_on, note, created_by FROM staff_vacations WHERE account_id = ? ORDER BY starts_on', acc),
+      veiculos: all('SELECT id, store_id, name, plate, archived_at FROM vehicles WHERE account_id = ? ORDER BY id', acc)
+        .map((v) => ({ ...v, lancamentos: all('SELECT kind, day, odometer, liters, amount_cents, full_tank, note, created_by FROM vehicle_logs WHERE vehicle_id = ? ORDER BY day, id', v.id) })),
+      entregas_para_clientes: all(`SELECT store_id, customer, phone, address, items, order_cents, fee_cents, payment, change_for_cents, courier, status, due_on, due_time,
+        note, out_at, done_at, created_by, created_at FROM customer_deliveries WHERE account_id = ? ORDER BY due_on, id`, acc),
+      orcamentos_para_clientes: all(`SELECT id, store_id, number, customer, phone, valid_until, status, discount_cents, note, decided_at, decided_by, created_by, created_at
+        FROM customer_quotes WHERE account_id = ? ORDER BY number`, acc)
+        .map((q) => ({ ...q, itens: all('SELECT name, unit, qty, unit_cents FROM customer_quote_items WHERE quote_id = ? ORDER BY id', q.id) })),
+      gorjetas: all('SELECT store_id, day, amount_cents, method, shares, note, created_by FROM tip_pools WHERE account_id = ? ORDER BY day', acc)
+        .map((p) => ({ ...p, shares: JSON.parse(p.shares || '[]') })),
+      uniformes_e_epis: all(`SELECT store_id, person, kind, item, size, qty, given_on, replace_days, returned_on, note, created_by
+        FROM gear_deliveries WHERE account_id = ? ORDER BY given_on`, acc),
+      pagamento_da_equipe: {
+        salarios: all('SELECT person, salary_cents FROM staff_salaries WHERE account_id = ? ORDER BY person', acc),
+        fechamentos: all(`SELECT store_id, month, person, salary_cents, commission_cents, tips_cents, advances_cents, extra_cents, net_cents, extra_note, launched, created_by, created_at
+          FROM staff_pay_closings WHERE account_id = ? ORDER BY month, person`, acc),
+      },
       atividade: all('SELECT created_at, user_name, store_id, quote_id, action, detail FROM activity WHERE account_id = ? ORDER BY id DESC LIMIT 5000', acc),
     };
     logActivity(db, { user: req.user, accountId: acc, storeId: null, action: 'dados_exportados' });

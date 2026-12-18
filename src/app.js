@@ -38,6 +38,7 @@ const { registerRetaguarda } = require('./retaguarda');
 const { registerAlmoxarifado } = require('./almoxarifado');
 const { registerAtendimento } = require('./atendimento');
 const { registerBastidores } = require('./bastidores');
+const { registerExpediente } = require('./expediente');
 const { parseBonus } = require('./core/bonus');
 const opViews = require('./views/operacao');
 const { html } = require('./views/html');
@@ -2174,6 +2175,11 @@ function createApp(db, config = {}) {
   // rateio de despesas entre lojas.
   const bastidores = registerBastidores(app, { db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks });
   Object.assign(hooks, { todayLinks: bastidores.todayLinks });
+
+  // Décima sétima rodada: cartão fidelidade, adiantamentos da equipe, comissão dos vendedores, férias da equipe, veículo da
+  // loja, entregas para clientes, orçamentos para clientes, divisão das gorjetas, uniformes e EPIs e pagamento da equipe.
+  const expediente = registerExpediente(app, { db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks });
+  Object.assign(hooks, { todayLinks: expediente.todayLinks });
 
   app.use(notFound);
   // eslint-disable-next-line no-unused-vars

@@ -616,3 +616,12 @@ input.bonus { margin-top: 4px; }
 .shift { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0; }
 .label.flabel { min-height: 28mm; }
 .label.flabel .fline { font-size: 13px; }
+
+/* Décima sétima rodada: números em destaque dentro de um card (também corrige as telas da décima sexta, que usam o mesmo formato
+   e apareciam com o número grudado no texto). */
+.kpis > div:not(.card) { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 12px; border-left: 3px solid var(--brand); background: var(--soft); border-radius: 8px; }
+.kpis > div:not(.card) > b { font-size: 20px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.kpis > div:not(.card) > span { font-size: 13px; color: var(--muted); }
+.card .kpis { margin: 12px 0; }
+tr.sub td { border-top: 0; padding-top: 0; }
+.voucher textarea, .stackform textarea { width: 100%; }
