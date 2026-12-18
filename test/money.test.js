@@ -9,6 +9,10 @@ test('parseMoney lê preços no jeito brasileiro', () => {
   assert.equal(parseMoney('24,90'), 2490);
   assert.equal(parseMoney('R$ 1.234,56'), 123456);
   assert.equal(parseMoney('24.90'), 2490);
+  assert.equal(parseMoney('1.500'), 150000);
+  assert.equal(parseMoney('100.000'), 10000000);
+  assert.equal(parseMoney('1.234.567'), 123456700);
+  assert.equal(parseMoney('1.5'), 150);
   assert.equal(parseMoney('7'), 700);
   assert.equal(parseMoney('0,1'), 10);
   assert.equal(parseMoney(''), null);

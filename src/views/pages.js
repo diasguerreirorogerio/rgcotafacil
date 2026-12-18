@@ -1046,6 +1046,9 @@ function accountPage({ user, account, saved, mailOn = false, error = null }) {
         <li><a href="/trocas">Trocas com fornecedor</a> · <a href="/consignado">Mercadoria consignada</a> · <a href="/reclamacoes">Reclamações de clientes</a> · <a href="/vales">Vale-presente</a></li>
         <li><a href="/conferencia-precos">Conferência de preço na gôndola</a> · <a href="/documentos-loja">Documentos da loja</a> · <a href="/consumo">Contas de consumo</a></li>
         <li><a href="/orcamentos-servico">Orçamentos de serviço</a> · <a href="/precos-venda/reajuste">Reajuste de preços em lote</a> · <a href="/fechamento-caixa">Fechamento do caixa</a></li>
+        <li><a href="/temperaturas">Temperatura das geladeiras</a> · <a href="/fracionados">Etiquetas de fracionados</a> · <a href="/checklist">Checklist de abertura e fechamento</a></li>
+        <li><a href="/escala">Escala da equipe</a> · <a href="/maquininhas">Taxas das maquininhas</a> · <a href="/consumo-interno">Consumo interno</a> · <a href="/meta-vendas">Meta de vendas</a></li>
+        ${canApproveAll ? html`<li><a href="/emprestimos">Empréstimos</a> · <a href="/retiradas">Retiradas do dono</a> · <a href="/rateio">Rateio entre lojas</a></li>` : ''}
         ${perms.seeLog ? html`<li><a href="/atividade">Registro de atividade</a></li>` : ''}
         ${owner ? html`<li><a href="/conta/exportar">Baixar todos os dados da conta (JSON)</a></li>` : ''}
       </ul>

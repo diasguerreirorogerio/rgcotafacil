@@ -662,7 +662,7 @@ test('migração 21: um banco da versão 20 passa para a 21 sem perder nada, e o
 
     const db = openDb(file);
     assert.equal(db.pragma('user_version', { simple: true }), MIGRATIONS.length);
-    assert.equal(MIGRATIONS.length, 21);
+    assert.ok(MIGRATIONS.length >= 21);
     assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
     assert.deepEqual(db.pragma('foreign_key_check'), []);
     for (const [name, rows] of before) {
