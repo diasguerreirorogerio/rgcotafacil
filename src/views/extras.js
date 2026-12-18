@@ -126,7 +126,7 @@ function payablesPage({ month, prev, next, today, items, monthItems, overdue, we
       <a class="btn sm ghost" href="/contas/fornecedores">Saldo por fornecedor</a><a class="btn sm ghost" href="/contas.csv">Baixar em planilha (CSV)</a>
       <a class="btn sm ghost" href="/contas/extrato">Conferir extrato do banco</a><a class="btn sm ghost" href="/creditos">Créditos</a>
       <a class="btn sm ghost" href="/contas/antecipar">Desconto por pagar antes</a><a class="btn sm ghost" href="/contas/juros">Juros e multas</a>
-      <a class="btn sm ghost" href="/fiado">Fiado</a>
+      <a class="btn sm ghost" href="/fiado">Fiado</a><a class="btn sm ghost" href="/cheques">Cheques</a>
       <a class="btn sm ghost" href="/fluxo-caixa">Fluxo de caixa</a><a class="btn sm ghost" href="/vendas">Vendas do dia</a></div></div>
   ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}
   ${error ? errorBox(error) : ''}

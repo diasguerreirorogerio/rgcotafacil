@@ -108,7 +108,8 @@ function quotesList({
       <a class="btn sm ghost" href="/recorrencias">Recorrentes</a>
       <a class="btn sm ghost" href="/pedido-direto">Pedido direto</a>
       <a class="btn sm ghost" href="/encomendas">Encomendas</a>
-      <a class="btn sm ghost" href="/sem-cotar">Sem cotar</a><a class="btn sm ghost" href="/tarefas">Tarefas</a></div></div>
+      <a class="btn sm ghost" href="/sem-cotar">Sem cotar</a><a class="btn sm ghost" href="/tarefas">Tarefas</a>
+      <a class="btn sm ghost" href="/datas-comerciais">Datas comerciais</a></div></div>
   <div class="grid2">
     <div class="card">
       ${archived ? html`<p class="mute">Cotações arquivadas: saem da lista principal, mas continuam no histórico, nos relatórios e na busca. <a href="/cotacoes">Voltar para a lista</a></p>` : ''}
@@ -856,7 +857,7 @@ function suppliersBook({ suppliers, ratings = new Map(), baseUrl = '', shop = ''
       <a class="btn sm ghost" href="/creditos">Créditos</a><a class="btn sm ghost" href="/visitas">Visitas</a>
       <a class="btn sm ghost" href="/metas">Metas</a><a class="btn sm ghost" href="/tempo-resposta">Tempo de resposta</a>
       <a class="btn sm ghost" href="/tabelas-preco">Tabelas de preço</a><a class="btn sm ghost" href="/fornecedor-x-fornecedor">Fornecedor x fornecedor</a>
-      <a class="btn sm ghost" href="/contatos-fornecedores">Contatos</a></div></div>
+      <a class="btn sm ghost" href="/contatos-fornecedores">Contatos</a><a class="btn sm ghost" href="/comodato">Comodato</a></div></div>
   <div class="grid2">
     <div class="card">
       ${active.length ? active.map((s) => supplierRow(s, ratings, { baseUrl, shop, canEdit })) : html`<p class="mute">Nenhum fornecedor ainda.</p>`}
@@ -1032,6 +1033,9 @@ function accountPage({ user, account, saved, mailOn = false, error = null }) {
         <li><a href="/ofertas">Ofertas da loja</a> · <a href="/fiado">Caderneta de fiado</a> · <a href="/tarefas">Tarefas da equipe</a></li>
         <li><a href="/tabelas-preco">Tabelas de preço</a> · <a href="/fornecedor-x-fornecedor">Fornecedor x fornecedor</a> · <a href="/contatos-fornecedores">Contatos dos fornecedores</a></li>
         <li><a href="/sem-cotar">Produtos sem cotar</a> · <a href="/previsao-gasto">Previsão de gasto</a> · <a href="/produtos/marcas">Marcas não aceitas</a> · <a href="/contas/juros">Juros e multas pagos</a></li>
+        <li><a href="/cheques">Cheques emitidos</a> · <a href="/comodato">Equipamentos em comodato</a> · <a href="/datas-comerciais">Datas comerciais</a> · <a href="/fichas">Fichas técnicas</a></li>
+        <li><a href="/produtos/embalagem">Embalagem e medida</a> · <a href="/cobertura">Cobertura do estoque</a> · <a href="/minimo-sugerido">Estoque mínimo sugerido</a></li>
+        <li><a href="/tabela-clientes">Tabela de preços para clientes</a> · <a href="/margem-categorias">Margem por categoria</a></li>
         ${perms.seeLog ? html`<li><a href="/atividade">Registro de atividade</a></li>` : ''}
         ${owner ? html`<li><a href="/conta/exportar">Baixar todos os dados da conta (JSON)</a></li>` : ''}
       </ul>

@@ -26,6 +26,16 @@ function markupPct(cost, sale) {
 }
 
 /**
+ * Custo por unidade de venda: o preço pago pela embalagem de compra dividido pelas unidades que vêm nela
+ * (caixa com 12: o custo de cada unidade é o preço da caixa dividido por 12). Sem unidades por embalagem, é o próprio preço.
+ */
+function unitCost(product, cost) {
+  if (cost == null) return null;
+  const pack = Number(product && product.pack_qty);
+  return pack > 1 ? Math.round(cost / pack) : cost;
+}
+
+/**
  * Linhas da tela de preços de venda.
  * products: linhas da tabela products. lastPaid: Map(item_key -> { price_cents, recorded_at, supplier_name }).
  * defaultPct: acréscimo padrão da conta. categoryPcts: Map(categoria -> %).
@@ -37,13 +47,14 @@ function pricingRows(products, lastPaid, { defaultPct = 30, categoryPcts = new M
   const rows = [];
   for (const p of products) {
     const last = lastPaid.get(p.item_key) || null;
-    const cost = last ? last.price_cents : null;
+    // Com unidades por embalagem, o custo é o de cada unidade vendida.
+    const cost = last ? unitCost(p, last.price_cents) : null;
     if (cost == null && p.sale_cents == null) continue;
     const pct = categoryPcts.has(p.category) ? categoryPcts.get(p.category) : defaultPct;
     const sale = p.sale_cents;
     const minimum = cost != null ? Math.round(cost * (1 + pct / 100)) : null;
     rows.push({
-      product: p, cost, costAt: last ? last.recorded_at : null, supplier: last ? last.supplier_name : '', pct,
+      product: p, cost, packCost: last ? last.price_cents : null, costAt: last ? last.recorded_at : null, supplier: last ? last.supplier_name : '', pct,
       suggested: suggestedSale(cost, pct), sale, margin: marginPct(cost, sale), markup: markupPct(cost, sale),
       low: sale != null && minimum != null && sale < minimum,
       belowCost: sale != null && cost != null && sale < cost,
@@ -69,4 +80,4 @@ function targetCheck(perItem, targets) {
   return { rows, over: rows.reduce((a, r) => a + r.over, 0) };
 }
 
-module.exports = { roundUp10, suggestedSale, marginPct, markupPct, pricingRows, targetCheck };
+module.exports = { unitCost, roundUp10, suggestedSale, marginPct, markupPct, pricingRows, targetCheck };

@@ -598,3 +598,8 @@ input.bonus { margin-top: 4px; }
 .poster .pprice sup { font-size: 34px; }
 .poster .pfoot { margin-top: auto; display: flex; flex-direction: column; gap: 1mm; font-size: 11px; }
 @media print { .posters { gap: 4mm; } .poster { border-color: #000; } .poster .ptag { background: #000; } .poster .pprice { color: #000; } }
+
+/* Décima segunda rodada: cheques e comodato */
+.sup.late { background: var(--danger-soft); padding-left: 10px; padding-right: 10px; border-radius: 8px; }
+.sup > .acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; margin-top: 8px; }
+.small.ok { color: var(--ok); }

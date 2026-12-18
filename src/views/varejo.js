@@ -6,6 +6,7 @@
 const { html } = require('./html');
 const { formatBRL: R, centsToInput } = require('../core/money');
 const { monthName } = require('../core/dates');
+const { perMeasureText } = require('../core/counter');
 const { waLink } = require('../core/whatsapp');
 const { plural, errorBox, fmtDateTime } = require('./helpers');
 
@@ -77,7 +78,7 @@ function promoPosters({ rows, shop }) {
     <span class="mute small">${plural(rows.length, 'cartaz', 'cartazes')}</span></p>
   <div class="posters">${rows.map((r) => {
     const [reais, cents] = centsToInput(r.promo.promo_cents).split(',');
-    return html`<div class="poster"><span class="ptag">Oferta</span><span class="pname">${r.product.name}</span><span class="punit">${r.product.unit}</span>
+    return html`<div class="poster"><span class="ptag">Oferta</span><span class="pname">${r.product.name}</span><span class="punit">${r.product.unit}${perMeasureText(r.product, r.promo.promo_cents) ? ` · ${perMeasureText(r.product, r.promo.promo_cents)}` : ''}</span>
       ${r.normal != null && r.normal > r.promo.promo_cents ? html`<span class="pfrom">De ${R(r.normal)} por</span>` : ''}
       <span class="pprice"><small>R$</small>${reais}<sup>,${cents}</sup></span>
       <span class="pfoot">${r.promo.note ? html`<span>${r.promo.note}</span>` : ''}<span>Válida de ${shortDay(r.promo.starts_on)} a ${brDay(r.promo.ends_on)} ou enquanto durar o estoque · ${shop}</span></span></div>`;

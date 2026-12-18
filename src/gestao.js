@@ -375,6 +375,16 @@ function registerGestao(app, ctx) {
         WHERE account_id = ? AND late_fee_cents IS NOT NULL ORDER BY due_on, id`, acc),
       tarefas: all(`SELECT store_id, title, assignee_id, due_on, supplier_id, done_at, done_by, created_by, created_at FROM team_tasks
         WHERE account_id = ? ORDER BY id`, acc),
+      cheques_emitidos: all(`SELECT store_id, supplier_id, payee, number, bank, amount_cents, issued_on, good_for, status, status_on, payable_id, note, created_by, created_at
+        FROM cheques WHERE account_id = ? ORDER BY good_for, id`, acc),
+      comodato: all(`SELECT store_id, supplier_id, name, tag, started_on, ends_on, terms, returned_on, note, created_by, created_at FROM equipment_loans
+        WHERE account_id = ? ORDER BY id`, acc),
+      fichas_tecnicas: all(`SELECT id, name, yield_qty, yield_unit, other_cents, markup_pct, sale_cents, saved_cost_cents, saved_at, note, created_by, created_at
+        FROM recipes WHERE account_id = ? ORDER BY id`, acc)
+        .map((r) => ({ ...r, ingredientes: all(`SELECT p.name, p.unit, i.qty, i.qty_unit FROM recipe_items i JOIN products p ON p.id = i.product_id
+          WHERE i.recipe_id = ? ORDER BY i.id`, r.id) })),
+      embalagem_e_medida: all(`SELECT name, unit, pack_qty, content_qty, content_unit FROM products
+        WHERE account_id = ? AND (pack_qty IS NOT NULL OR content_qty IS NOT NULL) ORDER BY name`, acc),
       atividade: all('SELECT created_at, user_name, store_id, quote_id, action, detail FROM activity WHERE account_id = ? ORDER BY id DESC LIMIT 5000', acc),
     };
     logActivity(db, { user: req.user, accountId: acc, storeId: null, action: 'dados_exportados' });
