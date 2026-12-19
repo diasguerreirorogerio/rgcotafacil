@@ -18,6 +18,8 @@ const app = createApp(db, {
   cookieSecure: env.COOKIE_SECURE === 'true',
   sessionDays: Number(env.SESSION_DAYS) || 30,
   trustProxy: env.TRUST_PROXY === 'true' ? 1 : false,
+  // Quem administra precisa da verificação em duas etapas para entrar, como no RG Notas. ADMIN_2FA_REQUIRED=false desliga.
+  adminTwoFactorRequired: env.ADMIN_2FA_REQUIRED !== 'false',
   // E-mail para nova senha e confirmação (SMTP_*). A tela de administração vale mais que o .env.
   mail: mailFromEnv(env),
   ...billingConfigFromEnv(env),

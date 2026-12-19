@@ -24,6 +24,7 @@ const { logActivity, listActivity } = require('./activity');
 const { ordersOfQuote, sendOrder, saveCheck, ratingsFor } = require('./orders');
 const { splitPlan, freightFor } = require('./core/split');
 const { registerExtras } = require('./extras');
+const { registerAcesso } = require('./acesso');
 const { registerGestao } = require('./gestao');
 const { registerLoja } = require('./loja');
 const { registerCompras } = require('./compras');
@@ -74,6 +75,8 @@ function createApp(db, config = {}) {
     adminEmails: (config.adminEmails || []).map((e) => String(e).trim().toLowerCase()).filter(Boolean),
     // Intervalo mínimo entre consultas à Efí feitas pela tela do Pix.
     pixCheckMs: config.pixCheckMs ?? 10000,
+    // Quem administra precisa da verificação em duas etapas para entrar (no servidor vem ligado; ADMIN_2FA_REQUIRED=false desliga).
+    adminTwoFactorRequired: config.adminTwoFactorRequired ?? false,
   };
   const HOUR = 60 * 60 * 1000;
   const app = express();
@@ -267,12 +270,18 @@ function createApp(db, config = {}) {
 
   // ---------- Conta ----------
 
+  // Tela de entrar. Com o envio de e-mail ligado, o normal é receber um código por e-mail (como no RG Notas);
+  // a senha continua valendo em "Entrar com senha", para ninguém ficar sem entrar se o e-mail falhar.
+  const loginBody = ({ password = false, ...extra } = {}) => v.authPage({
+    mode: 'entrar', allowSignup: cfg.allowSignup, mailOn: mail.enabled(), emailCode: !password && mail.enabled(), ...extra,
+  });
+
   app.get('/entrar', (req, res) => {
     if (req.user) return res.redirect('/cotacoes');
     send(res, {
       title: 'Entrar',
       flash: req.query.ok === 'senha' ? 'Senha nova salva. Entre com ela e com o código do aplicativo autenticador.' : null,
-      body: v.authPage({ mode: 'entrar', allowSignup: cfg.allowSignup, error: req.seatBlocked ? SEAT_MSG : null }),
+      body: loginBody({ password: req.query.senha === '1' || req.query.ok === 'senha', error: req.seatBlocked ? SEAT_MSG : null }),
     });
   });
 
@@ -280,18 +289,19 @@ function createApp(db, config = {}) {
     const email = clean(req.body.email, 120).toLowerCase();
     const password = String(req.body.password || '');
     const fail = (msg, status) => send(res, {
-      title: 'Entrar', body: v.authPage({ mode: 'entrar', error: msg, values: { email }, allowSignup: cfg.allowSignup }),
+      title: 'Entrar', body: loginBody({ password: true, error: msg, values: { email } }),
     }, status);
     if (limiter.blocked(req.ip, email)) return fail('Muitas tentativas. Espere alguns minutos e tente de novo.', 429);
-    const user = db.prepare('SELECT id, owner_id, password_hash, totp_enabled_at FROM users WHERE email = ?').get(email);
+    const user = db.prepare('SELECT id, email, owner_id, password_hash, totp_enabled_at FROM users WHERE email = ?').get(email);
     if (!user || !verifyPassword(password, user.password_hash)) {
       limiter.fail(req.ip, email);
       return fail('E-mail ou senha não conferem.', 401);
     }
     if (!seatOk(user)) return fail(SEAT_MSG, 403);
     limiter.reset(req.ip, email);
-    // Com a verificação em duas etapas ligada, a senha certa ainda não entra: falta o código do aplicativo.
-    if (user.totp_enabled_at) return extras.startChallenge(req, res, user);
+    // Com a verificação em duas etapas ligada (ou obrigatória para quem administra), a senha certa ainda não entra:
+    // falta o código do aplicativo.
+    if (user.totp_enabled_at || extras.needsSetup(user)) return extras.startChallenge(req, res, user);
     sessions.login(res, user.id, req);
     res.redirect('/cotacoes');
   });
@@ -450,7 +460,7 @@ function createApp(db, config = {}) {
     limiter.reset(req.ip, r.user.email);
     if (!seatOk(r.user)) return res.redirect('/entrar');
     // O link de nova senha não pula a verificação em duas etapas.
-    if (r.user.totp_enabled_at) return res.redirect('/entrar?ok=senha');
+    if (r.user.totp_enabled_at || extras.needsSetup(r.user)) return res.redirect('/entrar?ok=senha');
     sessions.login(res, r.user.id, req);
     res.redirect('/cotacoes?ok=senha');
   });
@@ -2061,8 +2071,16 @@ function createApp(db, config = {}) {
   const extras = registerExtras(app, {
     hooks, db, cfg, send, v, repo, needLogin, needApprove, ownerOnly, adminOnly, loadQuote, notFound, forbidden, log, back, baseUrl, clean,
     mail, messages, sessions, limiter, accountInfo, createQuote, limitRedirect, addItems, seatOk, secretKey, logActivity, SEAT_MSG,
+    isAdmin, loginBody,
   });
   app.sendWeeklyDigests = (opts) => extras.sendWeeklyDigests(opts);
+
+  // Entrar com código de 6 números mandado por e-mail (vale 5 minutos), como no RG Notas.
+  registerAcesso(app, {
+    db, cfg, send, clean, validEmail, mail, messages, sessions, limiter, seatOk, SEAT_MSG, loginBody,
+    startChallenge: (req, res, user) => extras.startChallenge(req, res, user),
+    needsSetup: (user) => extras.needsSetup(user),
+  });
 
   // Ficha do fornecedor, agenda de entregas, orçamento por categoria, conversa da equipe, busca e exportar os dados.
   const gestao = registerGestao(app, {

@@ -1823,6 +1823,21 @@ const MIGRATIONS = [
   );
   CREATE INDEX idx_gear_deliveries_account ON gear_deliveries(account_id, given_on);
   `,
+  // 24: entrar com código mandado por e-mail e configurar a verificação em duas etapas no próprio login.
+  `
+  CREATE TABLE login_codes (
+    id INTEGER PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
+    code_hash TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_login_codes_user ON login_codes(user_id);
+  ALTER TABLE login_challenges ADD COLUMN setup_secret TEXT;
+  `,
 ];
 
 function openDb(file) {

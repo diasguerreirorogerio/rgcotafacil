@@ -215,9 +215,9 @@ function digestPreview({ lines, period, user, mailOn, saved }) {
 
 // ---------- Verificação em duas etapas ----------
 
-function securityPage({ user, pending = null, codes = null, left = null, error = null, saved = null }) {
+function securityPage({ user, pending = null, codes = null, left = null, error = null, saved = null, required = false }) {
   const head = html`<div class="top"><div><h1>Verificação em duas etapas</h1>
-    <p class="mute">Para entrar, além da senha, você digita o código de 6 números de um aplicativo autenticador do celular (Google Authenticator, Microsoft Authenticator, 2FAS ou outro).</p></div></div>
+    <p class="mute">Para entrar, além do código que chega por e-mail (ou da senha), você digita o código de 6 números de um aplicativo autenticador do celular (Google Authenticator, Microsoft Authenticator, 2FAS ou outro).</p></div></div>
     ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}${error ? errorBox(error) : ''}`;
   const codesBox = codes ? html`<div class="card"><h2>Seus códigos de recuperação</h2>
     <p>Guarde estes códigos num lugar seguro (anote num papel ou salve no gerenciador de senhas). Cada um entra uma vez, se você perder o celular.
@@ -235,10 +235,11 @@ function securityPage({ user, pending = null, codes = null, left = null, error =
           <button class="ghost" type="submit">Gerar</button></form>
         <p class="hint">Os códigos antigos param de valer.</p></div>
       <aside class="card"><h2>Desligar</h2>
-        <form method="post" action="/conta/seguranca/desligar" class="stackform">
-          <label>Sua senha<input type="password" name="password" autocomplete="current-password" required></label>
+        ${required
+    ? html`<p class="mute">Quem administra o Cota Fácil precisa manter a verificação em duas etapas ligada. Se trocar de celular, gere códigos de recuperação novos e use um deles para entrar e cadastrar o celular novo.</p>`
+    : html`<form method="post" action="/conta/seguranca/desligar" class="stackform">
           <label>Código do aplicativo (ou de recuperação)<input name="code" autocomplete="one-time-code" required></label>
-          <button class="ghost danger" type="submit">Desligar a verificação em duas etapas</button></form></aside></div>`;
+          <button class="ghost danger" type="submit">Desligar a verificação em duas etapas</button></form>`}</aside></div>`;
   }
   if (pending) {
     return html`${head}<div class="grid2"><div class="card"><h2>1. Cadastre a chave no aplicativo</h2>
@@ -259,7 +260,26 @@ function securityPage({ user, pending = null, codes = null, left = null, error =
     <p class="hint">Se perder o celular, você entra com um dos códigos de recuperação que aparecem ao ligar.</p></div>`;
 }
 
-function codePage({ token, error = null }) {
+// setup: { key, secret, url } quando a pessoa precisa cadastrar o aplicativo agora (quem administra, sem a verificação ligada).
+function codePage({ token, error = null, setup = null }) {
+  if (setup) {
+    return html`<div class="auth"><div class="card narrow">
+      <h1 class="h2">Ligue a verificação em duas etapas</h1>
+      <p class="mute">Quem administra o Cota Fácil precisa usar um aplicativo autenticador no celular (Google Authenticator, Microsoft Authenticator, 2FAS ou outro) para entrar.</p>
+      ${error ? errorBox(error) : ''}
+      <p>1. No aplicativo, escolha adicionar uma conta e digite esta chave (ou, no celular, toque no botão abaixo):</p>
+      <p class="key"><b>${setup.key}</b></p>
+      <div class="acts"><button class="sm ghost" type="button" data-copy="${setup.secret}">Copiar a chave</button>
+        <a class="btn sm ghost" href="${setup.url}">Abrir no aplicativo autenticador</a></div>
+      <p>2. Digite o código de 6 números que aparece no aplicativo:</p>
+      <form method="post" action="/entrar/codigo" class="stackform">
+        <input type="hidden" name="token" value="${token}">
+        <label>Código<input name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="7"></label>
+        <button class="pri wide" type="submit">Ligar e entrar</button>
+      </form>
+      <p class="hint">Você tem 10 minutos. <a href="/entrar">Voltar</a></p>
+    </div></div>`;
+  }
   return html`<div class="auth"><div class="card narrow">
     <h1 class="h2">Código de verificação</h1>
     <p class="mute">Abra o aplicativo autenticador e digite o código de 6 números do Cota Fácil.</p>
@@ -273,6 +293,40 @@ function codePage({ token, error = null }) {
   </div></div>`;
 }
 
+// Os códigos de recuperação, logo depois de ligar a verificação no próprio login.
+function loginCodesPage({ codes }) {
+  return html`<div class="auth"><div class="card narrow">
+    <h1 class="h2">Guarde seus códigos de recuperação</h1>
+    <p>A verificação em duas etapas está ligada. Se perder o celular, você entra com um destes códigos (cada um vale uma vez).
+      Anote num papel ou salve no gerenciador de senhas. <b>Eles não aparecem de novo.</b></p>
+    <pre class="codes">${codes.join('\n')}</pre>
+    <div class="acts"><button class="sm ghost" type="button" data-copy="${codes.join('\n')}">Copiar os códigos</button>
+      <button class="sm ghost" type="button" data-print>Imprimir</button></div>
+    <a class="btn pri wide" href="/cotacoes">Já guardei, continuar</a>
+  </div></div>`;
+}
+
+// Depois de pedir o código por e-mail. A tela é a mesma com ou sem conta para esse e-mail.
+function emailCodePage({ token, email, error = null, sent = null }) {
+  return html`<div class="auth"><div class="card narrow">
+    <h1 class="h2">Confira seu e-mail</h1>
+    <p class="mute">Se existe uma conta com <b>${email}</b>, mandamos para ela um código de 6 números. Ele vale 5 minutos.
+      Se não chegar, olhe também o spam.</p>
+    ${sent ? html`<p class="flash" role="status">${sent}</p>` : ''}${error ? errorBox(error) : ''}
+    <form method="post" action="/entrar/email/codigo" class="stackform">
+      <input type="hidden" name="token" value="${token}">
+      <input type="hidden" name="email" value="${email}">
+      <label>Código do e-mail<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" required autofocus maxlength="7"></label>
+      <button class="pri wide" type="submit">Entrar</button>
+    </form>
+    <form method="post" action="/entrar/email" class="inline">
+      <input type="hidden" name="email" value="${email}">
+      <input type="hidden" name="token" value="${token}">
+      <button class="sm ghost" type="submit">Mandar outro código</button></form>
+    <p class="hint"><a href="/entrar">Usar outro e-mail</a> · <a href="/entrar?senha=1">Entrar com senha</a></p>
+  </div></div>`;
+}
+
 function offlinePage() {
   return html`<div class="card empty"><h1 class="h2">Sem internet</h1>
     <p class="mute">O Cota Fácil precisa de internet para mostrar as cotações. Assim que a conexão voltar, toque em tentar de novo.</p>
@@ -280,5 +334,6 @@ function offlinePage() {
 }
 
 module.exports = {
-  restockPage, approvalsPage, payablesPage, portalPage, digestPreview, securityPage, codePage, offlinePage, brDay,
+  restockPage, approvalsPage, payablesPage, portalPage, digestPreview, securityPage, codePage, loginCodesPage, emailCodePage,
+  offlinePage, brDay,
 };
