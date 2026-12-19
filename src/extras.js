@@ -4,7 +4,7 @@
 // app no celular (PWA), resumo semanal e verificação em duas etapas.
 
 const crypto = require('node:crypto');
-const { verifyPassword, newToken } = require('./auth');
+const { newToken } = require('./auth');
 const { compare } = require('./core/comparison');
 const { listProducts } = require('./products');
 const { historyRows } = require('./history');
@@ -35,6 +35,7 @@ function registerExtras(app, ctx) {
   const {
     db, cfg, send, needLogin, needApprove, ownerOnly, adminOnly, loadQuote, notFound, forbidden, log, back, baseUrl, clean,
     mail, messages, sessions, limiter, createQuote, limitRedirect, addItems, seatOk, secretKey, logActivity, SEAT_MSG,
+    isAdmin, loginBody,
   } = ctx;
   const today = () => spDay(cfg.now());
   const storeNames = (user) => new Map(user.allStores.map((st) => [st.id, st.name]));
@@ -471,8 +472,12 @@ self.addEventListener('fetch', (e) => {
   const secretOf = (sealed) => {
     try { return open(sealed, secretKey).s || null; } catch { return null; }
   };
-  const securityRow = (id) => db.prepare('SELECT id, email, password_hash, totp_secret, totp_enabled_at, totp_last_step FROM users WHERE id = ?').get(id);
+  const securityRow = (id) => db.prepare('SELECT id, name, email, owner_id, totp_secret, totp_enabled_at, totp_last_step FROM users WHERE id = ?').get(id);
   const codesLeft = (id) => db.prepare('SELECT COUNT(*) AS c FROM recovery_codes WHERE user_id = ? AND used_at IS NULL').get(id).c;
+  // Quem administra precisa usar a verificação (ADMIN_2FA_REQUIRED, ligado por padrão no servidor), como no RG Notas.
+  const required = (user) => !!cfg.adminTwoFactorRequired && !!user && isAdmin(user);
+  // Entrou com o e-mail ou a senha certos, mas ainda não tem o aplicativo e precisa cadastrar agora.
+  const needsSetup = (user) => !user.totp_enabled_at && required(user);
   const newRecoveryCodes = (userId) => {
     const codes = totp.recoveryCodes(8);
     const ins = db.prepare('INSERT INTO recovery_codes (user_id, code_hash) VALUES (?, ?)');
@@ -481,6 +486,15 @@ self.addEventListener('fetch', (e) => {
       for (const c of codes) ins.run(userId, sha(totp.normalizeRecovery(c)));
     })();
     return codes;
+  };
+  // Aviso por e-mail de cada mudança na verificação. Sem e-mail configurado, não manda; uma falha não atrapalha a mudança.
+  const notify2fa = (userId, change, left = null) => {
+    if (!mail.enabled()) return Promise.resolve();
+    const u = db.prepare('SELECT name, email FROM users WHERE id = ?').get(userId);
+    if (!u) return Promise.resolve();
+    const link = cfg.publicUrl ? `${cfg.publicUrl}/conta/seguranca` : '';
+    return mail.send({ to: u.email, ...messages.twoFactor({ name: u.name, change, link, left }) })
+      .catch((err) => console.error('Aviso da verificação em duas etapas não enviado:', err.message));
   };
   // Confere o código do aplicativo (sem repetir um já usado) ou, se allowRecovery, um código de recuperação.
   // Devolve 'totp', 'recuperacao' ou null.
@@ -498,7 +512,9 @@ self.addEventListener('fetch', (e) => {
     if (norm.length !== 10) return null;
     const used = db.prepare("UPDATE recovery_codes SET used_at = datetime('now') WHERE user_id = ? AND code_hash = ? AND used_at IS NULL")
       .run(row.id, sha(norm));
-    return used.changes ? 'recuperacao' : null;
+    if (!used.changes) return null;
+    notify2fa(row.id, 'recuperacao', codesLeft(row.id));
+    return 'recuperacao';
   };
   const disable2fa = (userId) => db.transaction(() => {
     db.prepare("UPDATE users SET totp_secret = '', totp_enabled_at = NULL, totp_last_step = 0 WHERE id = ?").run(userId);
@@ -522,7 +538,7 @@ self.addEventListener('fetch', (e) => {
       title: 'Verificação em duas etapas', user: req.user,
       body: views.securityPage({
         user: { ...req.user, totp_enabled_at: row.totp_enabled_at }, pending, left: row.totp_enabled_at ? codesLeft(row.id) : null,
-        saved: SEC_OK[req.query.ok] || null, ...extra,
+        saved: SEC_OK[req.query.ok] || null, required: required(req.user), ...extra,
       }),
     }, status);
   };
@@ -552,6 +568,7 @@ self.addEventListener('fetch', (e) => {
     db.prepare('UPDATE users SET totp_enabled_at = ? WHERE id = ?').run(toSqlUtc(cfg.now()), row.id);
     const codes = newRecoveryCodes(row.id);
     logActivity(db, { user: req.user, accountId: req.user.account_id, storeId: null, action: 'duas_etapas_ligada' });
+    notify2fa(row.id, 'ligada');
     securityPage(req, res, { codes, saved: SEC_OK.ligada });
   });
 
@@ -559,65 +576,101 @@ self.addEventListener('fetch', (e) => {
     const row = securityRow(req.user.id);
     if (!row.totp_enabled_at) return res.redirect('/conta/seguranca');
     if (checkSecond(row, req.body.code) !== 'totp') return securityPage(req, res, { error: 'O código do aplicativo não confere.' }, 400);
-    securityPage(req, res, { codes: newRecoveryCodes(row.id), saved: 'Códigos novos gerados. Os antigos não valem mais.' });
+    const codes = newRecoveryCodes(row.id);
+    notify2fa(row.id, 'codigos');
+    securityPage(req, res, { codes, saved: 'Códigos novos gerados. Os antigos não valem mais.' });
   });
 
+  // Desligar pede o código do aplicativo (ou um de recuperação), como no RG Notas. Quem administra não desliga.
   app.post('/conta/seguranca/desligar', needLogin, (req, res) => {
     const row = securityRow(req.user.id);
     if (!row.totp_enabled_at) return res.redirect('/conta/seguranca');
-    if (!verifyPassword(String(req.body.password || ''), row.password_hash)) return securityPage(req, res, { error: 'A senha não confere.' }, 400);
+    if (required(req.user)) return securityPage(req, res, { error: 'Quem administra o Cota Fácil precisa manter a verificação em duas etapas ligada.' }, 403);
     if (!checkSecond(row, req.body.code, { allowRecovery: true })) return securityPage(req, res, { error: 'O código não confere.' }, 400);
     disable2fa(row.id);
     logActivity(db, { user: req.user, accountId: req.user.account_id, storeId: null, action: 'duas_etapas_desligada' });
+    notify2fa(row.id, 'desligada');
     res.redirect('/conta/seguranca?ok=desligada');
   });
 
-  // Depois da senha certa: guarda um desafio de 10 minutos e pede o código.
+  // Depois do código do e-mail (ou da senha) certo: guarda um desafio de 10 minutos e pede o código do aplicativo.
+  // Quem precisa ligar a verificação e ainda não ligou cadastra o aplicativo nesta mesma tela.
+  const setupView = (sealed, email) => {
+    const secret = sealed && secretOf(sealed);
+    return secret ? { secret, key: totp.groupKey(secret), url: totp.otpauthUrl({ secret, account: email }) } : null;
+  };
   const startChallenge = (req, res, user) => {
     const token = newToken(24);
     const now = cfg.now().getTime();
+    const sealed = user.totp_enabled_at ? null : seal({ s: totp.newSecret() }, secretKey);
     db.prepare('DELETE FROM login_challenges WHERE expires_at < ? OR user_id = ?').run(now, user.id);
-    db.prepare('INSERT INTO login_challenges (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(sha(token), user.id, now + 10 * 60 * 1000);
+    db.prepare('INSERT INTO login_challenges (token_hash, user_id, expires_at, setup_secret) VALUES (?, ?, ?, ?)')
+      .run(sha(token), user.id, now + 10 * 60 * 1000, sealed);
     res.set('Cache-Control', 'no-store');
-    send(res, { title: 'Código de verificação', body: views.codePage({ token }) });
+    const email = user.email || (db.prepare('SELECT email FROM users WHERE id = ?').get(user.id) || {}).email;
+    send(res, { title: 'Código de verificação', body: views.codePage({ token, setup: setupView(sealed, email) }) });
   };
 
   app.post('/entrar/codigo', (req, res) => {
     const token = String(req.body.token || '').slice(0, 100);
     const ch = token ? db.prepare('SELECT * FROM login_challenges WHERE token_hash = ? AND expires_at > ?').get(sha(token), cfg.now().getTime()) : null;
-    const again = (msg, status) => send(res, { title: 'Código de verificação', body: views.codePage({ token, error: msg }) }, status);
-    if (!ch) {
-      return send(res, { title: 'Entrar', body: ctx.v.authPage({ mode: 'entrar', error: 'O tempo para digitar o código acabou. Entre de novo com a senha.', allowSignup: cfg.allowSignup }) }, 400);
-    }
+    const login = (error, status) => send(res, { title: 'Entrar', body: loginBody({ error }) }, status);
+    if (!ch) return login('O tempo para digitar o código acabou. Entre de novo.', 400);
+    const row = db.prepare('SELECT id, name, email, owner_id, totp_secret, totp_enabled_at, totp_last_step FROM users WHERE id = ?').get(ch.user_id);
+    const setup = row && !row.totp_enabled_at ? setupView(ch.setup_secret, row.email) : null;
+    const again = (msg, status) => {
+      res.set('Cache-Control', 'no-store');
+      send(res, { title: 'Código de verificação', body: views.codePage({ token, error: msg, setup }) }, status);
+    };
     const key = `codigo:${ch.user_id}`;
     if (limiter.blocked(req.ip, key) || ch.attempts >= 5) {
       db.prepare('DELETE FROM login_challenges WHERE id = ?').run(ch.id);
-      return send(res, { title: 'Entrar', body: ctx.v.authPage({ mode: 'entrar', error: 'Muitas tentativas. Espere alguns minutos e entre de novo com a senha.', allowSignup: cfg.allowSignup }) }, 429);
+      return login('Muitas tentativas. Espere alguns minutos e entre de novo.', 429);
     }
-    const row = db.prepare('SELECT id, owner_id, password_hash, totp_secret, totp_enabled_at, totp_last_step FROM users WHERE id = ?').get(ch.user_id);
-    if (!row || !row.totp_enabled_at) {
+    if (!row || (!row.totp_enabled_at && !(setup && needsSetup(row)))) {
       db.prepare('DELETE FROM login_challenges WHERE id = ?').run(ch.id);
       return res.redirect('/entrar');
     }
-    const how = checkSecond(row, req.body.code, { allowRecovery: true });
-    if (!how) {
+    const wrong = (msg) => {
       db.prepare('UPDATE login_challenges SET attempts = attempts + 1 WHERE id = ?').run(ch.id);
       limiter.fail(req.ip, key);
-      return again('O código não confere. Digite o código que aparece agora no aplicativo.', 401);
+      return again(msg, 401);
+    };
+    let how;
+    let codes = null;
+    if (row.totp_enabled_at) {
+      how = checkSecond(row, req.body.code, { allowRecovery: true });
+      if (!how) return wrong('O código não confere. Digite o código que aparece agora no aplicativo.');
+    } else {
+      // Cadastro do aplicativo no próprio login: o primeiro código certo liga a verificação.
+      const step = totp.verify(setup.secret, req.body.code, { now: cfg.now(), lastStep: 0 });
+      if (step == null) return wrong('O código não confere. Confira se o relógio do celular está certo e digite o código que aparece agora.');
+      db.prepare('UPDATE users SET totp_secret = ?, totp_enabled_at = ?, totp_last_step = ? WHERE id = ?')
+        .run(ch.setup_secret, toSqlUtc(cfg.now()), step, row.id);
+      codes = newRecoveryCodes(row.id);
+      how = 'totp';
     }
     db.prepare('DELETE FROM login_challenges WHERE id = ?').run(ch.id);
-    if (!seatOk(row)) return send(res, { title: 'Entrar', body: ctx.v.authPage({ mode: 'entrar', error: SEAT_MSG, allowSignup: cfg.allowSignup }) }, 403);
+    if (!seatOk(row)) return login(SEAT_MSG, 403);
     limiter.reset(req.ip, key);
     sessions.login(res, row.id, req);
+    if (codes) {
+      logActivity(db, { user: row, accountId: row.owner_id || row.id, storeId: null, action: 'duas_etapas_ligada' });
+      notify2fa(row.id, 'ligada');
+      res.set('Cache-Control', 'no-store');
+      return send(res, { title: 'Códigos de recuperação', body: views.loginCodesPage({ codes }) });
+    }
     res.redirect(how === 'recuperacao' ? '/conta/seguranca?ok=recuperacao' : '/cotacoes');
   });
 
   // Quem perdeu o celular: o dono desliga para alguém da equipe, e quem administra desliga para o dono de uma loja.
+  // Quem administra e perdeu tudo desliga a própria no servidor: npm run duas-etapas -- email.
   app.post('/equipe/:uid/duas-etapas', needLogin, ownerOnly, (req, res) => {
     const m = db.prepare('SELECT id, name FROM users WHERE id = ? AND owner_id = ?').get(Number(req.params.uid), req.user.id);
     if (!m) return notFound(req, res);
     disable2fa(m.id);
     logActivity(db, { user: req.user, accountId: req.user.account_id, storeId: null, action: 'duas_etapas_desligada', detail: m.name });
+    notify2fa(m.id, 'zerada');
     res.redirect('/equipe?ok=1');
   });
 
@@ -625,13 +678,14 @@ self.addEventListener('fetch', (e) => {
     const u = db.prepare('SELECT id FROM users WHERE id = ? AND owner_id IS NULL').get(Number(req.params.id));
     if (!u) return notFound(req, res);
     disable2fa(u.id);
+    notify2fa(u.id, 'zerada');
     res.redirect('/admin/lojas?ok=duas_etapas');
   });
 
   return {
     restockCount: (user) => restockFor(user).length,
     approvalCount: (user) => approvalRows(user).length,
-    notifyApprovers, startChallenge, sendWeeklyDigests,
+    notifyApprovers, startChallenge, needsSetup, sendWeeklyDigests,
   };
 }
 

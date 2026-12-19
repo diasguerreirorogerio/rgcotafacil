@@ -6,10 +6,13 @@ pronto para mandar no WhatsApp ou imprimir.
 
 ## O que o sistema faz
 
-- **Conta do lojista:** cadastro e login com e-mail e senha. Com o envio de e-mail ligado, a conta nova
-  confirma o e-mail por um link antes de começar (dá para corrigir o endereço e pedir o link de novo), e
-  **Esqueci minha senha** manda um link que vale 1 hora para criar uma senha nova. Criar a senha nova
-  desconecta os outros aparelhos.
+- **Conta do lojista:** cadastro com e-mail e senha. Com o envio de e-mail ligado, o login é como no RG Notas:
+  a pessoa digita o e-mail e entra com um **código de 6 números** que chega por e-mail (vale 5 minutos, aceita
+  5 tentativas, outro só depois de 1 minuto; no banco fica só o hash). O código também confirma o e-mail.
+  A senha continua valendo em **Entrar com senha**, para ninguém ficar sem entrar se o e-mail falhar; sem e-mail
+  configurado, a tela de entrar é só com senha. A conta nova confirma o e-mail por um link antes de começar
+  (dá para corrigir o endereço e pedir o link de novo), e **Esqueci minha senha** manda um link que vale 1 hora
+  para criar uma senha nova. Criar a senha nova desconecta os outros aparelhos.
 - **Lista de compras:** produto, quantidade e unidade. Dá para editar e remover itens, colar uma lista
   inteira (do bloco de notas, do WhatsApp ou de uma planilha, um produto por linha, como "20 pacotes de café")
   e marcar produtos da lista da loja.
@@ -118,9 +121,14 @@ pronto para mandar no WhatsApp ou imprimir.
 - **Resumo semanal:** toda segunda de manhã, dono e aprovadores recebem por e-mail o resumo da semana (compras, economia,
   cotações abertas, entregas e contas). Só com o envio de e-mail configurado, só quando há o que contar, e cada pessoa
   desliga em Conta > Resumo semanal, onde também vê como fica.
-- **Verificação em duas etapas:** opcional para cada pessoa, em Conta. Usa um aplicativo autenticador (código de 6 números)
-  e dá 8 códigos de recuperação. Quem perde o celular entra com um código de recuperação; o dono desliga para alguém da
-  equipe e quem administra desliga para o dono de uma loja. O segredo fica cifrado no banco.
+- **Verificação em duas etapas:** opcional para cada pessoa, em Conta, e obrigatória para quem administra (como no
+  RG Notas; `ADMIN_2FA_REQUIRED=false` desliga). Usa um aplicativo autenticador (código de 6 números) e vem depois do
+  código do e-mail ou da senha. Quem administra e ainda não usa cadastra o aplicativo no próprio login e recebe ali os
+  códigos de recuperação. Dá 8 códigos de recuperação; desligar pede o código do aplicativo (ou um de recuperação).
+  Cada mudança (ligar, desligar, códigos novos, entrada com código de recuperação) avisa por e-mail. Quem perde o
+  celular entra com um código de recuperação; o dono desliga para alguém da equipe, quem administra desliga para o
+  dono de uma loja, e no servidor `npm run duas-etapas -- email desligar` desliga para qualquer conta (por exemplo,
+  quem administra e perdeu o celular e os códigos). O segredo fica cifrado no banco.
 
 ### Fornecedores, entregas e organização
 
@@ -452,7 +460,7 @@ pronto para mandar no WhatsApp ou imprimir.
   de quem nunca comprou.
 
 O sistema não manda mensagens para fornecedores. O WhatsApp abre com o texto pronto e quem manda é o lojista.
-Os únicos e-mails que o sistema manda são o link de confirmação de e-mail, o de nova senha, o aviso de resposta
+Os únicos e-mails que o sistema manda são o código para entrar, os avisos da verificação em duas etapas, o link de confirmação de e-mail, o de nova senha, o aviso de resposta
 de fornecedor, o aviso de pedido de aprovação, o resumo semanal e o aviso de contas a vencer (para quem deixou ligado), e só depois que o envio
 de e-mail é configurado (veja abaixo).
 
@@ -528,10 +536,11 @@ O que for salvo na tela vale mais que o `.env`. Para voltar a usar o `.env`, use
 
 ### Envio de e-mail
 
-Sem e-mail configurado, o sistema funciona como antes: o cadastro entra direto, ninguém precisa confirmar
-o e-mail, e quem esqueceu a senha pede para a administração gerar o link em **Admin > Lojas**.
+Sem e-mail configurado, o sistema funciona como antes: o login é com senha, o cadastro entra direto, ninguém
+precisa confirmar o e-mail, e quem esqueceu a senha pede para a administração gerar o link em **Admin > Lojas**.
 
-Com o e-mail ligado (pela tela ou pelas variáveis `SMTP_`), as contas novas passam a confirmar o e-mail e
+Com o e-mail ligado (pela tela ou pelas variáveis `SMTP_`), a tela de entrar passa a mandar o código por e-mail
+(a senha continua em **Entrar com senha**), as contas novas passam a confirmar o e-mail e
 **Esqueci minha senha** passa a mandar o link. Contas que já existiam, pessoas da equipe e quem administra
 não precisam confirmar. Para usar um Gmail, ative a verificação em duas etapas na conta Google, crie uma
 "senha de app" e use `smtp.gmail.com`, porta 465, SSL, o próprio Gmail como usuário e a senha de app.
@@ -553,8 +562,9 @@ Todas as opções estão em `.env.example`. As principais:
 | `FREE_STORES`, `PRO_STORES` | Quantas lojas cada plano permite (padrão 1 no Grátis e 3 no Pro) |
 | `BILLING_PROVIDER` | `efi` para cobrar por Pix na Efí; `nenhum` (padrão) deixa o botão de assinar avisando que não está ligado |
 | `ADMIN_EMAILS` | Quem entra na área de administração (vazio: o primeiro dono de conta) |
+| `ADMIN_2FA_REQUIRED` | `false` deixa quem administra entrar sem a verificação em duas etapas (padrão: obrigatória) |
 | `CONFIG_SECRET` | Chave para cifrar as credenciais salvas pela tela (vazio: arquivo `.chave-config` ao lado do banco) |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Envio de e-mail (confirmação e nova senha). Vazio: sem e-mail |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Envio de e-mail (código para entrar, confirmação e nova senha). Vazio: sem e-mail |
 
 Planos, cobrança e e-mail também se configuram pela área de administração, e o que for salvo lá vale mais que o `.env`.
 
@@ -649,6 +659,7 @@ src/
   app.js        rotas
   db.js         banco e migrações
   auth.js       senha, sessão e limite de tentativas de login
+  acesso.js     entrar com código mandado por e-mail
   repo.js       leitura de uma cotação
   history.js    grava e lê o histórico de preços
   products.js   lista de produtos de cada loja

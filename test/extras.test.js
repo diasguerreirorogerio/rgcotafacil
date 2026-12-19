@@ -482,11 +482,11 @@ test('verificação em duas etapas: ligar com o código, entrar com código ou r
     r = await b4('/entrar/codigo', { method: 'POST', form: { token, code: totp.codeAt(secret, clock) } });
     assert.match(r.text, /O tempo para digitar o código acabou/);
 
-    // Desligar pede senha e código.
+    // Desligar pede o código do aplicativo (ou um de recuperação), como no RG Notas.
     tick();
-    r = await b('/conta/seguranca/desligar', { method: 'POST', form: { password: 'errada', code: totp.codeAt(secret, clock) } });
+    r = await b('/conta/seguranca/desligar', { method: 'POST', form: { code: '000000' } });
     assert.equal(r.status, 400);
-    r = await b('/conta/seguranca/desligar', { method: 'POST', form: { password: 'senha-forte-1', code: totp.codeAt(secret, clock) } });
+    r = await b('/conta/seguranca/desligar', { method: 'POST', form: { code: totp.codeAt(secret, clock) } });
     assert.equal(r.location, '/conta/seguranca?ok=desligada');
     assert.equal(row().totp_enabled_at, null);
     assert.equal(row().totp_secret, '');

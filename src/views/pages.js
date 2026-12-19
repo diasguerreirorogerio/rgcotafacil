@@ -36,8 +36,28 @@ function authPitch(signup) {
   </div>`;
 }
 
-function authPage({ mode, error, values = {}, allowSignup }) {
+/**
+ * emailCode: tela de entrar pedindo só o e-mail, para receber o código (com o envio de e-mail ligado).
+ * mailOn: o envio de e-mail está ligado (mostra o link para trocar entre código e senha).
+ */
+function authPage({ mode, error, values = {}, allowSignup, emailCode = false, mailOn = false }) {
   const signup = mode === 'cadastro';
+  const signupLink = signup
+    ? html`<p class="hint">Já tem conta? <a href="/entrar">Entrar</a></p>`
+    : allowSignup ? html`<p class="hint">Ainda não tem conta? <a href="/cadastro">Criar conta</a></p>` : '';
+  if (!signup && emailCode) {
+    return html`<div class="authwrap">${authPitch(false)}<div class="auth card">
+      <h1>Entrar</h1>
+      <p class="mute">Digite seu e-mail. Mandamos um código de 6 números para você entrar.</p>
+      ${error ? html`<p class="error" role="alert">${error}</p>` : ''}
+      <form method="post" action="/entrar/email" class="stackform">
+        <label>E-mail<input name="email" type="email" required maxlength="120" value="${values.email || ''}" autocomplete="email" autofocus></label>
+        <button class="pri" type="submit">Receber código por e-mail</button>
+      </form>
+      <p class="hint"><a href="/entrar?senha=1">Entrar com senha</a></p>
+      ${signupLink}
+    </div></div>`;
+  }
   return html`<div class="authwrap">${authPitch(signup)}<div class="auth card">
     <h1>${signup ? 'Criar conta' : 'Entrar'}</h1>
     <p class="mute">${signup
@@ -53,10 +73,8 @@ function authPage({ mode, error, values = {}, allowSignup }) {
       ${signup ? html`<p class="hint">Pelo menos 8 caracteres.</p>` : ''}
       <button class="pri" type="submit">${signup ? 'Criar conta' : 'Entrar'}</button>
     </form>
-    ${signup ? '' : html`<p class="hint"><a href="/esqueci-senha">Esqueci minha senha</a></p>`}
-    ${signup
-      ? html`<p class="hint">Já tem conta? <a href="/entrar">Entrar</a></p>`
-      : allowSignup ? html`<p class="hint">Ainda não tem conta? <a href="/cadastro">Criar conta</a></p>` : ''}
+    ${signup ? '' : html`<p class="hint"><a href="/esqueci-senha">Esqueci minha senha</a>${mailOn ? html` · <a href="/entrar">Entrar com código por e-mail</a>` : ''}</p>`}
+    ${signupLink}
   </div></div>`;
 }
 

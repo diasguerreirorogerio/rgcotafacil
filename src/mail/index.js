@@ -1,6 +1,6 @@
 'use strict';
 
-// Quem manda os e-mails do sistema (nova senha, confirmação de e-mail e teste).
+// Quem manda os e-mails do sistema (código para entrar, nova senha, confirmação de e-mail, avisos e teste).
 
 const { sendMail } = require('./smtp');
 
@@ -29,6 +29,27 @@ const messages = {
       + `Para criar a nova senha, abra este link em até 1 hora:\n${link}\n\n`
       + `Se não foi você que pediu, ignore este e-mail. Sua senha continua a mesma.${SIGN}`,
   }),
+  loginCode: ({ name, code, minutes }) => ({
+    subject: `Seu código para entrar no Cota Fácil: ${code}`,
+    text: `Olá, ${name}!\n\nSeu código para entrar no Cota Fácil é:\n\n${code}\n\n`
+      + `Ele vale ${minutes} minutos e só pode ser usado uma vez. Não passe este código para ninguém: `
+      + `a equipe do Cota Fácil nunca pede.\n\nSe não foi você que pediu, ignore este e-mail. Ninguém entra sem o código.${SIGN}`,
+  }),
+  // change: 'ligada', 'desligada', 'codigos', 'recuperacao' ou 'zerada' (desligada pelo dono da conta ou pela administração).
+  twoFactor: ({ name, change, link, left = null }) => {
+    const what = {
+      ligada: 'A verificação em duas etapas foi ligada na sua conta.',
+      desligada: 'A verificação em duas etapas foi desligada na sua conta.',
+      codigos: 'Foram gerados códigos de recuperação novos para a sua conta. Os antigos não valem mais.',
+      recuperacao: `Alguém entrou na sua conta com um código de recuperação.${left != null ? ` Restam ${left === 1 ? '1 código' : `${left} códigos`}.` : ''}`,
+      zerada: 'A verificação em duas etapas da sua conta foi desligada pelo dono da conta ou pela administração do Cota Fácil.',
+    }[change];
+    return {
+      subject: 'Mudança na verificação em duas etapas do Cota Fácil',
+      text: `Olá, ${name}!\n\n${what}\n\n${link ? `Confira em:\n${link}\n\n` : ''}`
+        + `Se não foi você, troque a senha e ligue a verificação de novo em Conta, no Cota Fácil.${SIGN}`,
+    };
+  },
   confirm: ({ name, shop, link }) => ({
     subject: 'Confirme seu e-mail no Cota Fácil',
     text: `Olá, ${name}!\n\nPara confirmar o e-mail da conta da ${shop} no Cota Fácil, abra este link:\n${link}\n\n`
