@@ -470,6 +470,32 @@ function registerGestao(app, ctx) {
         fechamentos: all(`SELECT store_id, month, person, salary_cents, commission_cents, tips_cents, advances_cents, extra_cents, net_cents, extra_note, launched, created_by, created_at
           FROM staff_pay_closings WHERE account_id = ? ORDER BY month, person`, acc),
       },
+      doacoes: all(`SELECT store_id, institution, name, unit, qty, unit_cents, reason, donated_on, note, created_by FROM donations
+        WHERE account_id = ? ORDER BY donated_on, id`, acc),
+      verbas_de_fornecedor: all(`SELECT id, store_id, supplier_name, kind, form, promised_cents, agreed_on, due_on, contact, note, canceled_at, created_by
+        FROM supplier_funds WHERE account_id = ? ORDER BY agreed_on, id`, acc)
+        .map((f) => ({ ...f, recebimentos: all('SELECT amount_cents, received_on, note, created_by FROM supplier_fund_receipts WHERE fund_id = ? ORDER BY id', f.id) })),
+      rendimento: all(`SELECT store_id, name, unit, bought_qty, bought_cents, usable_qty, byproduct_cents, tested_on, note, created_by FROM yield_tests
+        WHERE account_id = ? ORDER BY tested_on, id`, acc),
+      transferencias_entre_lojas: all(`SELECT id, from_store_id, to_store_id, status, sent_on, received_on, note, created_by, received_by FROM store_transfers
+        WHERE account_id = ? ORDER BY sent_on, id`, acc)
+        .map((t) => ({ ...t, itens: all('SELECT name, unit, qty, unit_cents, received_qty FROM store_transfer_items WHERE transfer_id = ? ORDER BY id', t.id) })),
+      faturamento: {
+        empresa: all('SELECT regime, anexo, opened_month FROM simples_settings WHERE account_id = ?', acc)[0] || null,
+        meses: all('SELECT month, amount_cents, updated_by FROM revenue_months WHERE account_id = ? ORDER BY month', acc),
+      },
+      provisoes: {
+        contratacoes: all('SELECT person, hired_on FROM staff_hires WHERE account_id = ? ORDER BY person', acc),
+        guardado: all('SELECT deposited_on, amount_cents, note, created_by FROM provision_deposits WHERE account_id = ? ORDER BY deposited_on, id', acc),
+      },
+      banco_de_horas: all('SELECT store_id, person, day, kind, minutes, note, created_by FROM hour_bank WHERE account_id = ? ORDER BY day, id', acc),
+      relogios_de_luz: all('SELECT id, store_id, name, tariff, archived_at FROM energy_meters WHERE account_id = ? ORDER BY id', acc)
+        .map((m) => ({ ...m, leituras: all('SELECT day, reading, created_by FROM energy_readings WHERE meter_id = ? ORDER BY day', m.id) })),
+      seguros: all(`SELECT id, store_id, insurer, kind, policy_number, coverage_cents, premium_cents, installments, starts_on, ends_on, broker, broker_phone, note,
+        archived_at, renewed_from, created_by FROM insurance_policies WHERE account_id = ? ORDER BY starts_on, id`, acc)
+        .map((p) => ({ ...p, sinistros: all('SELECT happened_on, description, claimed_cents, status, paid_cents, closed_on, created_by FROM insurance_claims WHERE policy_id = ? ORDER BY id', p.id) })),
+      chaves: all('SELECT id, store_id, label, copies, note, archived_at FROM store_keys WHERE account_id = ? ORDER BY id', acc)
+        .map((k) => ({ ...k, entregas: all('SELECT person, given_on, returned_on, note, created_by, returned_by FROM key_holders WHERE key_id = ? ORDER BY id', k.id) })),
       atividade: all('SELECT created_at, user_name, store_id, quote_id, action, detail FROM activity WHERE account_id = ? ORDER BY id DESC LIMIT 5000', acc),
     };
     logActivity(db, { user: req.user, accountId: acc, storeId: null, action: 'dados_exportados' });
