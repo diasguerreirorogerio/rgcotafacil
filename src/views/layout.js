@@ -93,8 +93,11 @@ function page({ title, user, body, flash, bare = false, path: current = '' }) {
     </div>` : bare ? '' : html`<div class="toolbar"><a class="small" href="/entrar">Entrar</a></div>`}
   </div>
   ${showNav ? html`<nav class="mainnav wrap" aria-label="Menu">
-    ${NAV.map(([key, href, label]) => link(key, href, label))}
+    ${NAV.filter(([key]) => !(user.menu && user.menu.hidden.includes(key)) || on === key).map(([key, href, label]) => link(key, href, label))}
   </nav>` : ''}
+  ${showNav && user.menu && user.menu.shortcuts.length ? html`<nav class="shortcuts wrap" aria-label="Atalhos">
+    ${user.menu.shortcuts.map((sc) => html`<a href="${sc.href}"${String(current).split('?')[0] === sc.href ? html` aria-current="page"` : ''}>${sc.label}</a>`)}
+    <a class="edit" href="/conta/menu" aria-label="Mudar os atalhos">Mudar</a></nav>` : ''}
 </header>
 <main class="wrap">
 ${readOnly ? html`<p class="hint ro-note">Seu acesso é só de leitura.</p>` : ''}

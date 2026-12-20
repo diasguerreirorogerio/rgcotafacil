@@ -121,7 +121,7 @@ function lotRow(l, { today, canEdit }) {
   const late = l.expires_on < today;
   return html`<div class="sup pay${late ? ' late' : ''}" id="lote-${l.id}">
     <div class="t"><div><b>${l.name}</b> <span class="mute small">${formatQty(l.qty, l.unit)}</span>
-      <div class="mute small">${l.supplier ? `de ${l.supplier} · ` : ''}${l.note ? `${l.note} · ` : ''}anotado por ${l.created_by || 'alguém da equipe'}</div></div>
+      <div class="mute small">${l.supplier ? `de ${l.supplier} · ` : ''}${l.lot_code ? `lote ${l.lot_code} · ` : ''}${l.note ? `${l.note} · ` : ''}anotado por ${l.created_by || 'alguém da equipe'}</div></div>
       <div class="r"><b>${brDay(l.expires_on)}</b><br><span class="small${late ? ' up' : ''}">${leftText(l, today)}</span></div></div>
     ${canEdit ? html`<div class="acts">
       <form method="post" action="/validades/${l.id}/acabou"><button class="sm ghost" type="submit">Acabou (vendido ou usado)</button></form>
@@ -130,6 +130,10 @@ function lotRow(l, { today, canEdit }) {
           <label>Quantidade perdida (${l.unit})<input name="qty" inputmode="decimal" value="${formatQtyNumber(l.qty)}" aria-label="Quantidade perdida de ${l.name}"></label>
           <button class="sm" type="submit">Lançar em Perdas</button></form>
         <p class="hint">Entra em Perdas e quebras como vencido, com o último preço pago, e sai do estoque.</p></details>
+      <details><summary>${l.lot_code ? 'Mudar o lote' : 'Anotar o lote'}</summary>
+        <form method="post" action="/recall/lotes/${l.id}" class="inline"><input type="hidden" name="back" value="validades">
+          <label>Lote<input name="lot_code" maxlength="40" value="${l.lot_code || ''}" aria-label="Lote de ${l.name}"></label>
+          <button class="sm" type="submit">Salvar</button></form></details>
       <form method="post" action="/validades/${l.id}/apagar" data-confirm="Apagar esta validade?"><button class="sm ghost danger" type="submit">Apagar</button></form>
     </div>` : ''}
   </div>`;
@@ -169,7 +173,8 @@ function lotsPage({ groups, closed, today, canEdit, products, saved = null, erro
             <label>Quantidade<input name="qty" inputmode="decimal" required value="${values.qty || ''}"></label>
             <label>Validade<input type="date" name="expires_on" required value="${values.expires_on || ''}"></label>
           </div>
-          <label>Observação (opcional)<input name="note" maxlength="200" value="${values.note || ''}" placeholder="Ex.: lote 2231, prateleira de trás"></label>
+          <label>Lote (opcional)<input name="lot_code" maxlength="40" value="${values.lot_code || ''}" placeholder="Ex.: L2231"></label>
+          <label>Observação (opcional)<input name="note" maxlength="200" value="${values.note || ''}" placeholder="Ex.: prateleira de trás"></label>
           <button class="pri" type="submit">Anotar</button>
         </form>` : html`<p class="mute">Os produtos entram em <a href="/produtos">Produtos</a> quando você monta uma cotação ou importa uma planilha.</p>`}`
         : html`<p class="mute">Seu acesso é só de leitura.</p>`}
@@ -192,10 +197,12 @@ function orderExtra({ quote, order, lots, missing, requote, canEdit, today }) {
         return html`<div class="ckrow"><span class="nm"><b>${l.name}</b> <span class="mute small">${formatQty(l.qty_received ?? l.qty, l.unit)}</span>
           ${lot ? html`<br><span class="small${lot.expires_on < today ? ' up' : ''}">${leftText(lot, today)}</span>` : ''}</span>
           <label>Validade<input type="date" name="validade[l${l.id}]" value="${lot ? lot.expires_on : ''}" aria-label="Validade de ${l.name}"${dis}></label>
-          <label>Quantidade<input name="qtd[l${l.id}]" inputmode="decimal" value="${lot ? formatQtyNumber(lot.qty) : ''}" placeholder="${formatQtyNumber(l.qty_received ?? l.qty)}" aria-label="Quantidade com essa validade de ${l.name}"${dis}></label></div>`;
+          <label>Quantidade<input name="qtd[l${l.id}]" inputmode="decimal" value="${lot ? formatQtyNumber(lot.qty) : ''}" placeholder="${formatQtyNumber(l.qty_received ?? l.qty)}" aria-label="Quantidade com essa validade de ${l.name}"${dis}></label>
+          <label>Lote<input name="lote[l${l.id}]" maxlength="40" value="${lot ? lot.lot_code || '' : ''}" placeholder="opcional" aria-label="Lote de ${l.name}"${dis}></label></div>`;
       })}
       ${canEdit ? html`<button class="ghost" type="submit">Salvar validades</button>` : ''}
-      <p class="hint">Só dos perecíveis. Sem quantidade, vale o que chegou. Apagar a data tira a validade. Tudo aparece em <a href="/validades">Validades</a>.</p>
+      <p class="hint">Só dos perecíveis. Sem quantidade, vale o que chegou. Apagar a data tira a validade. Tudo aparece em <a href="/validades">Validades</a>.
+        O lote (impresso na embalagem) serve para achar o produto se houver <a href="/recall">recall</a>.</p>
     </form></details>` : '';
   let missBox = '';
   if (order.status === 'conferido' && missing.length) {

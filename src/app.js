@@ -41,6 +41,7 @@ const { registerAtendimento } = require('./atendimento');
 const { registerBastidores } = require('./bastidores');
 const { registerExpediente } = require('./expediente');
 const { registerEscritorio } = require('./escritorio');
+const { registerCentral } = require('./central');
 const { parseBonus } = require('./core/bonus');
 const opViews = require('./views/operacao');
 const { html } = require('./views/html');
@@ -78,6 +79,8 @@ function createApp(db, config = {}) {
     pixCheckMs: config.pixCheckMs ?? 10000,
     // Quem administra precisa da verificação em duas etapas para entrar (no servidor vem ligado; ADMIN_2FA_REQUIRED=false desliga).
     adminTwoFactorRequired: config.adminTwoFactorRequired ?? false,
+    // Envio dos avisos no celular (nos testes, um falso no lugar da internet).
+    pushTransport: config.pushTransport || null,
   };
   const HOUR = 60 * 60 * 1000;
   const app = express();
@@ -155,7 +158,12 @@ function createApp(db, config = {}) {
   // A nota fiscal (XML) vem num formulário maior; o resto fica no limite pequeno.
   const smallBody = express.urlencoded({ extended: true, limit: '200kb', parameterLimit: 5000 });
   const bigBody = express.urlencoded({ extended: true, limit: '4mb', parameterLimit: 50 });
-  app.use((req, res, next) => (req.path === '/notas' ? bigBody : smallBody)(req, res, next));
+  // A foto ou o PDF de Fotos e comprovantes também vem no formulário maior. A API e a assinatura dos avisos no celular vêm em JSON.
+  const jsonBody = express.json({ limit: '1mb' });
+  app.use((req, res, next) => {
+    if (req.path.startsWith('/api/v1/') || req.path === '/conta/celular/assinar') return jsonBody(req, res, next);
+    return (req.path === '/notas' || req.path === '/fotos' ? bigBody : smallBody)(req, res, next);
+  });
 
   // Bloqueia envio de formulário vindo de outro site.
   app.use((req, res, next) => {
@@ -191,7 +199,8 @@ function createApp(db, config = {}) {
   const READ_ONLY_OK = ['/sair', '/loja', '/conta/avisos', '/conta/resumo', '/conta/contas-aviso'];
   app.use((req, res, next) => {
     if (req.method !== 'POST' || !req.user || !req.user.perms.readOnly) return next();
-    if (READ_ONLY_OK.includes(req.path) || req.path.startsWith('/conta/seguranca') || req.path.startsWith('/c/')
+    if (READ_ONLY_OK.includes(req.path) || req.path.startsWith('/conta/seguranca') || req.path.startsWith('/conta/celular') || req.path.startsWith('/c/')
+      || req.path === '/conta/menu' || req.path === '/primeiros-passos/esconder' || req.path.startsWith('/v/')
       || req.path.startsWith('/f/') || req.path.startsWith('/convite/')) return next();
     forbidden(req, res, 'Seu acesso é só de leitura. Peça para o dono da conta mudar seu papel na equipe se precisar alterar algo.');
   });
@@ -211,7 +220,9 @@ function createApp(db, config = {}) {
         AND i.responded_at IS NOT NULL AND (i.seen_at IS NULL OR i.seen_at < i.responded_at)`).get(user.account_id, ...user.storeIds).c;
   };
   const send = (res, opts, status = 200) => {
-    const user = opts.user && opts.user.perms && !opts.bare ? { ...opts.user, unseen: unseenCount(opts.user), bills: loja.billsCount(opts.user) } : opts.user;
+    const user = opts.user && opts.user.perms && !opts.bare ? {
+      ...opts.user, unseen: unseenCount(opts.user), bills: loja.billsCount(opts.user), menu: hooks.menuOf ? hooks.menuOf(opts.user) : null,
+    } : opts.user;
     res.status(status).type('html').send(String(page({ path: res.req.originalUrl, ...opts, user })));
   };
   function forbidden(req, res, msg) {
@@ -1969,6 +1980,8 @@ function createApp(db, config = {}) {
 
   // Aviso para a loja quando um fornecedor responde: e-mail para quem deixou ligado (no máximo um a cada 30 minutos por fornecedor).
   const notifyReply = (req, invite, { kept = false } = {}) => {
+    // Aviso no celular de quem ligou (décima nona rodada), mesmo sem e-mail configurado.
+    if (hooks.pushReply) { try { hooks.pushReply(invite); } catch (err) { console.error('Aviso no celular:', err.message); } }
     if (!mail.enabled()) return;
     const claim = db.prepare(`UPDATE invites SET notified_at = datetime('now') WHERE id = ?
       AND (notified_at IS NULL OR notified_at < datetime('now', '-30 minutes'))`).run(invite.id);
@@ -2094,7 +2107,12 @@ function createApp(db, config = {}) {
     createQuote, limitRedirect, addItems, shopName, seatOk,
   });
   // As contas fixas entram em A pagar antes do aviso de contas, para o aviso já contar com elas.
-  app.sendBillAlerts = (opts) => { hooks.runFixedBills(); return loja.sendBillAlerts(opts); };
+  // E o aviso no celular do dia (contas e entregas atrasadas), para quem ligou.
+  app.sendBillAlerts = (opts) => {
+    hooks.runFixedBills();
+    const daily = hooks.pushDaily ? hooks.pushDaily(opts).catch((err) => { console.error('Aviso no celular:', err.message); return 0; }) : Promise.resolve(0);
+    return Promise.all([loja.sendBillAlerts(opts), daily]).then(([n]) => n);
+  };
 
   // Modelos de lista, observação do item, saldo por fornecedor, perdas, contagem de estoque, inflação, curva ABC,
   // pedidos sem nota, mudanças de preço do fornecedor e vencimento em dia útil.
@@ -2205,9 +2223,20 @@ function createApp(db, config = {}) {
   const escritorio = registerEscritorio(app, { db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks });
   Object.assign(hooks, { todayLinks: escritorio.todayLinks });
 
+  // Décima nona rodada: conciliação das maquininhas, fotos e comprovantes, avisos no celular, catálogo para clientes, lote e
+  // recall, reciclagem e descarte, cheques recebidos, resultado do mês, conexão com o sistema da loja (API) e menu sob medida.
+  const central = registerCentral(app, {
+    db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks, secretKey, pushTransport: cfg.pushTransport,
+  });
+  Object.assign(hooks, { todayLinks: central.todayLinks, pushReply: central.pushReply, pushDaily: central.pushDaily, menuOf: central.menuOf });
+
   app.use(notFound);
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {
+    // JSON quebrado ou grande demais na API: resposta em JSON, sem cara de erro do servidor.
+    if (err && (err.type === 'entity.parse.failed' || err.type === 'entity.too.large')) {
+      return res.status(err.type === 'entity.too.large' ? 413 : 400).json({ erro: err.type === 'entity.too.large' ? 'Dados grandes demais.' : 'JSON inválido.' });
+    }
     console.error(err);
     res.status(500).type('text').send('Algo deu errado. Tente de novo.');
   });

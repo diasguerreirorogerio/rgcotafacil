@@ -315,7 +315,7 @@ function registerGestao(app, ctx) {
         paid_on, paid_method, paid_by, note, boleto, nfe_id FROM payables WHERE account_id = ? ORDER BY due_on, id`, acc),
       contas_fixas: all(`SELECT id, store_id, supplier_name, description, amount_cents, day, start_month, end_month, last_month, active, created_by, created_at
         FROM fixed_bills WHERE account_id = ? ORDER BY id`, acc),
-      validades: all(`SELECT store_id, name, unit, qty, expires_on, order_id, note, created_by, created_at, closed_at, closed_reason, closed_by
+      validades: all(`SELECT store_id, name, unit, qty, expires_on, lot_code, order_id, note, created_by, created_at, closed_at, closed_reason, closed_by
         FROM product_lots WHERE account_id = ? ORDER BY expires_on, id`, acc),
       grupos_de_fornecedores: all('SELECT id, name, created_at FROM supplier_groups WHERE account_id = ? ORDER BY id', acc)
         .map((g) => ({ ...g, fornecedores: all('SELECT supplier_id FROM supplier_group_members WHERE group_id = ? ORDER BY supplier_id', g.id).map((m) => m.supplier_id) })),
@@ -496,6 +496,22 @@ function registerGestao(app, ctx) {
         .map((p) => ({ ...p, sinistros: all('SELECT happened_on, description, claimed_cents, status, paid_cents, closed_on, created_by FROM insurance_claims WHERE policy_id = ? ORDER BY id', p.id) })),
       chaves: all('SELECT id, store_id, label, copies, note, archived_at FROM store_keys WHERE account_id = ? ORDER BY id', acc)
         .map((k) => ({ ...k, entregas: all('SELECT person, given_on, returned_on, note, created_by, returned_by FROM key_holders WHERE key_id = ? ORDER BY id', k.id) })),
+      vendas_no_cartao: all(`SELECT store_id, machine_name, sold_on, kind, gross_cents, installments, fee_pct, days, net_cents, last_on, received_cents, received_on, note, created_by
+        FROM card_sales WHERE account_id = ? ORDER BY sold_on, id`, acc),
+      // Fotos e PDFs não vão no arquivo (ficam grandes demais): só a lista do que foi guardado.
+      fotos_e_comprovantes: all('SELECT store_id, kind, ref_id, caption, mime, size, created_by, created_at FROM attachments WHERE account_id = ? ORDER BY id', acc),
+      catalogo: (() => {
+        const c = all('SELECT id, store_id, title, whatsapp, note, take_orders, enabled, created_at FROM catalogs WHERE account_id = ?', acc)[0];
+        return c ? { ...c, produtos: all('SELECT product_id FROM catalog_items WHERE catalog_id = ?', c.id).map((x) => x.product_id),
+          pedidos: all('SELECT customer, phone, note, total_cents, lines, created_at FROM catalog_orders WHERE catalog_id = ? ORDER BY id', c.id) } : null;
+      })(),
+      recalls: all('SELECT id, product_id, product_name, lot_code, source, announced_on, reason, closed_at, created_by FROM recalls WHERE account_id = ? ORDER BY id', acc)
+        .map((r) => ({ ...r, providencias: all('SELECT lot_id, action, qty, note, created_by, created_at FROM recall_actions WHERE recall_id = ? ORDER BY id', r.id) })),
+      reciclagem: all('SELECT store_id, sold_on, material, qty, unit_cents, total_cents, buyer, document, note, created_by FROM recycling WHERE account_id = ? ORDER BY sold_on, id', acc),
+      cheques_recebidos: all(`SELECT store_id, customer, phone, bank, number, amount_cents, received_on, good_on, status, status_on, return_reason, passed_to, note, created_by
+        FROM received_cheques WHERE account_id = ? ORDER BY received_on, id`, acc),
+      // As chaves de conexão saem sem o código (só o começo dele).
+      chaves_de_conexao: all('SELECT store_id, name, prefix, scopes, calls, last_used_at, revoked_at, created_by, created_at FROM api_keys WHERE account_id = ? ORDER BY id', acc),
       atividade: all('SELECT created_at, user_name, store_id, quote_id, action, detail FROM activity WHERE account_id = ? ORDER BY id DESC LIMIT 5000', acc),
     };
     logActivity(db, { user: req.user, accountId: acc, storeId: null, action: 'dados_exportados' });

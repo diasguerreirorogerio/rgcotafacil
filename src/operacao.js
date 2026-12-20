@@ -244,6 +244,7 @@ function registerOperacao(app, ctx) {
     const lines = db.prepare('SELECT * FROM order_lines WHERE order_id = ?').all(order.id);
     const dates = req.body.validade && typeof req.body.validade === 'object' ? req.body.validade : {};
     const qtys = req.body.qtd && typeof req.body.qtd === 'object' ? req.body.qtd : {};
+    const codes = req.body.lote && typeof req.body.lote === 'object' ? req.body.lote : {};
     const open = new Map(lotsOfOrder(order.id).filter((l) => !l.closed_at).map((l) => [l.line_id, l]));
     let saved = 0;
     let bad = false;
@@ -260,19 +261,20 @@ function registerOperacao(app, ctx) {
         }
         const got = l.qty_received ?? l.qty;
         const qty = qtys[key] ? parseQty(qtys[key]) : got;
+        const code = clean(codes[key], 40);
         if (!isDay(day) || !(qty > 0)) { bad = true; continue; }
         if (existing) {
-          if (existing.expires_on !== day || existing.qty !== qty) {
-            db.prepare('UPDATE product_lots SET expires_on = ?, qty = ? WHERE id = ?').run(day, qty, existing.id);
+          if (existing.expires_on !== day || existing.qty !== qty || (key in codes && (existing.lot_code || '') !== code)) {
+            db.prepare('UPDATE product_lots SET expires_on = ?, qty = ?, lot_code = ? WHERE id = ?').run(day, qty, key in codes ? code : existing.lot_code || '', existing.id);
             saved++;
           }
           continue;
         }
         const key2 = itemKey(l.name, l.unit);
         const p = productByKey(u.account_id, key2);
-        db.prepare(`INSERT INTO product_lots (account_id, store_id, product_id, item_key, name, unit, qty, expires_on, order_id, line_id, created_by)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(u.account_id, req.data.quote.store_id, p ? p.id : null, key2, l.name, l.unit, qty, day,
-          order.id, l.id, u.name);
+        db.prepare(`INSERT INTO product_lots (account_id, store_id, product_id, item_key, name, unit, qty, expires_on, order_id, line_id, created_by, lot_code)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(u.account_id, req.data.quote.store_id, p ? p.id : null, key2, l.name, l.unit, qty, day,
+          order.id, l.id, u.name, code);
         saved++;
       }
     })();
@@ -309,7 +311,7 @@ function registerOperacao(app, ctx) {
 
   app.post('/validades', needLogin, needEdit, (req, res) => {
     const u = req.user;
-    const values = { product_id: clean(req.body.product_id, 12), qty: clean(req.body.qty, 20), expires_on: clean(req.body.expires_on, 10), note: clean(req.body.note, 200) };
+    const values = { product_id: clean(req.body.product_id, 12), qty: clean(req.body.qty, 20), expires_on: clean(req.body.expires_on, 10), note: clean(req.body.note, 200), lot_code: clean(req.body.lot_code, 40) };
     const p = db.prepare('SELECT * FROM products WHERE id = ? AND account_id = ?').get(Number(values.product_id), u.account_id);
     const qty = parseQty(values.qty);
     let error = null;
@@ -317,8 +319,8 @@ function registerOperacao(app, ctx) {
     else if (qty == null) error = 'Confira a quantidade: use um número maior que zero.';
     else if (!isDay(values.expires_on)) error = 'Confira a data da validade.';
     if (error) return lotsPage(req, res, { error, values, status: 400 });
-    db.prepare(`INSERT INTO product_lots (account_id, store_id, product_id, item_key, name, unit, qty, expires_on, note, created_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(u.account_id, storeOf(req), p.id, p.item_key, p.name, p.unit, qty, values.expires_on, values.note, u.name);
+    db.prepare(`INSERT INTO product_lots (account_id, store_id, product_id, item_key, name, unit, qty, expires_on, note, created_by, lot_code)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(u.account_id, storeOf(req), p.id, p.item_key, p.name, p.unit, qty, values.expires_on, values.note, u.name, values.lot_code);
     log(req, 'validade_anotada', { quoteId: null, detail: `${p.name}, vence ${brDay(values.expires_on)}` });
     res.redirect(303, '/validades?ok=1');
   });

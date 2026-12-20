@@ -164,4 +164,104 @@
   if ('serviceWorker' in navigator && window.isSecureContext) {
     window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
   }
+
+  // Fotos e comprovantes: mostra só a lista do tipo escolhido e diminui a foto no próprio aparelho antes de mandar.
+  const photoForm = document.querySelector('[data-photo-form]');
+  if (photoForm) {
+    const kindSel = photoForm.querySelector('[data-photo-kind]');
+    const showRef = () => photoForm.querySelectorAll('[data-photo-ref]').forEach((el) => { el.hidden = el.dataset.photoRef !== kindSel.value; });
+    kindSel.addEventListener('change', showRef);
+    showRef();
+    const input = photoForm.querySelector('input[data-photo]');
+    const target = photoForm.elements[input.dataset.photo];
+    const msg = photoForm.querySelector('[data-photo-msg]');
+    const MAX = 1500 * 1024;
+    let busy = false;
+    input.addEventListener('change', () => {
+      target.value = '';
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const done = (url) => {
+        busy = false;
+        if (url.length * 0.75 > MAX) { msg.textContent = 'O arquivo passou de 1,5 MB. Tire a foto de novo ou mande um PDF menor.'; input.value = ''; return; }
+        target.value = url;
+        msg.textContent = 'Pronto para guardar.';
+      };
+      busy = true;
+      msg.textContent = 'Preparando o arquivo...';
+      const reader = new FileReader();
+      if (file.type === 'application/pdf' || !/^image\//.test(file.type)) { reader.onload = () => done(String(reader.result)); reader.readAsDataURL(file); return; }
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+          const c = document.createElement('canvas');
+          c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          done(c.toDataURL('image/jpeg', 0.8));
+        };
+        img.onerror = () => { busy = false; msg.textContent = 'Não deu para abrir esta foto. Tente outra.'; input.value = ''; };
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    });
+    photoForm.addEventListener('submit', (e) => {
+      if (busy || !target.value) { e.preventDefault(); msg.textContent = busy ? 'Espere o arquivo ficar pronto.' : 'Escolha a foto ou o PDF antes de guardar.'; }
+    });
+  }
+
+  // Avisos no celular: pede permissão, assina no serviço do navegador e manda a assinatura para o Cota Fácil.
+  const pushBox = document.querySelector('[data-push]');
+  if (pushBox) {
+    const btn = pushBox.querySelector('[data-push-on]');
+    const msg = pushBox.querySelector('[data-push-msg]');
+    const ok = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext;
+    if (!ok) { btn.hidden = true; msg.textContent = 'Este navegador não recebe avisos. No iPhone, abra o Cota Fácil pela tela de início.'; }
+    const key = () => {
+      const b = pushBox.dataset.push.replace(/-/g, '+').replace(/_/g, '/');
+      const raw = atob(b + '='.repeat((4 - (b.length % 4)) % 4));
+      return Uint8Array.from(raw, (ch) => ch.charCodeAt(0));
+    };
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') { msg.textContent = 'As notificações estão bloqueadas. Libere nas configurações do site e tente de novo.'; return; }
+        const reg = await navigator.serviceWorker.register('/sw.js');
+        await navigator.serviceWorker.ready;
+        const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key() });
+        const r = await fetch('/conta/celular/assinar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(sub), credentials: 'same-origin' });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) { msg.textContent = j.erro || 'Não deu para ligar os avisos.'; return; }
+        window.location.href = '/conta/celular?ok=tipos';
+      } catch (err) { msg.textContent = 'Não deu para ligar os avisos neste aparelho.'; } finally { btn.disabled = false; }
+    });
+  }
+
+  // Catálogo: total do pedido enquanto o cliente escolhe as quantidades.
+  const cart = document.querySelector('[data-cart]');
+  if (cart) {
+    const out = cart.querySelector('[data-cart-total]');
+    const sum = () => {
+      let total = 0; let n = 0;
+      cart.querySelectorAll('input[data-price]').forEach((el) => {
+        const q = Number(String(el.value || '').replace(',', '.'));
+        if (q > 0) { n += 1; if (el.dataset.price) total += Math.round(q * Number(el.dataset.price)); }
+      });
+      if (out) out.textContent = n ? `${n} ${n === 1 ? 'item' : 'itens'}, total estimado ${brl.format(total / 100)}` : '';
+    };
+    cart.addEventListener('input', sum);
+    sum();
+  }
+
+  // Busca dentro de uma lista (menu sob medida).
+  document.querySelectorAll('input[data-filter]').forEach((input) => {
+    const list = document.getElementById(input.dataset.filter);
+    if (!list) return;
+    const norm = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    input.addEventListener('input', () => {
+      const q = norm(input.value.trim());
+      list.querySelectorAll('li').forEach((li) => { li.hidden = q && !norm(li.textContent).includes(q); });
+    });
+  });
 })();
