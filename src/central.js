@@ -312,8 +312,9 @@ function registerCentral(app, ctx) {
     db.prepare('DELETE FROM push_subscriptions WHERE id = ? AND fail_count >= 5').run(s.id);
   };
   // Pessoas da conta que veem a loja (o dono e a equipe; quem está presa a outra loja não recebe).
-  const peopleFor = (accountId, storeId) => db.prepare(`SELECT id, owner_id, role, restrict_store_id FROM users WHERE (id = ? OR owner_id = ?)
-    AND (restrict_store_id IS NULL OR ? IS NULL OR restrict_store_id = ?) AND id IN (SELECT user_id FROM push_subscriptions)`)
+  // (users.store_id é a loja a que a pessoa está presa; sem loja, vê todas.)
+  const peopleFor = (accountId, storeId) => db.prepare(`SELECT id, owner_id, role, store_id AS restrict_store_id FROM users WHERE (id = ? OR owner_id = ?)
+    AND (store_id IS NULL OR ? IS NULL OR store_id = ?) AND id IN (SELECT user_id FROM push_subscriptions)`)
     .all(accountId, accountId, storeId, storeId);
 
   const pushReply = (invite) => {
@@ -329,7 +330,7 @@ function registerCentral(app, ctx) {
     if (!force && spParts(cfg.now()).h < 8) return 0;
     const day = today();
     let sent = 0;
-    const users = db.prepare('SELECT DISTINCT u.id, u.owner_id, u.role, u.restrict_store_id FROM users u JOIN push_subscriptions s ON s.user_id = u.id').all();
+    const users = db.prepare('SELECT DISTINCT u.id, u.owner_id, u.role, u.store_id AS restrict_store_id FROM users u JOIN push_subscriptions s ON s.user_id = u.id').all();
     for (const u of users) {
       const acc = u.owner_id || u.id;
       const pm = perms(u.owner_id ? u.role : 'dono');
@@ -914,7 +915,7 @@ function registerCentral(app, ctx) {
     const guide = u.perms.owner && !(m && m.guide_hidden_at) ? guideFor(u) : null;
     return [
       ...(earlierTodayLinks ? earlierTodayLinks(u) : []),
-      ...(guide && !guide.complete ? [{ label: 'Primeiros passos que faltam', href: '/primeiros-passos', n: guide.steps.filter((s) => !s.done && !s.optional).length }] : []),
+      ...(guide && !guide.complete ? [{ label: 'Primeiros passos que faltam', href: '/primeiros-passos', n: guide.steps.filter((s) => !s.done && !s.optional).length, soft: true }] : []),
       { label: 'Vendas no cartão que não caíram no dia', href: '/conciliacao', n: lateCards },
       { label: 'Cheques de clientes para depositar', href: '/cheques-recebidos', n: cheques },
       { label: 'Recalls em aberto', href: '/recall', n: recalls },

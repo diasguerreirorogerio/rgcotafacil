@@ -65,6 +65,7 @@ test('conciliação: anota vendas no cartão, calcula quanto e quando cai, marca
     assert.match(r.text, /Não caiu/, 'débito do dia 10 devia ter caído no dia 11');
     assert.match(r.text, /De meses anteriores, ainda sem cair/);
     assert.match(r.text, /R\$ 985,00/);
+    assert.match((await t.req('/hoje')).text, /Vendas no cartão que não caíram no dia/);
     // Caiu com R$ 5 a menos: diferença.
     r = await t.req(`/conciliacao/${debit.id}/caiu`, { method: 'POST', form: { received: '980,00', received_on: '2026-12-11' } });
     assert.equal(r.location, '/conciliacao?ok=caiu&mes=2026-12');
@@ -82,7 +83,7 @@ test('conciliação: anota vendas no cartão, calcula quanto e quando cai, marca
     assert.equal(t.db.prepare('SELECT last_on FROM card_sales WHERE id = ?').get(debit.id).last_on, '2026-12-11');
     assert.equal((await t.req('/conciliacao/prazos', { method: 'POST', form: { [`debit_days[m${m}]`]: 'x' } })).location, '/conciliacao?erro=prazos');
     r = await t.req('/hoje');
-    assert.match(r.text, /Vendas no cartão que não caíram no dia/);
+    assert.doesNotMatch(r.text, /Vendas no cartão que não caíram no dia/, 'depois que caiu, Hoje não avisa mais');
     r = await t.req(`/conciliacao/${debit.id}/apagar`, { method: 'POST', form: {} });
     assert.equal(count(t, 'card_sales'), 2);
     assert.ok(did(t, 'cartao_venda') && did(t, 'cartao_caiu') && did(t, 'cartao_apagada'));
@@ -120,7 +121,7 @@ test('fotos: guarda foto e PDF ligados a uma conta, confere o tipo, mostra e apa
     assert.match(r.text, /Comprovante do Pix/);
     assert.doesNotMatch(r.text, />PDF</);
     const id = t.db.prepare("SELECT id FROM attachments WHERE kind = 'conta'").get().id;
-    const res = await fetch(`${t.base}/fotos/${id}/arquivo`, { headers: { cookie: '' } });
+    const res = await fetch(`${t.base}/fotos/${id}/arquivo`, { redirect: 'manual' });
     assert.equal(res.status, 302, 'sem login, não vê');
     const b = t.browser();
     await signup(b, 'outra@x.com', 'Outra loja');
@@ -175,7 +176,7 @@ test('avisos no celular: liga no aparelho, manda teste cifrado, avisa resposta d
     const before = calls.length;
     await t.app.sendBillAlerts();
     assert.equal(calls.length, before + 1);
-    assert.match(JSON.parse(decryptPush(calls[calls.length - 1].body, ua, auth)).body, /1 conta atrasada ou vencendo em até 2 dias: R\$ 300,00/);
+    assert.match(JSON.parse(decryptPush(calls[calls.length - 1].body, ua, auth)).body, /1 conta atrasada ou vencendo em até 2 dias: R\$\s300,00/);
     await t.app.sendBillAlerts();
     assert.equal(calls.length, before + 1, 'não repete no mesmo dia');
     // Sem querer o aviso de contas: não manda.
@@ -297,7 +298,7 @@ test('lote no recebimento: o lote anotado com a validade do pedido entregue apar
     await t.req(`${qPath}/escolha`, { method: 'POST', form: { [`pick[i${t.db.prepare('SELECT id FROM items WHERE quote_id = ?').get(quoteId).id}]`]: String(inv) } });
     let r = await t.req(`${qPath}/pedidos/${inv}/enviar`, { method: 'POST', form: {} });
     const order = t.db.prepare('SELECT * FROM orders WHERE quote_id = ?').get(quoteId);
-    if (!order) { assert.ok(true, 'fluxo de pedido muda; o lote no recebimento é coberto em Validades'); return; }
+    assert.ok(order, 'o pedido foi enviado');
     await t.req(`${qPath}/pedidos/${order.id}/entregue`, { method: 'POST', form: {} });
     const line = t.db.prepare('SELECT id FROM order_lines WHERE order_id = ?').get(order.id).id;
     r = await t.req(`${qPath}/pedidos/${order.id}/validades`, { method: 'POST', form: { [`validade[l${line}]`]: '2027-01-05', [`lote[l${line}]`]: 'IOG-77' } });
@@ -384,8 +385,10 @@ test('resultado do mês: vendas, mercadoria, contas que não são mercadoria, de
     assert.equal(r.status, 200);
     assert.match(r.text, /R\$ 10\.000,00/);
     assert.match(r.text, /2 dias anotados/);
-    assert.match(r.text, /R\$ 1\.500,00/);
-    assert.doesNotMatch(r.text, /R\$ 990,00/, 'conta de novembro não entra em dezembro');
+    const detail = r.text.slice(0, r.text.indexOf('Últimos 6 meses'));
+    assert.match(detail, /R\$ 1\.500,00/);
+    assert.doesNotMatch(detail, /R\$ 990,00/, 'conta de novembro não entra em dezembro');
+    assert.match(r.text.slice(r.text.indexOf('Últimos 6 meses')), /R\$ 990,00/, 'ela aparece em novembro');
     // 10.000 + 50 − 0 − 1.500 − 200 − 20 (taxa) = 8.330.
     assert.match(r.text, /R\$ 8\.330,00/);
     assert.match(r.text, /Últimos 6 meses/);

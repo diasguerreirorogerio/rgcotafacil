@@ -26,7 +26,7 @@ test('maquininha: situação e resumo (a cair, não caiu, caiu certo, com difere
   const e = { net_cents: 10000, fee_cents: 300, last_on: '2026-12-19', parts: [{ on: '2026-12-19', net_cents: 10000 }] };
   assert.equal(h.cardStatus({ received_cents: null }, e, '2026-12-20'), 'atrasada');
   assert.equal(h.cardStatus({ received_cents: null }, { ...e, last_on: '2026-12-20' }, '2026-12-20'), 'a_cair');
-  assert.equal(h.cardStatus({ received_cents: 9950 }, e, '2026-12-20'), 'caiu', 'até 1% ou R$ 1 de diferença conta como certo');
+  assert.equal(h.cardStatus({ received_cents: 9950 }, e, '2026-12-20'), 'caiu', 'até R$ 1,00 de diferença conta como certo');
   assert.equal(h.cardStatus({ received_cents: 9500 }, e, '2026-12-20'), 'diferenca');
   const s = h.cardSummary([
     { status: 'atrasada', expected: e, received_cents: null },

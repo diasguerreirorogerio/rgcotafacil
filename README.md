@@ -463,7 +463,7 @@ pronto para mandar no WhatsApp ou imprimir.
 
 - **Conciliação das maquininhas:** anote as vendas no cartão do dia por maquininha e tipo (débito, crédito, parcelado, Pix). O app
   usa a taxa e o prazo de cada maquininha para dizer quanto deve cair e em que dia, marca o que caiu e avisa na tela Hoje o que não
-  caiu no dia ou caiu com valor diferente (tolerância de 1% ou R$ 1,00). A venda guarda a taxa e o prazo do dia em que foi anotada.
+  caiu no dia ou caiu com valor diferente (aceita até R$ 1,00 de diferença). A venda guarda a taxa e o prazo do dia em que foi anotada.
 - **Fotos e comprovantes:** guarde a foto do comprovante de uma conta paga, da mercadoria avariada, da reclamação, de um documento
   da loja ou do recebimento, ou um PDF. A foto é diminuída no próprio celular (até 1,5 MB), o tipo é conferido pelo conteúdo
   (JPG, PNG, WebP ou PDF) e o arquivo fica no banco, dentro da cópia de segurança.

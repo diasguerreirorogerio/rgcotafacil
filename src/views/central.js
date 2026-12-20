@@ -73,7 +73,7 @@ function cardPage({ month, current, today, rows, pending, summary, machines, can
       <button class="pri" type="submit">Anotar</button></form>` : hasStore ? readOnly : pickStore}
   ${pending.length ? html`<div class="card"><h2>De meses anteriores, ainda sem cair</h2>${table(pending)}</div>` : ''}
   ${rows.length ? html`<div class="card"><h2>Vendas de ${monthFull(month)}</h2>${table(rows)}
-    <p class="hint">“Caiu certo” aceita diferença de até 1% (ou R$ 1,00) por arredondamento da maquininha. Prazos em dias corridos.</p></div>`
+    <p class="hint">“Caiu certo” aceita diferença de até R$ 1,00 por arredondamento da maquininha. Prazos em dias corridos.</p></div>`
     : html`<div class="card empty"><p class="mute">Nenhuma venda no cartão anotada neste mês.</p></div>`}
   ${machines.length && canApprove ? html`<form method="post" action="/conciliacao/prazos" class="card stackform"><h2>Prazo de cada maquininha</h2>
     <p class="mute small">Em quantos dias o dinheiro cai na conta. Em branco: débito em 1 dia, crédito em 30 dias e Pix na hora. No parcelado, cada parcela cai a cada “prazo do crédito”.
@@ -247,7 +247,7 @@ function recallPage({ recall: r, matches, actions, canEdit, canApprove, saved, e
     <p class="mute">Lote <b>${r.lot_code}</b> · aviso de ${brDay(r.announced_on)} por ${RECALL_SOURCES[r.source]}${r.reason ? ` · ${r.reason}` : ''}</p></div>
     <div class="acts end"><a class="btn sm ghost" href="/recall">Todos os recalls</a></div></div>
   ${flash(saved)}${error ? errorBox('Confira a providência e a quantidade.') : ''}
-  ${matches.length ? html`<div class="card notice"><h2>A loja recebeu este lote</h2><p>${plural(matches, 'recebimento bate', 'recebimentos batem')} com o lote ${r.lot_code}.
+  ${matches.length ? html`<div class="card notice"><h2>A loja recebeu este lote</h2><p>${plural(matches.length, 'recebimento bate', 'recebimentos batem')} com o lote ${r.lot_code}.
       Tire da venda o que ainda tem, separe e combine a troca com o fornecedor.</p></div>`
     : html`<div class="card"><h2>Nenhum recebimento com este lote</h2><p class="mute">O app não achou o lote ${r.lot_code} nos recebimentos com lote anotado${r.product_name ? ` de ${r.product_name}` : ''}.
       Se a loja não anota o lote no recebimento, confira na gôndola e no estoque.</p></div>`}

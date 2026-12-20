@@ -43,11 +43,11 @@ function cardExpected(sale, machine = {}) {
 }
 
 /**
- * Situação da venda no cartão. Tolerância de 1% (ou R$ 1) para arredondamento da maquininha.
+ * Situação da venda no cartão. Tolerância de R$ 1,00 para arredondamento da maquininha.
  * a_cair: ainda não chegou o dia; atrasada: passou o dia e nada caiu; caiu: o valor bate; diferenca: caiu valor diferente.
  */
 function cardStatus(sale, expected, today) {
-  const tol = Math.max(100, Math.round(expected.net_cents * 0.01));
+  const tol = 100;
   if (sale.received_cents != null) {
     return Math.abs(sale.received_cents - expected.net_cents) <= tol ? 'caiu' : 'diferenca';
   }
