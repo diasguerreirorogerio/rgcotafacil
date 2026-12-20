@@ -40,6 +40,7 @@ const { registerAlmoxarifado } = require('./almoxarifado');
 const { registerAtendimento } = require('./atendimento');
 const { registerBastidores } = require('./bastidores');
 const { registerExpediente } = require('./expediente');
+const { registerEscritorio } = require('./escritorio');
 const { parseBonus } = require('./core/bonus');
 const opViews = require('./views/operacao');
 const { html } = require('./views/html');
@@ -2198,6 +2199,11 @@ function createApp(db, config = {}) {
   // loja, entregas para clientes, orçamentos para clientes, divisão das gorjetas, uniformes e EPIs e pagamento da equipe.
   const expediente = registerExpediente(app, { db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks });
   Object.assign(hooks, { todayLinks: expediente.todayLinks });
+
+  // Décima oitava rodada: doações, verbas de fornecedor, rendimento de carnes e hortifrúti, transferências entre lojas,
+  // faturamento e Simples Nacional, provisão de 13º e férias, banco de horas, leitura do relógio de luz, seguros e chaves.
+  const escritorio = registerEscritorio(app, { db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks });
+  Object.assign(hooks, { todayLinks: escritorio.todayLinks });
 
   app.use(notFound);
   // eslint-disable-next-line no-unused-vars

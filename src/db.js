@@ -1838,6 +1838,232 @@ const MIGRATIONS = [
   CREATE INDEX idx_login_codes_user ON login_codes(user_id);
   ALTER TABLE login_challenges ADD COLUMN setup_secret TEXT;
   `,
+  // 25: doações, verbas de fornecedor, rendimento de carnes e hortifrúti, transferências entre lojas, faturamento e Simples
+  // Nacional, provisão de 13º e férias, banco de horas, leitura do relógio de luz, seguros da loja e chaves da loja.
+  // Só tabelas novas: nada do que já existe muda.
+  `
+  CREATE TABLE donations (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    institution TEXT NOT NULL,
+    product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL DEFAULT 'unidade',
+    qty REAL NOT NULL CHECK (qty > 0),
+    unit_cents INTEGER CHECK (unit_cents >= 0),
+    reason TEXT NOT NULL DEFAULT 'outro' CHECK (reason IN ('vencimento', 'sobra', 'avaria', 'outro')),
+    donated_on TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_donations_account ON donations(account_id, donated_on);
+
+  CREATE TABLE supplier_funds (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
+    supplier_name TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'outro' CHECK (kind IN ('aniversario', 'inauguracao', 'enxoval', 'marketing', 'ponta', 'meta', 'outro')),
+    form TEXT NOT NULL DEFAULT 'desconto' CHECK (form IN ('desconto', 'bonificacao', 'deposito', 'credito')),
+    promised_cents INTEGER NOT NULL CHECK (promised_cents > 0),
+    agreed_on TEXT NOT NULL,
+    due_on TEXT,
+    contact TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    canceled_at TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_supplier_funds_account ON supplier_funds(account_id, agreed_on);
+  CREATE TABLE supplier_fund_receipts (
+    id INTEGER PRIMARY KEY,
+    fund_id INTEGER NOT NULL REFERENCES supplier_funds(id) ON DELETE CASCADE,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    received_on TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_supplier_fund_receipts_fund ON supplier_fund_receipts(fund_id);
+
+  CREATE TABLE yield_tests (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL DEFAULT 'kg',
+    bought_qty REAL NOT NULL CHECK (bought_qty > 0),
+    bought_cents INTEGER NOT NULL CHECK (bought_cents > 0),
+    usable_qty REAL NOT NULL CHECK (usable_qty > 0),
+    byproduct_cents INTEGER NOT NULL DEFAULT 0 CHECK (byproduct_cents >= 0),
+    tested_on TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    CHECK (usable_qty <= bought_qty)
+  );
+  CREATE INDEX idx_yield_tests_account ON yield_tests(account_id, tested_on);
+
+  CREATE TABLE store_transfers (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    from_store_id INTEGER NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+    to_store_id INTEGER NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'enviada' CHECK (status IN ('enviada', 'recebida', 'cancelada')),
+    sent_on TEXT NOT NULL,
+    received_on TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    received_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    CHECK (from_store_id <> to_store_id)
+  );
+  CREATE INDEX idx_store_transfers_account ON store_transfers(account_id, sent_on);
+  CREATE TABLE store_transfer_items (
+    id INTEGER PRIMARY KEY,
+    transfer_id INTEGER NOT NULL REFERENCES store_transfers(id) ON DELETE CASCADE,
+    product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL DEFAULT 'unidade',
+    qty REAL NOT NULL CHECK (qty > 0),
+    unit_cents INTEGER CHECK (unit_cents >= 0),
+    received_qty REAL CHECK (received_qty >= 0)
+  );
+  CREATE INDEX idx_store_transfer_items_transfer ON store_transfer_items(transfer_id);
+
+  CREATE TABLE simples_settings (
+    account_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    regime TEXT NOT NULL DEFAULT 'simples' CHECK (regime IN ('simples', 'mei')),
+    anexo TEXT NOT NULL DEFAULT 'I' CHECK (anexo IN ('I', 'II')),
+    opened_month TEXT
+  );
+  CREATE TABLE revenue_months (
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    month TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+    updated_by TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (account_id, month)
+  );
+
+  CREATE TABLE staff_hires (
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    person_key TEXT NOT NULL,
+    person TEXT NOT NULL,
+    hired_on TEXT NOT NULL,
+    PRIMARY KEY (account_id, person_key)
+  );
+  CREATE TABLE provision_deposits (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    deposited_on TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents <> 0),
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_provision_deposits_account ON provision_deposits(account_id, deposited_on);
+
+  CREATE TABLE hour_bank (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    person TEXT NOT NULL,
+    day TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('extra', 'folga', 'falta', 'ajuste')),
+    minutes INTEGER NOT NULL CHECK (minutes <> 0),
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_hour_bank_account ON hour_bank(account_id, day);
+
+  CREATE TABLE energy_meters (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    tariff REAL CHECK (tariff > 0),
+    archived_at TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_energy_meters_account ON energy_meters(account_id);
+  CREATE TABLE energy_readings (
+    id INTEGER PRIMARY KEY,
+    meter_id INTEGER NOT NULL REFERENCES energy_meters(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    reading REAL NOT NULL CHECK (reading >= 0),
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (meter_id, day)
+  );
+
+  CREATE TABLE insurance_policies (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    insurer TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'empresarial' CHECK (kind IN ('empresarial', 'incendio', 'roubo', 'equipamentos', 'responsabilidade', 'vida', 'veiculo', 'outro')),
+    policy_number TEXT NOT NULL DEFAULT '',
+    coverage_cents INTEGER CHECK (coverage_cents >= 0),
+    premium_cents INTEGER CHECK (premium_cents >= 0),
+    installments INTEGER NOT NULL DEFAULT 1 CHECK (installments BETWEEN 1 AND 12),
+    starts_on TEXT NOT NULL,
+    ends_on TEXT NOT NULL,
+    broker TEXT NOT NULL DEFAULT '',
+    broker_phone TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    archived_at TEXT,
+    renewed_from INTEGER REFERENCES insurance_policies(id) ON DELETE SET NULL,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    CHECK (ends_on > starts_on)
+  );
+  CREATE INDEX idx_insurance_policies_account ON insurance_policies(account_id, ends_on);
+  CREATE TABLE insurance_claims (
+    id INTEGER PRIMARY KEY,
+    policy_id INTEGER NOT NULL REFERENCES insurance_policies(id) ON DELETE CASCADE,
+    happened_on TEXT NOT NULL,
+    description TEXT NOT NULL,
+    claimed_cents INTEGER CHECK (claimed_cents >= 0),
+    status TEXT NOT NULL DEFAULT 'aberto' CHECK (status IN ('aberto', 'pago', 'negado')),
+    paid_cents INTEGER CHECK (paid_cents >= 0),
+    closed_on TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_insurance_claims_policy ON insurance_claims(policy_id);
+
+  CREATE TABLE store_keys (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    label TEXT NOT NULL,
+    copies INTEGER NOT NULL DEFAULT 1 CHECK (copies BETWEEN 1 AND 50),
+    note TEXT NOT NULL DEFAULT '',
+    archived_at TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_store_keys_account ON store_keys(account_id);
+  CREATE TABLE key_holders (
+    id INTEGER PRIMARY KEY,
+    key_id INTEGER NOT NULL REFERENCES store_keys(id) ON DELETE CASCADE,
+    person TEXT NOT NULL,
+    given_on TEXT NOT NULL,
+    returned_on TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    returned_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_key_holders_key ON key_holders(key_id);
+  `,
 ];
 
 function openDb(file) {
