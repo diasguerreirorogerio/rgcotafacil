@@ -183,13 +183,16 @@ function todayPage({ today, bills, deliveries, toCheck, replies, deadlines, need
   const lateBills = bills.filter((p) => p.due_on < today);
   const todayBills = bills.filter((p) => p.due_on === today);
   const counts = links.filter((l) => l.n > 0);
-  const nothing = !bills.length && !deliveries.length && !toCheck && !replies.length && !deadlines.length && !needBy.length && !counts.length;
+  // Lembretes leves (como os primeiros passos) aparecem, mas não contam como pendência.
+  const soft = counts.filter((l) => l.soft);
+  const nothing = !bills.length && !deliveries.length && !toCheck && !replies.length && !deadlines.length && !needBy.length && counts.length === soft.length;
   const card = (title, body, href, label) => html`<div class="card"><h2>${title}</h2>${body}${href ? html`<p><a href="${href}">${label}</a></p>` : ''}</div>`;
   return html`<div class="top"><div><h1>Hoje</h1>
     <p class="mute">${brDay(today)}${storeName ? ` · ${storeName}` : ''}. O que pede atenção hoje, num lugar só.</p></div></div>
   ${nothing ? html`<div class="card"><div class="empty"><h2>Nada pendente para hoje</h2>
     <p class="mute">Sem contas vencendo, entregas atrasadas, respostas novas ou prazos de cotação para hoje.</p>
-    <a class="btn" href="/cotacoes">Ir para as cotações</a></div></div>` : html`<div class="grid2 hoje">
+    <a class="btn" href="/cotacoes">Ir para as cotações</a></div></div>
+    ${soft.length ? html`<div class="card"><ul class="qlist">${soft.map((l) => html`<li class="qrow"><a href="${l.href}"><b>${l.label}</b></a><span class="badge">${l.n}</span></li>`)}</ul></div>` : ''}` : html`<div class="grid2 hoje">
     ${bills.length ? card(`Contas para pagar: ${R(sum(bills))}`, html`<ul class="qlist">${[...lateBills, ...todayBills].map((p) => html`<li class="qrow">
         <a href="/contas#conta-${p.id}"><b>${p.supplier_name || 'Sem fornecedor'}</b></a>
         <span class="mute">${p.description || ''}${p.installments > 1 ? ` · parcela ${p.installment} de ${p.installments}` : ''}</span>

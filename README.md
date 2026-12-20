@@ -459,7 +459,38 @@ pronto para mandar no WhatsApp ou imprimir.
 - **Fornecedores parados:** de quem a loja comprou e parou há 60, 90 ou 180 dias, com quanto comprava antes, e os cadastrados
   de quem nunca comprou.
 
+### Maquininhas, fotos, avisos, catálogo e o resultado do mês
+
+- **Conciliação das maquininhas:** anote as vendas no cartão do dia por maquininha e tipo (débito, crédito, parcelado, Pix). O app
+  usa a taxa e o prazo de cada maquininha para dizer quanto deve cair e em que dia, marca o que caiu e avisa na tela Hoje o que não
+  caiu no dia ou caiu com valor diferente (aceita até R$ 1,00 de diferença). A venda guarda a taxa e o prazo do dia em que foi anotada.
+- **Fotos e comprovantes:** guarde a foto do comprovante de uma conta paga, da mercadoria avariada, da reclamação, de um documento
+  da loja ou do recebimento, ou um PDF. A foto é diminuída no próprio celular (até 1,5 MB), o tipo é conferido pelo conteúdo
+  (JPG, PNG, WebP ou PDF) e o arquivo fica no banco, dentro da cópia de segurança.
+- **Avisos no celular:** notificação no celular (Web Push) quando um fornecedor responde, quando há conta atrasada ou vencendo em
+  até 2 dias e quando uma entrega passou do dia. Funciona sem o e-mail configurado. Cada pessoa liga no próprio aparelho e escolhe
+  os avisos. No iPhone, só com o Cota Fácil adicionado à tela de início. A chave do servidor é criada sozinha e guardada cifrada.
+- **Catálogo para clientes:** uma página pública (link difícil de adivinhar, que dá para trocar) com os produtos e preços de venda
+  escolhidos. O cliente escolhe as quantidades e faz o pedido: os itens entram em Encomendas de clientes e o cliente pode avisar a
+  loja pelo WhatsApp com o pedido escrito. No máximo 3 pedidos por minuto por aparelho e 200 por dia.
+- **Lote e recall:** anote o lote junto com a validade (no pedido entregue ou em Validades). Quando há um recall, o app mostra se a
+  loja recebeu o lote, de quem, quando e quanto ainda tem, e anota as providências (retirado, trocado, descartado). Um toque cria a
+  tarefa para a equipe tirar da venda.
+- **Reciclagem e descarte:** papelão, plástico, óleo, latinha vendidos ao reciclador, com peso, preço por kg, quem buscou e o
+  comprovante. Soma por material no mês e no ano e entra como receita no resultado do mês.
+- **Cheques recebidos de clientes:** cheques pré-datados com o dia de depositar (a tela Hoje avisa), depositados, compensados,
+  devolvidos (com o motivo do Banco Central) e repassados a fornecedor.
+- **Resultado do mês:** vendas e outras receitas menos a mercadoria comprada, as contas pagas que não são mercadoria, as despesas
+  do caixa, o pagamento da equipe fora de A pagar e as taxas das maquininhas. Mostra os últimos 6 meses. Só para o dono e quem aprova.
+- **Conexão com o sistema da loja (API):** o dono cria uma chave (só o resumo dela fica no banco) para o caixa ou o ERP mandar as
+  vendas do dia, os preços de venda e o estoque pelo código de barras, ou ler os produtos. A chave só faz o que foi marcado, só na
+  loja escolhida, até 120 chamadas por minuto, e pode ser desligada a qualquer hora. Os endereços estão na própria tela.
+- **Menu sob medida e primeiros passos:** cada pessoa escolhe até 12 atalhos, que aparecem abaixo do menu em todas as telas, e
+  esconde do menu o que não usa. Os primeiros passos mostram o caminho para a loja nova começar e aparecem em Hoje até ficarem
+  prontos ou serem escondidos.
+
 O sistema não manda mensagens para fornecedores. O WhatsApp abre com o texto pronto e quem manda é o lojista.
+Os avisos no celular vão só para os aparelhos em que a própria pessoa ligou.
 Os únicos e-mails que o sistema manda são o código para entrar, os avisos da verificação em duas etapas, o link de confirmação de e-mail, o de nova senha, o aviso de resposta
 de fornecedor, o aviso de pedido de aprovação, o resumo semanal e o aviso de contas a vencer (para quem deixou ligado), e só depois que o envio
 de e-mail é configurado (veja abaixo).
@@ -693,6 +724,8 @@ src/
                 cobertura do estoque, estoque mínimo sugerido, tabela de preços para clientes e margem por categoria
   almoxarifado.js  despesas do caixa, rebaixa por vencimento, endereço dos produtos, cestas e kits, contas repetidas,
                 fornecedor suspenso, contagem rotativa, desconto por quantidade, extrato para o fornecedor e fornecedores parados
+  central.js    conciliação das maquininhas, fotos e comprovantes, avisos no celular, catálogo para clientes, lote e
+                recall, reciclagem, cheques recebidos, resultado do mês, conexão com o sistema da loja (API) e menu sob medida
   holidays.js   feriados cadastrados pela loja
   digest.js     dados e texto do resumo semanal
   config.js     planos e cobrança a partir das variáveis de ambiente

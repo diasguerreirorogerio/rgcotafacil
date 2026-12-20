@@ -1073,6 +1073,9 @@ function accountPage({ user, account, saved, mailOn = false, error = null }) {
         <li><a href="/doacoes">Doações</a> · <a href="/verbas">Verbas de fornecedor</a> · <a href="/rendimento">Rendimento de carnes e hortifrúti</a> · <a href="/transferencias">Transferências entre lojas</a></li>
         <li><a href="/banco-horas">Banco de horas</a> · <a href="/energia">Relógio de luz</a> · <a href="/seguros">Seguros da loja</a> · <a href="/chaves">Chaves da loja</a></li>
         ${canApproveAll ? html`<li><a href="/simples">Faturamento e Simples Nacional</a> · <a href="/provisoes">Provisão de 13º e férias</a></li>` : ''}
+        <li><a href="/conciliacao">Conciliação das maquininhas</a> · <a href="/fotos">Fotos e comprovantes</a> · <a href="/catalogo">Catálogo para clientes</a></li>
+        <li><a href="/recall">Lote e recall</a> · <a href="/reciclagem">Reciclagem e descarte</a> · <a href="/cheques-recebidos">Cheques recebidos</a>${canApproveAll ? html` · <a href="/resultado">Resultado do mês</a>` : ''}</li>
+        <li><a href="/conta/celular">Avisos no celular</a> · <a href="/conta/menu">Menu sob medida</a> · <a href="/primeiros-passos">Primeiros passos</a>${owner ? html` · <a href="/conta/api">Conexão com o sistema da loja</a>` : ''}</li>
         ${perms.seeLog ? html`<li><a href="/atividade">Registro de atividade</a></li>` : ''}
         ${owner ? html`<li><a href="/conta/exportar">Baixar todos os dados da conta (JSON)</a></li>` : ''}
       </ul>

@@ -2064,6 +2064,192 @@ const MIGRATIONS = [
   );
   CREATE INDEX idx_key_holders_key ON key_holders(key_id);
   `,
+  // 26: conciliação das maquininhas, fotos e comprovantes, avisos no celular, catálogo para clientes, lote e recall,
+  // reciclagem e descarte, cheques recebidos de clientes, conexão com o sistema da loja (API) e menu sob medida.
+  // Só tabelas novas e colunas novas com valor padrão: nada do que já existe muda.
+  `
+  ALTER TABLE card_machines ADD COLUMN debit_days INTEGER CHECK (debit_days >= 0);
+  ALTER TABLE card_machines ADD COLUMN pix_days INTEGER CHECK (pix_days >= 0);
+  CREATE TABLE card_sales (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    machine_id INTEGER REFERENCES card_machines(id) ON DELETE SET NULL,
+    machine_name TEXT NOT NULL,
+    sold_on TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('debito', 'credito', 'parcelado', 'pix')),
+    gross_cents INTEGER NOT NULL CHECK (gross_cents > 0),
+    installments INTEGER NOT NULL DEFAULT 1 CHECK (installments BETWEEN 1 AND 18),
+    fee_pct REAL NOT NULL DEFAULT 0 CHECK (fee_pct >= 0),
+    days INTEGER NOT NULL DEFAULT 0 CHECK (days >= 0),
+    net_cents INTEGER NOT NULL,
+    last_on TEXT NOT NULL,
+    received_cents INTEGER CHECK (received_cents >= 0),
+    received_on TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    received_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_card_sales_account ON card_sales(account_id, sold_on);
+
+  CREATE TABLE attachments (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('conta', 'problema', 'reclamacao', 'documento', 'recebimento', 'outro')),
+    ref_id INTEGER,
+    caption TEXT NOT NULL DEFAULT '',
+    mime TEXT NOT NULL CHECK (mime IN ('image/jpeg', 'image/png', 'image/webp', 'application/pdf')),
+    size INTEGER NOT NULL CHECK (size > 0),
+    data BLOB NOT NULL,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_attachments_ref ON attachments(account_id, kind, ref_id);
+
+  CREATE TABLE push_subscriptions (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    endpoint TEXT NOT NULL UNIQUE,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    kinds TEXT NOT NULL DEFAULT 'resposta,contas,entregas',
+    device TEXT NOT NULL DEFAULT '',
+    fail_count INTEGER NOT NULL DEFAULT 0,
+    last_ok_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_push_user ON push_subscriptions(user_id);
+  CREATE TABLE push_log (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    ref TEXT NOT NULL,
+    sent_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (user_id, kind, ref)
+  );
+
+  CREATE TABLE catalogs (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    token TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL DEFAULT '',
+    whatsapp TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    take_orders INTEGER NOT NULL DEFAULT 1 CHECK (take_orders IN (0, 1)),
+    enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE catalog_items (
+    catalog_id INTEGER NOT NULL REFERENCES catalogs(id) ON DELETE CASCADE,
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    PRIMARY KEY (catalog_id, product_id)
+  );
+  CREATE TABLE catalog_orders (
+    id INTEGER PRIMARY KEY,
+    catalog_id INTEGER NOT NULL REFERENCES catalogs(id) ON DELETE CASCADE,
+    customer TEXT NOT NULL,
+    phone TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    total_cents INTEGER NOT NULL DEFAULT 0,
+    lines INTEGER NOT NULL DEFAULT 0,
+    ip_hash TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_catalog_orders ON catalog_orders(catalog_id, created_at);
+
+  ALTER TABLE product_lots ADD COLUMN lot_code TEXT NOT NULL DEFAULT '';
+  CREATE TABLE recalls (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    product_name TEXT NOT NULL DEFAULT '',
+    lot_code TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'fornecedor' CHECK (source IN ('fornecedor', 'fabricante', 'anvisa', 'mapa', 'outro')),
+    announced_on TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    closed_at TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_recalls_account ON recalls(account_id);
+  CREATE TABLE recall_actions (
+    id INTEGER PRIMARY KEY,
+    recall_id INTEGER NOT NULL REFERENCES recalls(id) ON DELETE CASCADE,
+    lot_id INTEGER REFERENCES product_lots(id) ON DELETE SET NULL,
+    action TEXT NOT NULL CHECK (action IN ('retirado', 'trocado', 'descartado', 'vendido')),
+    qty REAL CHECK (qty >= 0),
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE recycling (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    sold_on TEXT NOT NULL,
+    material TEXT NOT NULL CHECK (material IN ('papelao', 'plastico', 'oleo', 'metal', 'vidro', 'organico', 'outro')),
+    qty REAL NOT NULL CHECK (qty > 0),
+    unit_cents INTEGER CHECK (unit_cents >= 0),
+    total_cents INTEGER NOT NULL DEFAULT 0 CHECK (total_cents >= 0),
+    buyer TEXT NOT NULL DEFAULT '',
+    document TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_recycling_account ON recycling(account_id, sold_on);
+
+  CREATE TABLE received_cheques (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    customer TEXT NOT NULL,
+    phone TEXT NOT NULL DEFAULT '',
+    bank TEXT NOT NULL DEFAULT '',
+    number TEXT NOT NULL DEFAULT '',
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    received_on TEXT NOT NULL,
+    good_on TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'carteira' CHECK (status IN ('carteira', 'depositado', 'compensado', 'devolvido', 'repassado')),
+    status_on TEXT,
+    return_reason TEXT NOT NULL DEFAULT '',
+    supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
+    passed_to TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    updated_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_received_cheques_account ON received_cheques(account_id, status, good_on);
+
+  CREATE TABLE api_keys (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    prefix TEXT NOT NULL,
+    scopes TEXT NOT NULL DEFAULT '',
+    calls INTEGER NOT NULL DEFAULT 0,
+    last_used_at TEXT,
+    revoked_at TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_api_keys_account ON api_keys(account_id);
+
+  CREATE TABLE user_menus (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    shortcuts TEXT NOT NULL DEFAULT '[]',
+    hidden TEXT NOT NULL DEFAULT '[]',
+    guide_hidden_at TEXT,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  `,
 ];
 
 function openDb(file) {

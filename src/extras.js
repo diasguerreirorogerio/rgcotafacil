@@ -408,6 +408,22 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(caches.match(req).then((hit) => hit || fetch(req)));
   }
 });
+// Avisos no celular: o servidor manda só título, texto e a tela para abrir (sempre deste site).
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (err) { d = {}; }
+  const url = typeof d.url === 'string' && d.url.startsWith('/') ? d.url : '/hoje';
+  e.waitUntil(self.registration.showNotification(d.title || 'Cota Fácil', { body: d.body || '', icon: '/static/icon-192.png', badge: '/static/icon-192.png', data: { url } }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || '/hoje', self.location.origin);
+  if (url.origin !== self.location.origin) return;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    for (const c of list) if (c.url.startsWith(self.location.origin) && 'focus' in c) { c.navigate(url.href); return c.focus(); }
+    return self.clients.openWindow(url.href);
+  }));
+});
 `);
   });
 
