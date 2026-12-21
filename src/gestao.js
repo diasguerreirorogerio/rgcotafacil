@@ -512,6 +512,41 @@ function registerGestao(app, ctx) {
         FROM received_cheques WHERE account_id = ? ORDER BY received_on, id`, acc),
       // As chaves de conexão saem sem o código (só o começo dele).
       chaves_de_conexao: all('SELECT store_id, name, prefix, scopes, calls, last_used_at, revoked_at, created_by, created_at FROM api_keys WHERE account_id = ? ORDER BY id', acc),
+      convenios: all('SELECT id, store_id, name, doc, contact, phone, due_days, discount_pct, note, archived_at, created_by FROM company_accounts WHERE account_id = ? ORDER BY id', acc)
+        .map((c) => ({
+          ...c,
+          pessoas: all('SELECT id, person, badge, limit_cents, archived_at FROM company_members WHERE company_id = ? ORDER BY id', c.id),
+          compras: all('SELECT member_id, closing_id, bought_on, amount_cents, note, created_by FROM company_purchases WHERE company_id = ? ORDER BY bought_on, id', c.id),
+          fechamentos: all('SELECT id, period_start, period_end, total_cents, discount_cents, due_on, paid_on, paid_cents, created_by FROM company_closings WHERE company_id = ? ORDER BY id', c.id),
+        })),
+      cartoes_da_loja: all('SELECT id, store_id, name, last4, closing_day, due_day, limit_cents, archived_at, created_by FROM store_cards WHERE account_id = ? ORDER BY id', acc)
+        .map((c) => ({
+          ...c,
+          compras: all('SELECT bought_on, description, supplier_name, amount_cents, installments, category, created_by FROM store_card_purchases WHERE card_id = ? ORDER BY bought_on, id', c.id),
+          faturas_lancadas: all('SELECT month, payable_id, amount_cents, launched_by, launched_at FROM store_card_invoices WHERE card_id = ? ORDER BY month', c.id),
+        })),
+      contratos: all(`SELECT id, store_id, title, party, kind, monthly_cents, starts_on, ends_on, auto_renew, notice_days, adjust_month, adjust_index, penalty, note, archived_at, created_by
+        FROM store_contracts WHERE account_id = ? ORDER BY id`, acc)
+        .map((c) => ({ ...c, historico: all('SELECT kind, day, old_cents, new_cents, old_end, new_end, note, created_by FROM contract_events WHERE contract_id = ? ORDER BY id', c.id) })),
+      obras: all('SELECT id, store_id, title, budget_cents, starts_on, target_on, done_on, note, archived_at, created_by FROM store_projects WHERE account_id = ? ORDER BY id', acc)
+        .map((p) => ({
+          ...p,
+          etapas: all('SELECT stage, budget_cents FROM project_budgets WHERE project_id = ? ORDER BY stage', p.id),
+          gastos: all('SELECT stage, description, supplier_name, amount_cents, spent_on, paid, created_by FROM project_costs WHERE project_id = ? ORDER BY spent_on, id', p.id),
+        })),
+      treinamentos: all('SELECT store_id, person, course, provider, done_on, valid_months, expires_on, hours, note, created_by FROM trainings WHERE account_id = ? ORDER BY done_on, id', acc),
+      faltas_e_atrasos: all('SELECT store_id, person, day, kind, minutes, justified, note, created_by FROM staff_absences WHERE account_id = ? ORDER BY day, id', acc),
+      mural: all('SELECT id, store_id, title, body, pinned, expires_on, archived_at, created_by, created_at FROM notices WHERE account_id = ? ORDER BY id', acc)
+        .map((n) => ({ ...n, lido_por: all('SELECT user_id, read_at FROM notice_reads WHERE notice_id = ? ORDER BY read_at', n.id) })),
+      // A pesquisa sai sem o link (o código dele) e sem o resumo do IP de quem respondeu.
+      pesquisa: (() => {
+        const s = all('SELECT id, store_id, title, question, enabled, created_at FROM surveys WHERE account_id = ?', acc)[0];
+        return s ? { ...s, respostas: all('SELECT score, comment, contact, answered_on, hidden_at FROM survey_answers WHERE survey_id = ? ORDER BY id', s.id) } : null;
+      })(),
+      recibos: all(`SELECT store_id, number, payee, payee_doc, amount_cents, description, paid_on, method, city, canceled_at, canceled_by, created_by
+        FROM payment_receipts WHERE account_id = ? ORDER BY number`, acc),
+      obrigacoes: all('SELECT id, name, kind, frequency, due_day, due_month, shift, note, archived_at, created_by FROM obligations WHERE account_id = ? ORDER BY id', acc)
+        .map((o) => ({ ...o, feitos: all('SELECT period, done_on, amount_cents, note, created_by FROM obligation_done WHERE obligation_id = ? ORDER BY period', o.id) })),
       atividade: all('SELECT created_at, user_name, store_id, quote_id, action, detail FROM activity WHERE account_id = ? ORDER BY id DESC LIMIT 5000', acc),
     };
     logActivity(db, { user: req.user, accountId: acc, storeId: null, action: 'dados_exportados' });

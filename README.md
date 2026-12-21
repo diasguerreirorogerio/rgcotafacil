@@ -489,6 +489,32 @@ pronto para mandar no WhatsApp ou imprimir.
   esconde do menu o que não usa. Os primeiros passos mostram o caminho para a loja nova começar e aparecem em Hoje até ficarem
   prontos ou serem escondidos.
 
+### Convênios, cartão da loja, contratos, equipe e impostos
+
+- **Convênios com empresas:** os funcionários de uma empresa compram e a empresa paga de uma vez. Cada pessoa pode ter um limite
+  (passar dele pede uma marcação). O fechamento junta as compras até o dia escolhido, tira o desconto do convênio, dá o vencimento e
+  monta o texto e o extrato por pessoa para a loja mandar. Dá para anotar o recebimento e desfazer um fechamento ainda não pago.
+- **Cartão de crédito da loja:** as compras no cartão da empresa, à vista ou em até 24 parcelas. Pelo dia do fechamento e do
+  vencimento, cada parcela vai para a fatura certa. A fatura é lançada em A pagar com um toque e atualizada se mudar depois (até
+  ser paga), e a tela Hoje avisa a fatura fechada que vence em até 7 dias sem estar em A pagar. Só os 4 últimos números do cartão.
+- **Contratos da loja:** aluguel, internet, sistema, alarme, contador: fim, renovação automática, aviso prévio, mês e índice do
+  reajuste e multa. A tela Hoje avisa quando o contrato entra no prazo do aviso prévio. Reajustes e renovações ficam anotados.
+- **Obras e reformas:** orçamento total e por etapa, cada gasto (pago ou a pagar), quanto falta e quando passou do previsto.
+- **Treinamentos da equipe:** curso, quem fez (várias pessoas de uma vez), quando e até quando vale. O curso refeito substitui o
+  antigo, e a tela Hoje avisa o que vence em 30 dias.
+- **Faltas e atrasos:** faltas, atrasos e saídas mais cedo, com ou sem justificativa, o resumo do mês por pessoa e os últimos 12
+  meses de cada um. Só para o dono e quem aprova.
+- **Mural de avisos:** recados para a equipe, fixos no alto ou com data para sair. Cada pessoa marca que leu (até quem é só
+  leitura), quem publicou vê quem falta, e a tela Hoje mostra os avisos não lidos.
+- **Pesquisa de satisfação:** link público (difícil de adivinhar, dá para trocar) em que o cliente dá uma nota de 0 a 10 e um
+  comentário. Mostra a nota de recomendação (NPS) e a média do mês e dos últimos 6 meses, e um cartaz para imprimir. No máximo 3
+  respostas por minuto por aparelho e 300 por dia. O contato deixado pelo cliente só aparece para o dono e quem aprova.
+- **Recibos de pagamento:** recibo numerado para diarista, frete ou conserto, com o valor por extenso e o CPF ou CNPJ conferido,
+  para imprimir e a pessoa assinar. Recibo cancelado não reaproveita o número.
+- **Agenda de impostos e obrigações:** DAS, FGTS, INSS, salários, declarações anuais e taxas, todo mês ou todo ano, passando para
+  o dia útil seguinte ou anterior quando cai em fim de semana ou feriado (os da loja também). Marca o que foi feito, com o valor,
+  e a tela Hoje avisa o que vence no dia ou atrasou. As sugestões são as datas mais comuns: a loja confere com o contador.
+
 O sistema não manda mensagens para fornecedores. O WhatsApp abre com o texto pronto e quem manda é o lojista.
 Os avisos no celular vão só para os aparelhos em que a própria pessoa ligou.
 Os únicos e-mails que o sistema manda são o código para entrar, os avisos da verificação em duas etapas, o link de confirmação de e-mail, o de nova senha, o aviso de resposta
@@ -726,6 +752,8 @@ src/
                 fornecedor suspenso, contagem rotativa, desconto por quantidade, extrato para o fornecedor e fornecedores parados
   central.js    conciliação das maquininhas, fotos e comprovantes, avisos no celular, catálogo para clientes, lote e
                 recall, reciclagem, cheques recebidos, resultado do mês, conexão com o sistema da loja (API) e menu sob medida
+  gerencia.js   convênios com empresas, cartão de crédito da loja, contratos, obras e reformas, treinamentos, faltas
+                e atrasos, mural de avisos, pesquisa de satisfação, recibos e agenda de impostos e obrigações
   holidays.js   feriados cadastrados pela loja
   digest.js     dados e texto do resumo semanal
   config.js     planos e cobrança a partir das variáveis de ambiente

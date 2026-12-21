@@ -42,6 +42,7 @@ const { registerBastidores } = require('./bastidores');
 const { registerExpediente } = require('./expediente');
 const { registerEscritorio } = require('./escritorio');
 const { registerCentral } = require('./central');
+const { registerGerencia } = require('./gerencia');
 const { parseBonus } = require('./core/bonus');
 const opViews = require('./views/operacao');
 const { html } = require('./views/html');
@@ -201,7 +202,7 @@ function createApp(db, config = {}) {
     if (req.method !== 'POST' || !req.user || !req.user.perms.readOnly) return next();
     if (READ_ONLY_OK.includes(req.path) || req.path.startsWith('/conta/seguranca') || req.path.startsWith('/conta/celular') || req.path.startsWith('/c/')
       || req.path === '/conta/menu' || req.path === '/primeiros-passos/esconder' || req.path.startsWith('/v/')
-      || req.path.startsWith('/f/') || req.path.startsWith('/convite/')) return next();
+      || req.path.startsWith('/f/') || req.path.startsWith('/convite/') || req.path.startsWith('/avalie/') || /^\/mural\/\d+\/li$/.test(req.path)) return next();
     forbidden(req, res, 'Seu acesso é só de leitura. Peça para o dono da conta mudar seu papel na equipe se precisar alterar algo.');
   });
 
@@ -2229,6 +2230,11 @@ function createApp(db, config = {}) {
     db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks, secretKey, pushTransport: cfg.pushTransport,
   });
   Object.assign(hooks, { todayLinks: central.todayLinks, pushReply: central.pushReply, pushDaily: central.pushDaily, menuOf: central.menuOf });
+
+  // Vigésima rodada: convênios com empresas, cartão de crédito da loja, contratos, obras e reformas, treinamentos,
+  // faltas e atrasos, mural de avisos, pesquisa de satisfação, recibos de pagamento e agenda de impostos e obrigações.
+  const gerencia = registerGerencia(app, { db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks });
+  Object.assign(hooks, { todayLinks: gerencia.todayLinks });
 
   app.use(notFound);
   // eslint-disable-next-line no-unused-vars
