@@ -515,6 +515,30 @@ pronto para mandar no WhatsApp ou imprimir.
   o dia útil seguinte ou anterior quando cai em fim de semana ou feriado (os da loja também). Marca o que foi feito, com o valor,
   e a tela Hoje avisa o que vence no dia ou atrasou. As sugestões são as datas mais comuns: a loja confere com o contador.
 
+### Achados e perdidos, sorteios, reuniões e equipe
+
+- **Achados e perdidos:** o que o cliente esqueceu na loja, onde ficou guardado e para quem foi devolvido. Depois de 30 dias sem dono,
+  a tela Hoje avisa quem aprova para anotar o destino (doado, descartado ou entregue à polícia).
+- **Sorteios e promoções:** "a cada R$ 50, um cupom". O app conta os cupons de cada cliente, mostra a faixa de números de cada um,
+  sorteia um número ao acaso no dia marcado e monta a mensagem para o ganhador (quem manda é a loja). Se o ganhador não retirar,
+  dá para sortear outro sem ele. Lembra que sorteio com compra precisa de autorização do governo federal.
+- **Reuniões da equipe:** pauta, ata e as tarefas combinadas, com quem faz e até quando. As tarefas atrasadas aparecem em Hoje e a
+  ata sai em texto pronto para o grupo da equipe.
+- **Vagas e candidatos:** vagas abertas, currículos, etapa de cada candidato, nota e texto pronto para divulgar a vaga. Os dados de
+  quem não foi chamado podem ser apagados. Só para o dono e quem aprova.
+- **Caixa de ideias:** qualquer pessoa da equipe, até quem só tem leitura, manda ideias (com ou sem o nome) e vota nas dos colegas.
+  Quem aprova responde. A ideia sem nome não mostra quem mandou nem no registro de atividade nem na exportação.
+- **Procedimentos da loja:** o passo a passo de cada tarefa. Cada pessoa marca que leu; mudar o texto cria uma versão nova e todos
+  precisam ler de novo (a tela Hoje avisa).
+- **Vale-transporte e vale-refeição:** quanto cada pessoa recebe no mês e quanto a loja paga, com o desconto de até 6% do salário no
+  vale-transporte e os dias úteis do mês (com ou sem sábado, sem os feriados nacionais e os da loja). Só para o dono e quem aprova.
+- **Advertências e elogios:** o histórico de cada pessoa nos últimos 12 meses. A advertência por escrito e a suspensão (até 30 dias)
+  saem em folha para imprimir, com a linha de ciência. Só para o dono e quem aprova.
+- **Exames ocupacionais:** admissional, periódico, retorno, mudança de função e demissional, com a validade (12 meses se não disser)
+  e o aviso em Hoje do que vence em 30 dias. Guarda só se a pessoa está apta, nunca o diagnóstico. Só para o dono e quem aprova.
+- **Reembolsos à equipe:** quem pagou do próprio bolso pede o reembolso; quem aprova aprova, recusa com o motivo e anota o pagamento.
+  Quem não aprova vê só os próprios pedidos, e a tela Hoje avisa os pedidos esperando aprovação.
+
 O sistema não manda mensagens para fornecedores. O WhatsApp abre com o texto pronto e quem manda é o lojista.
 Os avisos no celular vão só para os aparelhos em que a própria pessoa ligou.
 Os únicos e-mails que o sistema manda são o código para entrar, os avisos da verificação em duas etapas, o link de confirmação de e-mail, o de nova senha, o aviso de resposta
@@ -754,6 +778,8 @@ src/
                 recall, reciclagem, cheques recebidos, resultado do mês, conexão com o sistema da loja (API) e menu sob medida
   gerencia.js   convênios com empresas, cartão de crédito da loja, contratos, obras e reformas, treinamentos, faltas
                 e atrasos, mural de avisos, pesquisa de satisfação, recibos e agenda de impostos e obrigações
+  pessoal.js    achados e perdidos, sorteios e promoções, reuniões, vagas e candidatos, caixa de ideias, procedimentos,
+                vale-transporte e vale-refeição, advertências e elogios, exames ocupacionais e reembolsos à equipe
   holidays.js   feriados cadastrados pela loja
   digest.js     dados e texto do resumo semanal
   config.js     planos e cobrança a partir das variáveis de ambiente
