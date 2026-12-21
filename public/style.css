@@ -644,3 +644,21 @@ ol.guide { padding-left: 20px; }
 ol.guide li { padding: 6px 0; }
 ol.guide li.done a { color: var(--muted); }
 fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 0 0 10px; }
+
+/* Vigésima rodada: barra do orçamento das obras, notas da pesquisa de satisfação, mural e recibo. */
+.meter { display: inline-block; width: 90px; height: 8px; border-radius: 4px; background: var(--soft); vertical-align: middle; overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; background: var(--brand); }
+.meter.over i { background: #c0392b; }
+.pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+b.neg { color: #c0392b; }
+.nota { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.nota-op { position: relative; }
+.nota-op input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.nota-op span { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 8px; font-weight: 700; cursor: pointer; }
+.nota-op input:checked + span { background: var(--brand); border-color: var(--brand); color: #fff; }
+.nota-op input:focus-visible + span { outline: 2px solid var(--brand); outline-offset: 2px; }
+.card.pinned { border-left: 3px solid var(--brand); }
+.folha.recibo p { line-height: 1.7; }
+.folha .assinatura { margin-top: 48px; }
+.folha.cartaz { text-align: center; }
+.folha.cartaz .big { font-size: 22px; overflow-wrap: anywhere; }

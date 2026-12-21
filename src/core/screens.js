@@ -143,6 +143,16 @@ const SCREENS = [
   { href: '/conta/api', label: 'Conexão com o sistema da loja' },
   { href: '/conta/menu', label: 'Menu sob medida' },
   { href: '/primeiros-passos', label: 'Primeiros passos' },
+  { href: '/convenios', label: 'Convênios com empresas' },
+  { href: '/cartoes', label: 'Cartão de crédito da loja' },
+  { href: '/contratos', label: 'Contratos da loja' },
+  { href: '/obras', label: 'Obras e reformas' },
+  { href: '/treinamentos', label: 'Treinamentos da equipe' },
+  { href: '/ausencias', label: 'Faltas e atrasos' },
+  { href: '/mural', label: 'Mural de avisos' },
+  { href: '/pesquisa', label: 'Pesquisa de satisfação' },
+  { href: '/recibos', label: 'Recibos de pagamento' },
+  { href: '/obrigacoes', label: 'Impostos e obrigações' },
 ];
 
 module.exports = { SCREENS };

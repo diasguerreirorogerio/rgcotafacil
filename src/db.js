@@ -2250,6 +2250,293 @@ const MIGRATIONS = [
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   `,
+  // 27: vigésima rodada. Só tabelas novas: convênios com empresas, cartão de crédito da loja, contratos, obras e reformas,
+  // treinamentos, faltas e atrasos, mural de avisos, pesquisa de satisfação, recibos e agenda de impostos e obrigações.
+  `
+  CREATE TABLE company_accounts (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    doc TEXT NOT NULL DEFAULT '',
+    contact TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    due_days INTEGER NOT NULL DEFAULT 10,
+    discount_pct REAL NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '',
+    archived_at TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_company_accounts_account ON company_accounts(account_id);
+  CREATE TABLE company_members (
+    id INTEGER PRIMARY KEY,
+    company_id INTEGER NOT NULL REFERENCES company_accounts(id) ON DELETE CASCADE,
+    person TEXT NOT NULL,
+    badge TEXT NOT NULL DEFAULT '',
+    limit_cents INTEGER CHECK (limit_cents IS NULL OR limit_cents >= 0),
+    archived_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_company_members_company ON company_members(company_id);
+  CREATE TABLE company_closings (
+    id INTEGER PRIMARY KEY,
+    company_id INTEGER NOT NULL REFERENCES company_accounts(id) ON DELETE CASCADE,
+    period_start TEXT NOT NULL,
+    period_end TEXT NOT NULL,
+    total_cents INTEGER NOT NULL DEFAULT 0,
+    discount_cents INTEGER NOT NULL DEFAULT 0,
+    due_on TEXT,
+    paid_on TEXT,
+    paid_cents INTEGER,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_company_closings_company ON company_closings(company_id);
+  CREATE TABLE company_purchases (
+    id INTEGER PRIMARY KEY,
+    company_id INTEGER NOT NULL REFERENCES company_accounts(id) ON DELETE CASCADE,
+    member_id INTEGER REFERENCES company_members(id) ON DELETE SET NULL,
+    closing_id INTEGER REFERENCES company_closings(id) ON DELETE SET NULL,
+    bought_on TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_company_purchases_company ON company_purchases(company_id, closing_id);
+
+  CREATE TABLE store_cards (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    last4 TEXT NOT NULL DEFAULT '',
+    closing_day INTEGER NOT NULL CHECK (closing_day BETWEEN 1 AND 31),
+    due_day INTEGER NOT NULL CHECK (due_day BETWEEN 1 AND 31),
+    limit_cents INTEGER CHECK (limit_cents IS NULL OR limit_cents >= 0),
+    archived_at TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_store_cards_account ON store_cards(account_id);
+  CREATE TABLE store_card_purchases (
+    id INTEGER PRIMARY KEY,
+    card_id INTEGER NOT NULL REFERENCES store_cards(id) ON DELETE CASCADE,
+    bought_on TEXT NOT NULL,
+    description TEXT NOT NULL,
+    supplier_name TEXT NOT NULL DEFAULT '',
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    installments INTEGER NOT NULL DEFAULT 1 CHECK (installments BETWEEN 1 AND 24),
+    category TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_store_card_purchases_card ON store_card_purchases(card_id, bought_on);
+  CREATE TABLE store_card_invoices (
+    card_id INTEGER NOT NULL REFERENCES store_cards(id) ON DELETE CASCADE,
+    month TEXT NOT NULL,
+    payable_id INTEGER REFERENCES payables(id) ON DELETE SET NULL,
+    amount_cents INTEGER NOT NULL DEFAULT 0,
+    launched_by TEXT NOT NULL DEFAULT '',
+    launched_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (card_id, month)
+  );
+
+  CREATE TABLE store_contracts (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    party TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL DEFAULT 'outro',
+    monthly_cents INTEGER CHECK (monthly_cents IS NULL OR monthly_cents >= 0),
+    starts_on TEXT NOT NULL,
+    ends_on TEXT,
+    auto_renew INTEGER NOT NULL DEFAULT 0,
+    notice_days INTEGER NOT NULL DEFAULT 0,
+    adjust_month INTEGER CHECK (adjust_month IS NULL OR adjust_month BETWEEN 1 AND 12),
+    adjust_index TEXT NOT NULL DEFAULT 'nenhum',
+    penalty TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    archived_at TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_store_contracts_account ON store_contracts(account_id);
+  CREATE TABLE contract_events (
+    id INTEGER PRIMARY KEY,
+    contract_id INTEGER NOT NULL REFERENCES store_contracts(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    day TEXT NOT NULL,
+    old_cents INTEGER,
+    new_cents INTEGER,
+    old_end TEXT,
+    new_end TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_contract_events_contract ON contract_events(contract_id);
+
+  CREATE TABLE store_projects (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    budget_cents INTEGER CHECK (budget_cents IS NULL OR budget_cents >= 0),
+    starts_on TEXT,
+    target_on TEXT,
+    done_on TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    archived_at TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_store_projects_account ON store_projects(account_id);
+  CREATE TABLE project_budgets (
+    project_id INTEGER NOT NULL REFERENCES store_projects(id) ON DELETE CASCADE,
+    stage TEXT NOT NULL,
+    budget_cents INTEGER NOT NULL CHECK (budget_cents >= 0),
+    PRIMARY KEY (project_id, stage)
+  );
+  CREATE TABLE project_costs (
+    id INTEGER PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES store_projects(id) ON DELETE CASCADE,
+    stage TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL,
+    supplier_name TEXT NOT NULL DEFAULT '',
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    spent_on TEXT NOT NULL,
+    paid INTEGER NOT NULL DEFAULT 1,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_project_costs_project ON project_costs(project_id);
+
+  CREATE TABLE trainings (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    person TEXT NOT NULL,
+    course TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT '',
+    done_on TEXT NOT NULL,
+    valid_months INTEGER,
+    expires_on TEXT,
+    hours REAL,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_trainings_account ON trainings(account_id, expires_on);
+
+  CREATE TABLE staff_absences (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    person TEXT NOT NULL,
+    day TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    minutes INTEGER,
+    justified TEXT NOT NULL DEFAULT 'nao',
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_staff_absences_account ON staff_absences(account_id, day);
+
+  CREATE TABLE notices (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    pinned INTEGER NOT NULL DEFAULT 0,
+    expires_on TEXT,
+    archived_at TEXT,
+    created_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_notices_account ON notices(account_id);
+  CREATE TABLE notice_reads (
+    notice_id INTEGER NOT NULL REFERENCES notices(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    read_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (notice_id, user_id)
+  );
+
+  CREATE TABLE surveys (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    token TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL DEFAULT '',
+    question TEXT NOT NULL DEFAULT '',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE survey_answers (
+    id INTEGER PRIMARY KEY,
+    survey_id INTEGER NOT NULL REFERENCES surveys(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score BETWEEN 0 AND 10),
+    comment TEXT NOT NULL DEFAULT '',
+    contact TEXT NOT NULL DEFAULT '',
+    ip_hash TEXT NOT NULL DEFAULT '',
+    answered_on TEXT NOT NULL,
+    hidden_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_survey_answers_survey ON survey_answers(survey_id, answered_on);
+
+  CREATE TABLE payment_receipts (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    number INTEGER NOT NULL,
+    payee TEXT NOT NULL,
+    payee_doc TEXT NOT NULL DEFAULT '',
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    description TEXT NOT NULL,
+    paid_on TEXT NOT NULL,
+    method TEXT NOT NULL DEFAULT 'dinheiro',
+    city TEXT NOT NULL DEFAULT '',
+    canceled_at TEXT,
+    canceled_by TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (account_id, number)
+  );
+
+  CREATE TABLE obligations (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'outro',
+    frequency TEXT NOT NULL DEFAULT 'mensal',
+    due_day INTEGER NOT NULL CHECK (due_day BETWEEN 1 AND 31),
+    due_month INTEGER CHECK (due_month IS NULL OR due_month BETWEEN 1 AND 12),
+    shift TEXT NOT NULL DEFAULT 'manter',
+    note TEXT NOT NULL DEFAULT '',
+    archived_at TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_obligations_account ON obligations(account_id);
+  CREATE TABLE obligation_done (
+    id INTEGER PRIMARY KEY,
+    obligation_id INTEGER NOT NULL REFERENCES obligations(id) ON DELETE CASCADE,
+    period TEXT NOT NULL,
+    done_on TEXT NOT NULL,
+    amount_cents INTEGER,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (obligation_id, period)
+  );
+  `,
 ];
 
 function openDb(file) {
