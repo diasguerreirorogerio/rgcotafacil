@@ -153,6 +153,16 @@ const SCREENS = [
   { href: '/pesquisa', label: 'Pesquisa de satisfação' },
   { href: '/recibos', label: 'Recibos de pagamento' },
   { href: '/obrigacoes', label: 'Impostos e obrigações' },
+  { href: '/achados', label: 'Achados e perdidos' },
+  { href: '/sorteios', label: 'Sorteios e promoções' },
+  { href: '/reunioes', label: 'Reuniões da equipe' },
+  { href: '/vagas', label: 'Vagas e candidatos' },
+  { href: '/ideias', label: 'Caixa de ideias' },
+  { href: '/procedimentos', label: 'Procedimentos da loja' },
+  { href: '/beneficios', label: 'Vale-transporte e vale-refeição' },
+  { href: '/advertencias', label: 'Advertências e elogios' },
+  { href: '/exames', label: 'Exames ocupacionais' },
+  { href: '/reembolsos', label: 'Reembolsos à equipe' },
 ];
 
 module.exports = { SCREENS };

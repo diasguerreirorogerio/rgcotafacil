@@ -43,6 +43,7 @@ const { registerExpediente } = require('./expediente');
 const { registerEscritorio } = require('./escritorio');
 const { registerCentral } = require('./central');
 const { registerGerencia } = require('./gerencia');
+const { registerPessoal } = require('./pessoal');
 const { parseBonus } = require('./core/bonus');
 const opViews = require('./views/operacao');
 const { html } = require('./views/html');
@@ -73,6 +74,8 @@ function createApp(db, config = {}) {
     sessionDays: config.sessionDays ?? 30,
     trustProxy: config.trustProxy ?? false,
     now: config.now || (() => new Date()),
+    // Só os testes trocam: o número do sorteio (de 0 a n - 1).
+    randomInt: config.randomInt || null,
     inviteDays: config.inviteDays ?? 7,
     // Quem entra na área de administração. Vazio: o primeiro dono de conta cadastrado.
     adminEmails: (config.adminEmails || []).map((e) => String(e).trim().toLowerCase()).filter(Boolean),
@@ -202,7 +205,8 @@ function createApp(db, config = {}) {
     if (req.method !== 'POST' || !req.user || !req.user.perms.readOnly) return next();
     if (READ_ONLY_OK.includes(req.path) || req.path.startsWith('/conta/seguranca') || req.path.startsWith('/conta/celular') || req.path.startsWith('/c/')
       || req.path === '/conta/menu' || req.path === '/primeiros-passos/esconder' || req.path.startsWith('/v/')
-      || req.path.startsWith('/f/') || req.path.startsWith('/convite/') || req.path.startsWith('/avalie/') || /^\/mural\/\d+\/li$/.test(req.path)) return next();
+      || req.path.startsWith('/f/') || req.path.startsWith('/convite/') || req.path.startsWith('/avalie/') || /^\/mural\/\d+\/li$/.test(req.path)
+      || req.path === '/ideias' || /^\/ideias\/\d+\/voto$/.test(req.path) || /^\/procedimentos\/\d+\/li$/.test(req.path)) return next();
     forbidden(req, res, 'Seu acesso é só de leitura. Peça para o dono da conta mudar seu papel na equipe se precisar alterar algo.');
   });
 
@@ -2235,6 +2239,11 @@ function createApp(db, config = {}) {
   // faltas e atrasos, mural de avisos, pesquisa de satisfação, recibos de pagamento e agenda de impostos e obrigações.
   const gerencia = registerGerencia(app, { db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks });
   Object.assign(hooks, { todayLinks: gerencia.todayLinks });
+
+  // Vigésima primeira rodada: achados e perdidos, sorteios, reuniões, vagas e candidatos, caixa de ideias, procedimentos,
+  // vale-transporte e vale-refeição, advertências e elogios, exames ocupacionais e reembolsos à equipe.
+  const pessoal = registerPessoal(app, { db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks });
+  Object.assign(hooks, { todayLinks: pessoal.todayLinks });
 
   app.use(notFound);
   // eslint-disable-next-line no-unused-vars

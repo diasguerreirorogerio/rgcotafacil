@@ -547,6 +547,29 @@ function registerGestao(app, ctx) {
         FROM payment_receipts WHERE account_id = ? ORDER BY number`, acc),
       obrigacoes: all('SELECT id, name, kind, frequency, due_day, due_month, shift, note, archived_at, created_by FROM obligations WHERE account_id = ? ORDER BY id', acc)
         .map((o) => ({ ...o, feitos: all('SELECT period, done_on, amount_cents, note, created_by FROM obligation_done WHERE obligation_id = ? ORDER BY period', o.id) })),
+      achados_e_perdidos: all(`SELECT store_id, found_on, description, place, found_by, kept_where, returned_on, returned_to, outcome, outcome_on, note, created_by
+        FROM lost_items WHERE account_id = ? ORDER BY found_on, id`, acc),
+      sorteios: all('SELECT id, store_id, title, prize, rules, per_coupon_cents, starts_on, draw_on, finished_at, archived_at, created_by FROM raffles WHERE account_id = ? ORDER BY id', acc)
+        .map((r) => ({
+          ...r,
+          participantes: all('SELECT id, customer, phone, purchase_cents, coupons, entered_on, canceled_at, created_by FROM raffle_entries WHERE raffle_id = ? ORDER BY id', r.id),
+          sorteios_feitos: all('SELECT entry_id, number, total, status, drawn_by, drawn_at FROM raffle_draws WHERE raffle_id = ? ORDER BY id', r.id),
+        })),
+      reunioes: all('SELECT id, store_id, title, held_on, attendees, agenda, minutes, archived_at, created_by FROM meetings WHERE account_id = ? ORDER BY held_on, id', acc)
+        .map((m) => ({ ...m, tarefas: all('SELECT what, who, due_on, done_on, done_by FROM meeting_tasks WHERE meeting_id = ? ORDER BY id', m.id) })),
+      vagas: all('SELECT id, store_id, title, kind, salary_cents, hours, description, opened_on, closed_on, created_by FROM job_openings WHERE account_id = ? ORDER BY id', acc)
+        .map((j) => ({ ...j, candidatos: all('SELECT name, phone, source, stage, interview_on, rating, note, created_at FROM candidates WHERE opening_id = ? ORDER BY id', j.id) })),
+      // As ideias sem nome saem sem quem mandou.
+      ideias: all('SELECT id, store_id, title, body, anonymous, author_name, status, answer, answered_by, created_at FROM ideas WHERE account_id = ? ORDER BY id', acc)
+        .map((i) => ({ ...i, votos: all('SELECT COUNT(*) AS c FROM idea_votes WHERE idea_id = ?', i.id)[0].c })),
+      procedimentos: all('SELECT id, store_id, title, area, steps, version, updated_by, updated_at, archived_at, created_by FROM procedures WHERE account_id = ? ORDER BY id', acc)
+        .map((p) => ({ ...p, leituras: all('SELECT user_id, version, read_at FROM procedure_reads WHERE procedure_id = ? ORDER BY read_at', p.id) })),
+      vale_transporte_e_refeicao: all(`SELECT store_id, person, salary_cents, fare_cents, trips_per_day, vt_opt_out, meal_day_cents, meal_discount_pct, saturdays, note, archived_at, created_by
+        FROM staff_benefits WHERE account_id = ? ORDER BY id`, acc),
+      advertencias_e_elogios: all('SELECT store_id, person, day, kind, days, reason, witness, created_by FROM staff_notes WHERE account_id = ? ORDER BY day, id', acc),
+      exames_ocupacionais: all('SELECT store_id, person, kind, done_on, valid_months, expires_on, result, clinic, note, created_by FROM health_exams WHERE account_id = ? ORDER BY done_on, id', acc),
+      reembolsos: all(`SELECT store_id, person, spent_on, description, amount_cents, status, decided_by, decided_at, refuse_reason, paid_on, paid_method, created_by
+        FROM reimbursements WHERE account_id = ? ORDER BY spent_on, id`, acc),
       atividade: all('SELECT created_at, user_name, store_id, quote_id, action, detail FROM activity WHERE account_id = ? ORDER BY id DESC LIMIT 5000', acc),
     };
     logActivity(db, { user: req.user, accountId: acc, storeId: null, action: 'dados_exportados' });

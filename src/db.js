@@ -2537,6 +2537,234 @@ const MIGRATIONS = [
     UNIQUE (obligation_id, period)
   );
   `,
+  // 28: vigésima primeira rodada. Só tabelas novas: achados e perdidos, sorteios, reuniões, vagas e candidatos, caixa de
+  // ideias, procedimentos da loja, vale-transporte e vale-refeição, advertências e elogios, exames ocupacionais e reembolsos.
+  `
+  CREATE TABLE lost_items (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    found_on TEXT NOT NULL,
+    description TEXT NOT NULL,
+    place TEXT NOT NULL DEFAULT '',
+    found_by TEXT NOT NULL DEFAULT '',
+    kept_where TEXT NOT NULL DEFAULT '',
+    returned_on TEXT,
+    returned_to TEXT NOT NULL DEFAULT '',
+    outcome TEXT,
+    outcome_on TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_lost_items_account ON lost_items(account_id);
+  CREATE TABLE raffles (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    prize TEXT NOT NULL,
+    rules TEXT NOT NULL DEFAULT '',
+    per_coupon_cents INTEGER CHECK (per_coupon_cents IS NULL OR per_coupon_cents > 0),
+    starts_on TEXT NOT NULL,
+    draw_on TEXT NOT NULL,
+    finished_at TEXT,
+    archived_at TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_raffles_account ON raffles(account_id);
+  CREATE TABLE raffle_entries (
+    id INTEGER PRIMARY KEY,
+    raffle_id INTEGER NOT NULL REFERENCES raffles(id) ON DELETE CASCADE,
+    customer TEXT NOT NULL,
+    phone TEXT NOT NULL DEFAULT '',
+    purchase_cents INTEGER NOT NULL DEFAULT 0,
+    coupons INTEGER NOT NULL CHECK (coupons >= 0),
+    entered_on TEXT NOT NULL,
+    canceled_at TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_raffle_entries_raffle ON raffle_entries(raffle_id);
+  CREATE TABLE raffle_draws (
+    id INTEGER PRIMARY KEY,
+    raffle_id INTEGER NOT NULL REFERENCES raffles(id) ON DELETE CASCADE,
+    entry_id INTEGER NOT NULL REFERENCES raffle_entries(id) ON DELETE CASCADE,
+    number INTEGER NOT NULL,
+    total INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'ganhou',
+    drawn_by TEXT NOT NULL DEFAULT '',
+    drawn_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_raffle_draws_raffle ON raffle_draws(raffle_id);
+  CREATE TABLE meetings (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    held_on TEXT NOT NULL,
+    attendees TEXT NOT NULL DEFAULT '',
+    agenda TEXT NOT NULL DEFAULT '',
+    minutes TEXT NOT NULL DEFAULT '',
+    archived_at TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_meetings_account ON meetings(account_id);
+  CREATE TABLE meeting_tasks (
+    id INTEGER PRIMARY KEY,
+    meeting_id INTEGER NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+    what TEXT NOT NULL,
+    who TEXT NOT NULL DEFAULT '',
+    due_on TEXT,
+    done_on TEXT,
+    done_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_meeting_tasks_meeting ON meeting_tasks(meeting_id);
+  CREATE TABLE job_openings (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'clt',
+    salary_cents INTEGER,
+    hours TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    opened_on TEXT NOT NULL,
+    closed_on TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_job_openings_account ON job_openings(account_id);
+  CREATE TABLE candidates (
+    id INTEGER PRIMARY KEY,
+    opening_id INTEGER NOT NULL REFERENCES job_openings(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'outro',
+    stage TEXT NOT NULL DEFAULT 'recebido',
+    interview_on TEXT,
+    rating INTEGER CHECK (rating IS NULL OR rating BETWEEN 1 AND 5),
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_candidates_opening ON candidates(opening_id);
+  CREATE TABLE ideas (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    author_id INTEGER,
+    author_name TEXT NOT NULL DEFAULT '',
+    anonymous INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'nova',
+    answer TEXT NOT NULL DEFAULT '',
+    answered_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_ideas_account ON ideas(account_id);
+  CREATE TABLE idea_votes (
+    idea_id INTEGER NOT NULL REFERENCES ideas(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (idea_id, user_id)
+  );
+  CREATE TABLE procedures (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    area TEXT NOT NULL DEFAULT '',
+    steps TEXT NOT NULL DEFAULT '',
+    version INTEGER NOT NULL DEFAULT 1,
+    updated_by TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    archived_at TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_procedures_account ON procedures(account_id);
+  CREATE TABLE procedure_reads (
+    procedure_id INTEGER NOT NULL REFERENCES procedures(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL,
+    version INTEGER NOT NULL,
+    read_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (procedure_id, user_id)
+  );
+  CREATE TABLE staff_benefits (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    person TEXT NOT NULL,
+    salary_cents INTEGER NOT NULL DEFAULT 0 CHECK (salary_cents >= 0),
+    fare_cents INTEGER NOT NULL DEFAULT 0 CHECK (fare_cents >= 0),
+    trips_per_day INTEGER NOT NULL DEFAULT 0 CHECK (trips_per_day BETWEEN 0 AND 8),
+    vt_opt_out INTEGER NOT NULL DEFAULT 0,
+    meal_day_cents INTEGER NOT NULL DEFAULT 0 CHECK (meal_day_cents >= 0),
+    meal_discount_pct REAL NOT NULL DEFAULT 0,
+    saturdays INTEGER NOT NULL DEFAULT 1,
+    note TEXT NOT NULL DEFAULT '',
+    archived_at TEXT,
+    created_by TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_staff_benefits_account ON staff_benefits(account_id);
+  CREATE TABLE staff_notes (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    person TEXT NOT NULL,
+    day TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    days INTEGER CHECK (days IS NULL OR days BETWEEN 1 AND 30),
+    reason TEXT NOT NULL,
+    witness TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_staff_notes_account ON staff_notes(account_id);
+  CREATE TABLE health_exams (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    person TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    done_on TEXT NOT NULL,
+    valid_months INTEGER,
+    expires_on TEXT,
+    result TEXT NOT NULL DEFAULT 'apto',
+    clinic TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_health_exams_account ON health_exams(account_id);
+  CREATE TABLE reimbursements (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL,
+    person TEXT NOT NULL,
+    spent_on TEXT NOT NULL,
+    description TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    status TEXT NOT NULL DEFAULT 'pedido',
+    decided_by TEXT NOT NULL DEFAULT '',
+    decided_at TEXT,
+    refuse_reason TEXT NOT NULL DEFAULT '',
+    paid_on TEXT,
+    paid_method TEXT NOT NULL DEFAULT '',
+    created_by_id INTEGER,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_reimbursements_account ON reimbursements(account_id);
+  `,
 ];
 
 function openDb(file) {
