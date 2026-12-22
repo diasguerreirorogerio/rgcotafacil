@@ -130,7 +130,12 @@ p.hint.notice, .notice { background: var(--warn-bg); border-radius: 8px; padding
 .big { font-size: 26px; font-weight: 700; letter-spacing: -.01em; font-variant-numeric: tabular-nums; line-height: 1.15; }
 .save { color: var(--ok); font-weight: 600; }
 @media (min-width: 900px) {
-  .top { grid-template-columns: minmax(0, 1fr) auto; gap: 24px; }
+  /* A coluna dos botões nunca passa de 55% da largura: com "auto" ela pegava a largura de todos os
+     botões numa linha só e espremia o título e o texto numa coluna de uma palavra por linha. */
+  .top { grid-template-columns: minmax(min(100%, 20rem), 1fr) fit-content(55%); gap: 24px; }
+  /* Com muitos botões, o texto fica em cima, na largura toda, e os botões vão para baixo. */
+  .top:has(> .acts > :nth-child(7)) { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .top:has(> .acts > :nth-child(7)) > .acts.end { justify-content: flex-start; margin-top: 0; }
   .read { justify-content: flex-end; text-align: right; min-width: 280px; }
   .read .lab { text-align: right; }
 }
