@@ -20,3 +20,8 @@ test('cabeçalho: a coluna dos botões tem largura máxima no computador', () =>
 test('cabeçalho: com muitos botões, o texto fica em cima e os botões embaixo', () => {
   assert.match(css, /\.top:has\(> \.acts > :nth-child\(7\)\)\s*\{\s*grid-template-columns:\s*minmax\(0, 1fr\)/);
 });
+
+test('cabeçalho do site: a .bar dos gráficos não tira a margem do logo e do botão Sair', () => {
+  assert.match(css, /header\.site \.bar \{[^}]*padding: 0 12px;/);
+  assert.match(css, /\.wrap, header\.site \.bar \{ padding-inline: 20px; \}/);
+});
