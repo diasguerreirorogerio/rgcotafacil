@@ -84,7 +84,7 @@ function backupService(db, { dir, keep = 7, now = () => new Date() } = {}) {
 
 /** Apaga logins, códigos e links vencidos e atualiza as estatísticas que o SQLite usa para escolher os índices. */
 function cleanup(db, now = Date.now()) {
-  const removed = db.transaction(() => ['sessions', 'login_codes', 'login_challenges', 'email_tokens']
+  const removed = db.transaction(() => ['sessions', 'login_codes', 'login_challenges', 'email_tokens', 'email_changes']
     .reduce((n, table) => n + db.prepare(`DELETE FROM ${table} WHERE expires_at <= ?`).run(now).changes, 0))();
   db.pragma('optimize');
   return removed;

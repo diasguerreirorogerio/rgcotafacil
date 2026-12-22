@@ -50,6 +50,21 @@ const messages = {
         + `Se não foi você, troque a senha e ligue a verificação de novo em Conta, no Cota Fácil.${SIGN}`,
     };
   },
+  newDevice: ({ name, device, when }) => ({
+    subject: 'Entrada em um aparelho novo no Cota Fácil',
+    text: `Olá, ${name}!\n\nSua conta do Cota Fácil foi aberta em um aparelho novo: ${device}, ${when}.\n\n`
+      + `Se foi você, não precisa fazer nada. Se não foi, troque a senha em Conta e desconecte os outros aparelhos.${SIGN}`,
+  }),
+  changeEmail: ({ name, link }) => ({
+    subject: 'Confirme seu e-mail novo no Cota Fácil',
+    text: `Olá, ${name}!\n\nPara usar este e-mail na sua conta do Cota Fácil, abra este link em até 24 horas:\n${link}\n\n`
+      + `Enquanto você não confirmar, a conta continua com o e-mail antigo. Se não foi você que pediu, ignore este e-mail.${SIGN}`,
+  }),
+  emailChanged: ({ name, email }) => ({
+    subject: 'O e-mail da sua conta do Cota Fácil mudou',
+    text: `Olá, ${name}!\n\nO e-mail da sua conta do Cota Fácil agora é ${email}. Este endereço não entra mais na conta.\n\n`
+      + `Se não foi você, fale agora com quem administra o Cota Fácil.${SIGN}`,
+  }),
   passwordChanged: ({ name }) => ({
     subject: 'Sua senha do Cota Fácil foi trocada',
     text: `Olá, ${name}!\n\nA senha da sua conta do Cota Fácil acabou de ser trocada, e os outros aparelhos foram desconectados.\n\n`

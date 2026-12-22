@@ -26,18 +26,88 @@
     if (e.target.closest('[data-print]')) window.print();
   });
 
+  // Mudanças ainda não salvas (lista de itens, produtos e fornecedores): avisa antes de sair da tela.
+  const dirty = new Set();
+  let leaving = false;
+  document.addEventListener('input', (e) => { const f = e.target.form; if (f && f.hasAttribute('data-guard')) dirty.add(f); });
+  window.addEventListener('beforeunload', (e) => { if (dirty.size && !leaving) { e.preventDefault(); e.returnValue = ''; } });
+
+  // Sem internet: avisa e segura o envio, para não perder o que foi digitado.
+  let offlineBox = null;
+  const showOffline = (on) => {
+    if (!offlineBox) {
+      if (!on) return;
+      offlineBox = document.createElement('p');
+      offlineBox.className = 'offline';
+      offlineBox.setAttribute('role', 'alert');
+      document.body.appendChild(offlineBox);
+    }
+    offlineBox.textContent = 'Sem internet. O que você digitou continua na tela: envie quando a conexão voltar.';
+    offlineBox.hidden = !on;
+  };
+  window.addEventListener('offline', () => showOffline(true));
+  window.addEventListener('online', () => showOffline(false));
+  if (navigator.onLine === false) showOffline(true);
+
+  // Tecla "/" vai para a busca.
+  document.addEventListener('keydown', (e) => {
+    const search = document.getElementById('busca-geral');
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || !search || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    e.preventDefault();
+    search.focus();
+  });
+
+  // Mostrar a senha: um botão por formulário. No envio ela volta a ficar escondida.
+  document.querySelectorAll('form').forEach((f) => {
+    const list = [...f.querySelectorAll('input[type=password][autocomplete$="-password"]')];
+    if (!list.length) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'sm ghost';
+    const set = (show) => {
+      list.forEach((i) => { i.type = show ? 'text' : 'password'; });
+      b.textContent = `${show ? 'Esconder' : 'Mostrar'} ${list.length === 1 ? 'a senha' : 'as senhas'}`;
+      b.setAttribute('aria-pressed', String(show));
+    };
+    set(false);
+    b.addEventListener('click', () => set(list[0].type === 'password'));
+    f.addEventListener('submit', () => set(false));
+    list[list.length - 1].closest('label').after(b);
+  });
+
+  // Compartilhar pelo menu do celular (WhatsApp, SMS, e-mail...), onde o navegador permite.
+  if (navigator.share) {
+    document.querySelectorAll('[data-share]').forEach((b) => {
+      b.hidden = false;
+      b.addEventListener('click', () => { navigator.share({ text: b.dataset.share }).catch(() => {}); });
+    });
+  }
+  document.querySelectorAll('[data-js]').forEach((el) => { el.hidden = false; });
+
   document.addEventListener('submit', (e) => {
-    const msg = e.target.dataset && e.target.dataset.confirm;
-    if (msg && !window.confirm(msg)) e.preventDefault();
     if (e.defaultPrevented) return;
+    // A pergunta pode estar no formulário ou só no botão tocado (um formulário com Salvar e Apagar, por exemplo).
+    const msg = (e.submitter && e.submitter.dataset.confirm) || e.target.dataset.confirm;
+    if (msg && !window.confirm(msg)) { e.preventDefault(); return; }
     // Dois toques seguidos não mandam o formulário duas vezes. Os botões desligam só depois que o navegador montou o envio.
     const f = e.target;
     const how = (e.submitter && e.submitter.getAttribute('formmethod')) || f.getAttribute('method') || 'get';
     if (how.toLowerCase() !== 'post' || f.getAttribute('target')) return;
     if (f.dataset.sending) { e.preventDefault(); return; }
+    if (navigator.onLine === false) { e.preventDefault(); showOffline(true); return; }
+    // Item sem preço: confere antes, para o fornecedor não esquecer nenhum.
+    if (f.matches('form[data-total]')) {
+      const prices = [...f.querySelectorAll('input[data-qty]')];
+      const blank = prices.filter((i) => !i.value.trim()).length;
+      if (blank && blank < prices.length && !window.confirm(`${blank === 1 ? '1 item está' : `${blank} itens estão`} sem preço. Enviar assim mesmo?`)) { e.preventDefault(); return; }
+    }
+    // Mudanças em outro formulário desta tela, ou num botão que não salva (Remover), se perderiam.
+    const saves = !(e.submitter && e.submitter.hasAttribute('formaction'));
+    if ([...dirty].some((d) => d.isConnected && !(d === f && saves)) && !window.confirm('Você mudou dados nesta tela e ainda não salvou. Continuar e perder essas mudanças?')) { e.preventDefault(); return; }
+    leaving = true;
     f.dataset.sending = '1';
     const buttons = [...f.querySelectorAll('button')].filter((b) => !b.disabled);
-    const free = () => { delete f.dataset.sending; buttons.forEach((b) => { b.disabled = false; }); };
+    const free = () => { leaving = false; delete f.dataset.sending; buttons.forEach((b) => { b.disabled = false; }); };
     setTimeout(() => buttons.forEach((b) => { b.disabled = true; }), 0);
     // Se a internet falhar ou a pessoa voltar para a tela, dá para mandar de novo.
     setTimeout(free, 10000);
@@ -116,8 +186,21 @@
         else sub.textContent = 'Deixe em branco se não tiver';
       });
       form.querySelector('[data-tot]').textContent = brl.format(total / 100);
+      const prices = [...form.querySelectorAll('input[data-qty]')];
+      const filled = form.querySelector('[data-filled]');
+      if (filled) filled.textContent = `${prices.filter((i) => parse(i.value) != null).length} de ${prices.length} ${prices.length === 1 ? 'item' : 'itens'} com preço`;
     };
     form.addEventListener('input', update);
+    update();
+    // Enter passa para o próximo preço (ou campo) em vez de enviar a cotação pela metade.
+    form.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.isComposing || e.target.tagName !== 'INPUT') return;
+      e.preventDefault();
+      const all = [...form.querySelectorAll('input, select, textarea, button[type=submit]')].filter((el) => !el.disabled && el.offsetParent);
+      const after = all.slice(all.indexOf(e.target) + 1);
+      const next = (e.target.dataset.qty && after.find((el) => el.dataset.qty)) || after.find((el) => !e.target.dataset.qty || !el.classList.contains('obs')) || after[0];
+      if (next) next.focus();
+    });
 
     // Rascunho da resposta: o que o fornecedor digita fica neste aparelho até enviar, para não perder se a tela fechar.
     const box = form.querySelector('[data-draft-box]');
@@ -312,7 +395,11 @@
     const norm = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     input.addEventListener('input', () => {
       const q = norm(input.value.trim());
-      list.querySelectorAll('li').forEach((li) => { li.hidden = q && !norm(li.textContent).includes(q); });
+      list.querySelectorAll('li, [data-item]').forEach((el) => {
+        // Na linha que se edita, o texto está nos campos.
+        const text = `${el.textContent} ${[...el.querySelectorAll('input:not([type=hidden])')].map((i) => i.value).join(' ')}`;
+        el.hidden = !!q && !norm(text).includes(q);
+      });
     });
   });
 })();

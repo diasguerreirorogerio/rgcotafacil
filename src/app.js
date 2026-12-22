@@ -22,7 +22,9 @@ const { rememberProducts, listProducts, categoryMap, usedCategories } = require(
 const { perms, INVITE_ROLES, ROLE_LABEL, roleOf } = require('./core/roles');
 const { storesOf, storeLimit, storeAllowed } = require('./stores');
 const { logActivity, listActivity, countActivity } = require('./activity');
-const { pageOf } = require('./core/paging');
+const { groupByCategory } = require('./core/categories');
+const { pageOf, searchText, matches, href } = require('./core/paging');
+const { describeAgent } = require('./core/devices');
 const { ordersOfQuote, sendOrder, saveCheck, ratingsFor } = require('./orders');
 const { splitPlan, freightFor } = require('./core/split');
 const { registerExtras } = require('./extras');
@@ -92,7 +94,22 @@ function createApp(db, config = {}) {
   };
   const HOUR = 60 * 60 * 1000;
   const app = express();
-  const sessions = sessionStore(db, { days: cfg.sessionDays, secure: cfg.cookieSecure });
+  // Entrou num tipo de aparelho que a pessoa nunca usou: avisa por e-mail. O primeiro de todos entra na lista sem aviso.
+  const onLogin = ({ userId, userAgent, sessionId }) => {
+    const label = describeAgent(userAgent);
+    const known = db.prepare('SELECT COUNT(*) AS c FROM known_devices WHERE user_id = ?').get(userId).c;
+    const add = db.prepare('INSERT OR IGNORE INTO known_devices (user_id, label) VALUES (?, ?)');
+    // Quem já usava o sistema antes deste aviso: os aparelhos com login aberto contam como conhecidos.
+    const others = known ? [] : db.prepare("SELECT user_agent FROM sessions WHERE user_id = ? AND id != ? AND user_agent != ''").all(userId, sessionId);
+    for (const o of others) add.run(userId, describeAgent(o.user_agent));
+    const isNew = add.run(userId, label).changes > 0;
+    if (!isNew || (!known && !others.length) || !mail.enabled()) return;
+    const u = db.prepare('SELECT name, email FROM users WHERE id = ?').get(userId);
+    const when = cfg.now().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
+    mail.send({ to: u.email, ...messages.newDevice({ name: u.name, device: label, when }) })
+      .catch((err) => console.error('Aviso de aparelho novo não enviado:', err.message));
+  };
+  const sessions = sessionStore(db, { days: cfg.sessionDays, secure: cfg.cookieSecure, onLogin });
   const limiter = loginLimiter();
   const repo = quoteRepo(db);
   // Planos e cobrança: o que foi salvo na área de administração vale mais que o .env.
@@ -195,7 +212,7 @@ function createApp(db, config = {}) {
   });
 
   // Quem tem acesso só de leitura não muda nada: só sai, troca de loja e liga ou desliga os próprios avisos.
-  const READ_ONLY_OK = ['/sair', '/loja', '/conta/avisos', '/conta/resumo', '/conta/contas-aviso'];
+  const READ_ONLY_OK = ['/sair', '/loja', '/conta/avisos', '/conta/resumo', '/conta/contas-aviso', '/conta/dados', '/conta/dados/email'];
   app.use((req, res, next) => {
     if (req.method !== 'POST' || !req.user || !req.user.perms.readOnly) return next();
     if (READ_ONLY_OK.includes(req.path) || req.path.startsWith('/conta/seguranca') || req.path.startsWith('/conta/celular') || req.path.startsWith('/c/')
@@ -527,6 +544,92 @@ function createApp(db, config = {}) {
     res.redirect(303, '/conta?ok=senha');
   });
 
+  // ---------- Meus dados: nome, nome da loja e e-mail ----------
+
+  const profilePage = (req, res, extra = {}, status = 200) => {
+    const waiting = db.prepare('SELECT email FROM email_changes WHERE user_id = ? AND expires_at > ?').get(req.user.id, cfg.now().getTime());
+    send(res, { title: 'Meus dados', user: req.user, body: v.profilePage({ user: req.user, mailOn: mail.enabled(), waiting: waiting ? waiting.email : null, ...extra }) }, status);
+  };
+  const PROFILE_OK = {
+    dados: 'Dados salvos.', email: 'E-mail trocado. Use o novo para entrar.',
+    enviado: 'Mandamos um link para o e-mail novo. A troca vale depois que você abrir o link.',
+  };
+  const emailTaken = (email) => !!db.prepare('SELECT 1 FROM users WHERE email = ?').get(email);
+  const applyEmail = (user, email, confirmed) => {
+    db.transaction(() => {
+      db.prepare(`UPDATE users SET email = ?, email_confirmed_at = ${confirmed ? "datetime('now')" : 'NULL'} WHERE id = ?`).run(email, user.id);
+      // Códigos e links mandados para o e-mail antigo deixam de valer.
+      for (const t of ['email_changes', 'email_tokens', 'login_codes']) db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(user.id);
+    })();
+    logActivity(db, { user, accountId: user.owner_id || user.id, storeId: null, action: 'email_trocado' });
+    if (mail.enabled()) {
+      mail.send({ to: user.email, ...messages.emailChanged({ name: user.name, email }) })
+        .catch((err) => console.error('Aviso de e-mail trocado não enviado:', err.message));
+    }
+  };
+
+  app.get('/conta/dados', needLogin, (req, res) => profilePage(req, res, { saved: PROFILE_OK[req.query.ok] || null }));
+
+  app.post('/conta/dados', needLogin, (req, res) => {
+    const name = clean(req.body.name, 80);
+    const shop = req.user.owner_id ? null : clean(req.body.shop_name, 80);
+    if (!name || shop === '') return profilePage(req, res, { error: 'Preencha o nome.' }, 400);
+    // Alguns registros mostram e conferem o nome de quem anotou: duas pessoas da mesma conta não podem ter o mesmo.
+    const twin = db.prepare('SELECT name FROM users WHERE COALESCE(owner_id, id) = ? AND id != ?').all(req.user.account_id, req.user.id)
+      .some((u) => itemKey(u.name, '') === itemKey(name, ''));
+    if (twin) return profilePage(req, res, { error: 'Já existe outra pessoa com esse nome na equipe. Use o sobrenome para diferenciar.' }, 400);
+    if (shop) db.prepare('UPDATE users SET name = ?, shop_name = ? WHERE id = ?').run(name, shop, req.user.id);
+    else db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, req.user.id);
+    logActivity(db, { user: { ...req.user, name }, accountId: req.user.account_id, storeId: null, action: 'dados_pessoais' });
+    res.redirect(303, '/conta/dados?ok=dados');
+  });
+
+  app.post('/conta/dados/email', needLogin, wrap(async (req, res) => {
+    const email = clean(req.body.email, 120).toLowerCase();
+    const key = `senha:${req.user.id}`;
+    const fail = (error, status = 400) => profilePage(req, res, { error, newEmail: email }, status);
+    if (limiter.blocked(req.ip, key)) return fail('Muitas tentativas. Espere alguns minutos e tente de novo.', 429);
+    const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user.id);
+    if (!verifyPassword(String(req.body.current || ''), row.password_hash)) {
+      limiter.fail(req.ip, key);
+      return fail('A senha não confere.');
+    }
+    if (!validEmail(email)) return fail('Confira o e-mail novo.');
+    if (email === req.user.email.toLowerCase()) return fail('Esse já é o seu e-mail.');
+    if (emailTaken(email)) return fail('Já existe uma conta com esse e-mail.');
+    // Quem administra pelo e-mail perderia a tela Admin sem perceber.
+    if (cfg.adminEmails.includes(req.user.email.toLowerCase()) && !cfg.adminEmails.includes(email)) {
+      return fail('Este e-mail dá acesso à administração. Antes, ponha o e-mail novo em ADMIN_EMAILS no servidor.');
+    }
+    if (!mail.enabled()) {
+      // Sem envio de e-mail não dá para provar de quem é o endereço, então ele não pode dar acesso à administração.
+      if (cfg.adminEmails.includes(email)) return fail('Esse e-mail é de quem administra o sistema.', 403);
+      applyEmail(req.user, email, false);
+      return res.redirect(303, '/conta/dados?ok=email');
+    }
+    if (resetLimiter.blocked(req.ip, `trocar:${req.user.id}`)) return fail('Muitos pedidos. Espere alguns minutos e tente de novo.', 429);
+    resetLimiter.fail(req.ip, `trocar:${req.user.id}`);
+    const token = newToken(24);
+    db.prepare('INSERT OR REPLACE INTO email_changes (user_id, email, token_hash, expires_at) VALUES (?, ?, ?, ?)')
+      .run(req.user.id, email, hashToken(token), cfg.now().getTime() + 24 * HOUR);
+    try {
+      await mail.send({ to: email, ...messages.changeEmail({ name: req.user.name, link: `${baseUrl(req)}/email/trocar/${token}` }) });
+    } catch (err) {
+      console.error('Troca de e-mail:', err.message);
+      db.prepare('DELETE FROM email_changes WHERE user_id = ?').run(req.user.id);
+      return fail('Não deu para mandar o e-mail agora. Tente de novo em alguns minutos.', 502);
+    }
+    res.redirect(303, '/conta/dados?ok=enviado');
+  }));
+
+  app.get('/email/trocar/:token', (req, res) => {
+    const change = db.prepare('SELECT * FROM email_changes WHERE token_hash = ? AND expires_at > ?').get(hashToken(req.params.token), cfg.now().getTime());
+    const user = change && db.prepare('SELECT id, name, email, owner_id FROM users WHERE id = ?').get(change.user_id);
+    const ok = !!user && !emailTaken(change.email);
+    if (ok) applyEmail(user, change.email, true);
+    send(res, { title: ok ? 'E-mail trocado' : 'Link vencido', bare: true, body: v.confirmDonePage({ ok, loggedIn: !!req.user }) }, ok ? 200 : 410);
+  });
+
   app.post('/sair', (req, res) => {
     sessions.logout(req, res);
     res.redirect('/entrar');
@@ -538,18 +641,21 @@ function createApp(db, config = {}) {
     runRecurrences({ accountId: req.user.account_id });
     const store = req.user.store;
     const archived = req.query.arquivadas === '1';
-    const total = store ? db.prepare('SELECT COUNT(*) AS c FROM quotes WHERE user_id = ? AND store_id = ? AND (archived_at IS NULL) = ?')
-      .get(req.user.account_id, store.id, archived ? 0 : 1).c : 0;
-    const pager = pageOf(req.query.pagina, total, 50);
-    const quotes = store ? db.prepare(`SELECT q.*,
+    const q = searchText(req.query.q);
+    const status = { abertas: 'aberta', encerradas: 'encerrada' }[req.query.situacao] || '';
+    const found = store ? db.prepare('SELECT id, title, status FROM quotes WHERE user_id = ? AND store_id = ? AND (archived_at IS NULL) = ? ORDER BY id DESC')
+      .all(req.user.account_id, store.id, archived ? 0 : 1).filter((x) => (!status || x.status === status) && matches(x.title, q)) : [];
+    const pager = pageOf(req.query.pagina, found.length, 50);
+    const ids = found.slice(pager.offset, pager.offset + pager.size).map((x) => x.id);
+    const quotes = ids.length ? db.prepare(`SELECT q.*,
         (SELECT COUNT(*) FROM items i WHERE i.quote_id = q.id) AS item_count,
         (SELECT COUNT(*) FROM invites i WHERE i.quote_id = q.id) AS invited,
         (SELECT COUNT(*) FROM invites i WHERE i.quote_id = q.id AND i.responded_at IS NOT NULL) AS responded,
+        (SELECT COUNT(*) FROM invites i WHERE i.quote_id = q.id AND i.declined_at IS NOT NULL) AS declined,
         (SELECT COUNT(*) FROM invites i WHERE i.quote_id = q.id AND i.responded_at IS NOT NULL
           AND (i.seen_at IS NULL OR i.seen_at < i.responded_at)) AS unseen,
         (SELECT COUNT(*) FROM orders o WHERE o.quote_id = q.id AND o.status != 'conferido') AS open_orders
-      FROM quotes q WHERE q.user_id = ? AND q.store_id = ? AND (q.archived_at IS NULL) = ? ORDER BY q.id DESC LIMIT ? OFFSET ?`)
-      .all(req.user.account_id, store.id, archived ? 0 : 1, pager.size, pager.offset) : [];
+      FROM quotes q WHERE q.id IN (${ids.map(() => '?').join(',')}) ORDER BY q.id DESC`).all(...ids) : [];
     const account = accountInfo(req.user.account_id);
     const n = Number(req.query.n) || 0;
     const ok = {
@@ -570,7 +676,7 @@ function createApp(db, config = {}) {
     send(res, {
       title: archived ? 'Cotações arquivadas' : 'Cotações', user: req.user, flash: ok,
       body: v.quotesList({
-        pager, archived, archivedCount: hooks.archivedCount(req.user), oldClosed: hooks.oldClosedCount(req.user),
+        pager, q, situacao: status ? req.query.situacao : '', archived, archivedCount: hooks.archivedCount(req.user), oldClosed: hooks.oldClosedCount(req.user),
         expiring: hooks.expiringCount(req.user), ordersToday: hooks.todayOrderCount(req.user),
         quotes, account, user: req.user, storeBlocked: !storeOk(req.user, store),
         restock: extras.restockCount(req.user), approvals: req.user.perms.approve ? extras.approvalCount(req.user) : 0,
@@ -699,6 +805,10 @@ function createApp(db, config = {}) {
         error ? v.errorBox(error) : '', body(cmp)],
     });
   };
+  // Prazos de um toque só: hoje, amanhã e daqui a 2 dias, sem os que já passaram.
+  const quickDeadlines = (now) => [['hoje18', 'Hoje às 18h', 0, 18], ['amanha12', 'Amanhã ao meio-dia', 1, 12], ['amanha18', 'Amanhã às 18h', 1, 18], ['dias2', 'Em 2 dias, às 18h', 2, 18]]
+    .map(([id, label, days, hour]) => ({ id, label, when: spLocalToDate(`${spDay(new Date(now.getTime() + days * 24 * HOUR))}T${hour}:00`) }))
+    .filter((d) => d.when && d.when > now);
   const deadlinePassed = (quote) => !!quote.deadline_at && sqlToDate(quote.deadline_at) <= cfg.now();
   const storeName = (id) => (db.prepare('SELECT name FROM stores WHERE id = ?').get(id) || {}).name || '';
   const recurrenceOf = (quote) => db.prepare(`SELECT * FROM recurrences WHERE active = 1 AND (source_quote_id = ? OR id = ?)
@@ -714,7 +824,7 @@ function createApp(db, config = {}) {
       recurrence: recurrenceOf(req.data.quote),
       scanCode: /^\d{8,14}$/.test(String(req.query.novo_codigo || '')) ? req.query.novo_codigo : null,
       activity: req.user.perms.seeLog ? listActivity(db, req.user.account_id, { quoteId: req.data.quote.id, limit: 20 }) : null,
-      deadline: { input: sqlToSpInput(req.data.quote.deadline_at), text: spDeadlineText(req.data.quote.deadline_at), passed: deadlinePassed(req.data.quote) },
+      deadline: { input: sqlToSpInput(req.data.quote.deadline_at), text: spDeadlineText(req.data.quote.deadline_at), passed: deadlinePassed(req.data.quote), quick: quickDeadlines(cfg.now()) },
       suggestions: req.data.quote.status === 'aberta' && req.user.perms.edit ? gestao.suggestionsFor(req.user, req.data) : [],
       ratings: ratingsFor(db, req.user.account_id), comments: gestao.commentsOf(req.data.quote.id), me: req.user,
       extraBox: hooks.quoteGroupBox(req), statusExtra: opViews.archiveForm(req.data.quote, !!req.user.perms.edit),
@@ -729,7 +839,8 @@ function createApp(db, config = {}) {
       log(req, 'prazo_alterado', { detail: 'sem prazo' });
       return back(req, res, '?ok=semprazo');
     }
-    const when = spLocalToDate(req.body.deadline);
+    const quick = quickDeadlines(cfg.now()).find((d) => d.id === req.body.atalho);
+    const when = quick ? quick.when : spLocalToDate(req.body.deadline);
     if (!when || when <= cfg.now()) return back(req, res, '?erro=prazo#prazo');
     db.prepare('UPDATE quotes SET deadline_at = ? WHERE id = ?').run(toSqlUtc(when), req.data.quote.id);
     log(req, 'prazo_alterado', { detail: spDeadlineText(toSqlUtc(when)) });
@@ -860,6 +971,18 @@ function createApp(db, config = {}) {
     back(req, res);
   });
 
+  // Fornecedor com o mesmo nome (sem contar acento, maiúscula e pontuação) não é cadastrado de novo: usa o que já existe.
+  const addSupplier = (accountId, name, phone) => {
+    const key = itemKey(name, '');
+    const old = db.prepare('SELECT id, name, phone FROM suppliers WHERE user_id = ? AND archived_at IS NULL ORDER BY id').all(accountId)
+      .find((s) => itemKey(s.name, '') === key);
+    if (old) {
+      if (!old.phone && phone) db.prepare('UPDATE suppliers SET phone = ? WHERE id = ?').run(phone, old.id);
+      return { id: old.id, repeated: true };
+    }
+    return { id: db.prepare('INSERT INTO suppliers (user_id, name, phone) VALUES (?, ?, ?)').run(accountId, name, phone).lastInsertRowid, repeated: false };
+  };
+
   app.post('/cotacoes/:id/convites', needLogin, loadQuote, (req, res) => {
     let supplierId = null;
     if (req.body.supplier_id) {
@@ -868,8 +991,7 @@ function createApp(db, config = {}) {
     } else {
       const name = clean(req.body.name, 80);
       if (name) {
-        supplierId = db.prepare('INSERT INTO suppliers (user_id, name, phone) VALUES (?, ?, ?)')
-          .run(req.user.account_id, name, clean(req.body.phone, 30)).lastInsertRowid;
+        supplierId = addSupplier(req.user.account_id, name, clean(req.body.phone, 30)).id;
       }
     }
     if (supplierId) {
@@ -1260,7 +1382,7 @@ function createApp(db, config = {}) {
       FROM suppliers s WHERE s.user_id = ? ORDER BY s.name`).all(req.user.account_id);
     send(res, {
       title: 'Fornecedores', user: req.user,
-      flash: { portal: 'Link do portal pronto. Copie e mande ao fornecedor.', portal_off: 'Portal desligado. O link antigo não abre mais.' }[req.query.ok] || null,
+      flash: { portal: 'Link do portal pronto. Copie e mande ao fornecedor.', portal_off: 'Portal desligado. O link antigo não abre mais.', repetido: 'Esse fornecedor já estava na lista, então não foi cadastrado de novo.' }[req.query.ok] || null,
       body: v.suppliersBook({
         suppliers, ratings: ratingsFor(db, req.user.account_id), baseUrl: baseUrl(req), shop: req.user.shop_name, canEdit: req.user.perms.edit,
       }),
@@ -1269,8 +1391,8 @@ function createApp(db, config = {}) {
 
   app.post('/fornecedores', needLogin, (req, res) => {
     const name = clean(req.body.name, 80);
-    if (name) db.prepare('INSERT INTO suppliers (user_id, name, phone) VALUES (?, ?, ?)').run(req.user.account_id, name, clean(req.body.phone, 30));
-    res.redirect('/fornecedores');
+    const r = name ? addSupplier(req.user.account_id, name, clean(req.body.phone, 30)) : null;
+    res.redirect(r && r.repeated ? `/fornecedores?ok=repetido#fornecedor-${r.id}` : '/fornecedores');
   });
 
   app.post('/fornecedores/:sid', needLogin, (req, res) => {
@@ -1292,8 +1414,14 @@ function createApp(db, config = {}) {
   // ---------- Histórico de preços ----------
 
   app.get('/historico', needLogin, (req, res) => {
-    const products = productSummary(historyRows(db, req.user.account_id, null, req.user.storeFilter));
-    send(res, { title: 'Histórico de preços', user: req.user, body: v.historyIndex({ products }) });
+    const all = productSummary(historyRows(db, req.user.account_id, null, req.user.storeFilter));
+    const q = searchText(req.query.q);
+    const found = all.filter((p) => matches(`${p.name} ${p.last ? p.last.supplier_name : ''}`, q));
+    const pager = pageOf(req.query.pagina, found.length, 100);
+    send(res, {
+      title: 'Histórico de preços', user: req.user,
+      body: v.historyIndex({ products: found.slice(pager.offset, pager.offset + pager.size), total: all.length, q, pager }),
+    });
   });
 
   app.get('/historico.csv', needLogin, (req, res) => {
@@ -1337,15 +1465,28 @@ function createApp(db, config = {}) {
 
   const productsPage = (req, res, extra = {}, status = 200) => {
     const all = listProducts(db, req.user.account_id);
+    const active = all.filter((p) => !p.inactive_at);
+    const q = searchText(req.query.q);
+    const low = req.query.so === 'acabando';
+    const isLow = (p) => p.stock_qty != null && p.min_qty != null && p.stock_qty <= p.min_qty;
+    // Já na ordem das categorias, para um grupo não se repetir em páginas diferentes sem motivo.
+    const found = groupByCategory(active.filter((p) => (!low || isLow(p)) && matches(`${p.name} ${p.category || ''} ${p.barcode || ''}`, q))).flatMap((g) => g.rows);
+    const pager = pageOf(req.query.pagina, found.length, 50);
     send(res, {
       title: 'Produtos', user: req.user,
       body: v.productsPage({
-        products: all.filter((p) => !p.inactive_at), inactive: all.filter((p) => p.inactive_at),
+        q, low, pager, total: active.length, lowCount: active.filter(isLow).length,
+        products: found.slice(pager.offset, pager.offset + pager.size), inactive: all.filter((p) => p.inactive_at),
         categories: categoryChoices(usedCategories(db, req.user.account_id)), ...extra,
       }),
     }, status);
   };
 
+  // Volta para a mesma busca e página de onde a pessoa salvou o produto.
+  const productsBack = (req) => {
+    const p = new URLSearchParams(typeof req.body.volta === 'string' ? req.body.volta.slice(0, 300) : '');
+    return href('/produtos', { q: searchText(p.get('q')), so: p.get('so') === 'acabando' ? 'acabando' : '', pagina: /^\d{1,5}$/.test(p.get('pagina') || '') ? p.get('pagina') : '' });
+  };
   const PRODUCT_OK = {
     fora: 'Produto marcado como fora de linha. Ele saiu das sugestões e da lista para pôr na cotação.',
     volta: 'Produto de volta à lista de compras.',
@@ -1361,7 +1502,7 @@ function createApp(db, config = {}) {
 
   app.post('/produtos/:pid(\\d+)', needLogin, (req, res) => {
     const p = db.prepare('SELECT * FROM products WHERE id = ? AND account_id = ?').get(Number(req.params.pid), req.user.account_id);
-    if (!p) return res.redirect('/produtos');
+    if (!p) return res.redirect(productsBack(req));
     const name = clean(req.body.name, 120) || p.name;
     const unit = UNITS.includes(req.body.unit) ? req.body.unit : p.unit;
     const qty = parseQty(req.body.qty) ?? p.qty;
@@ -1394,12 +1535,12 @@ function createApp(db, config = {}) {
           AND lower(name) = lower(?) AND unit = ?`).run(category, req.user.account_id, name, unit);
       }
     })();
-    res.redirect('/produtos');
+    res.redirect(productsBack(req));
   });
 
   app.post('/produtos/:pid(\\d+)/excluir', needLogin, (req, res) => {
     db.prepare('DELETE FROM products WHERE id = ? AND account_id = ?').run(Number(req.params.pid), req.user.account_id);
-    res.redirect('/produtos');
+    res.redirect(productsBack(req));
   });
 
   app.get('/historico/produto', needLogin, (req, res) => {
@@ -1962,14 +2103,17 @@ function createApp(db, config = {}) {
 
   const shopsPage = (req, res, extra = {}) => {
     const month = monthKey(cfg.now());
-    const shops = db.prepare(`SELECT u.id, u.name, u.shop_name, u.email, u.created_at, u.email_confirmed_at, u.totp_enabled_at,
+    const q = searchText(req.query.q);
+    const all = db.prepare(`SELECT u.id, u.name, u.shop_name, u.email, u.created_at, u.email_confirmed_at, u.totp_enabled_at,
         (SELECT COUNT(*) FROM users m WHERE m.owner_id = u.id) AS members,
         (SELECT quotes_created FROM usage g WHERE g.account_id = u.id AND g.month = ?) AS quotes
-      FROM users u WHERE u.owner_id IS NULL ORDER BY u.id`).all(month)
+      FROM users u WHERE u.owner_id IS NULL ORDER BY u.id`).all(month).filter((s) => matches(`${s.shop_name} ${s.name} ${s.email}`, q));
+    const pager = pageOf(req.query.pagina, all.length, 50);
+    const shops = all.slice(pager.offset, pager.offset + pager.size)
       .map((s) => ({ ...s, planId: billing.planOf(s.id), sub: billing.subOf(s.id) }));
     send(res, {
       title: 'Lojas', user: req.user,
-      body: v.adminShops({ shops, plans: ps().plans, saved: ADMIN_OK[req.query.ok] || null, mailOn: mail.enabled(), ...extra }),
+      body: v.adminShops({ shops, q, pager, plans: ps().plans, saved: ADMIN_OK[req.query.ok] || null, mailOn: mail.enabled(), ...extra }),
     });
   };
 
@@ -2027,11 +2171,17 @@ function createApp(db, config = {}) {
   const SUPPLIER_OK = {
     1: 'Cotação enviada. O lojista já vê seus preços.',
     mantido: 'Resposta enviada: você manteve os preços. O lojista já sabe.',
+    recusado: 'Aviso enviado: a loja já sabe que você não vai cotar desta vez.',
   };
+  const LINK_PREVIEW = /^$|bot|crawl|spider|preview|facebookexternalhit|whatsapp|telegram|curl|wget/i;
 
   app.get('/c/:token', (req, res) => {
     const data = repo.byToken(req.params.token);
     if (!data) return notFound(req, res);
+    // Guarda quando o fornecedor abriu o link. Não conta a própria loja nem o WhatsApp montando a prévia do link.
+    if (!data.invite.opened_at && !req.user && req.method === 'GET' && !LINK_PREVIEW.test(req.get('user-agent') || '')) {
+      db.prepare("UPDATE invites SET opened_at = datetime('now') WHERE id = ? AND opened_at IS NULL").run(data.invite.id);
+    }
     supplierPage(req, res, data, { saved: SUPPLIER_OK[req.query.ok] || null });
   });
 
@@ -2062,6 +2212,21 @@ function createApp(db, config = {}) {
       mail.send({ to: p.email, ...msg }).catch((err) => console.error('Aviso de resposta não enviado:', err.message));
     }
   };
+
+  // O fornecedor avisa que não vai cotar desta vez. Se mudar de ideia, é só mandar os preços.
+  app.post('/c/:token/recusar', (req, res) => {
+    const data = repo.byToken(req.params.token);
+    if (!data) return notFound(req, res);
+    const { invite } = data;
+    if (closedReason(invite)) return supplierPage(req, res, data, {}, 409);
+    if (invite.responded_at) return res.redirect(303, `/c/${encodeURIComponent(req.params.token)}`);
+    const reason = clean(req.body.reason, 120);
+    const r = db.prepare("UPDATE invites SET declined_at = datetime('now'), decline_reason = ? WHERE id = ?").run(reason, invite.id);
+    if (r.changes && !invite.declined_at) {
+      logActivity(db, { accountId: invite.user_id, storeId: invite.store_id, quoteId: invite.quote_id, action: 'fornecedor_recusou', detail: `${invite.name}${reason ? `: ${reason}` : ''}` });
+    }
+    res.redirect(303, `/c/${encodeURIComponent(req.params.token)}?ok=recusado`);
+  });
 
   // O fornecedor responde ao pedido de desconto sem mudar os preços.
   app.post('/c/:token/manter', (req, res) => {
@@ -2103,7 +2268,8 @@ function createApp(db, config = {}) {
       db.prepare('DELETE FROM prices WHERE invite_id = ?').run(invite.id);
       const ins = db.prepare('INSERT INTO prices (invite_id, item_id, price_cents, note, bonus_qty) VALUES (?, ?, ?, ?, ?)');
       for (const [itemId, cents] of Object.entries(prices)) ins.run(invite.id, Number(itemId), cents, clean(obs[`i${itemId}`], 80), parseBonus(bonus[`i${itemId}`]));
-      db.prepare(`UPDATE invites SET delivery = ?, payment = ?, note = ?, entered_by = ?, responded_at = datetime('now') WHERE id = ?`)
+      db.prepare(`UPDATE invites SET delivery = ?, payment = ?, note = ?, entered_by = ?, responded_at = datetime('now'),
+        declined_at = NULL, decline_reason = '' WHERE id = ?`)
         .run(clean(body.delivery, 60), clean(body.payment, 60), clean(body.note, 500), enteredBy, invite.id);
       if ('valid_until' in body) db.prepare('UPDATE invites SET valid_until = ? WHERE id = ?').run(validUntil, invite.id);
       saveTerms(invite.id, body);

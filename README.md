@@ -73,6 +73,24 @@ pronto para mandar no WhatsApp ou imprimir.
   endereços da rede interna, então atrás de um proxy é preciso `TRUST_PROXY=true`.
 - **Erros com código:** a tela de erro mostra um código, e o mesmo código aparece no registro do servidor.
 
+### Cotação mais rápida e buscas
+
+- **Link aberto:** a cotação mostra quando cada fornecedor abriu o link. A prévia do WhatsApp e a própria loja não contam.
+- **Não vou cotar:** pelo link, o fornecedor avisa que não vai cotar desta vez, com o motivo. Ele sai dos lembretes e pode mudar
+  de ideia mandando os preços.
+- **Resposta sem esquecer item:** o link mostra quantos itens já têm preço, Enter passa para o próximo e, com itens em branco,
+  o sistema pergunta antes de enviar.
+- **Prazo de um toque:** hoje às 18h, amanhã ao meio-dia, amanhã às 18h ou em 2 dias.
+- **Fornecedor sem repetir:** cadastrar um nome que já existe usa o cadastro antigo. Número de WhatsApp sem DDD ou incompleto é avisado.
+- **Buscas:** em Cotações (nome e situação), Produtos (nome, categoria, código ou só os que estão acabando), Fornecedores,
+  Histórico e Admin > Lojas, sem contar acento.
+- **Nada se perde:** aviso ao sair com mudanças não salvas e quando a internet cai. Os botões de apagar perguntam antes.
+- **Meus dados:** em Conta, cada pessoa muda o nome e o e-mail, e o dono muda o nome da loja. Com o envio de e-mail ligado, o e-mail
+  novo só vale depois de confirmado.
+- **Compartilhar e senha:** convites e pedidos abrem o menu de compartilhar do celular, e as telas de senha têm o botão Mostrar.
+- **Teclado:** a tecla `/` vai para a busca geral, e o primeiro Tab da página oferece pular para o conteúdo.
+- **Aparelho novo:** quem entra num tipo de aparelho que nunca usou recebe um aviso por e-mail.
+
 ### Funções avançadas
 
 - **Situação do pedido:** cada pedido passa por rascunho, **enviado**, **entregue** e **conferido**. Marcar como

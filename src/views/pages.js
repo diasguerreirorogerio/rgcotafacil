@@ -10,7 +10,9 @@ const { describeRule, WEEKDAYS } = require('../core/recurrence');
 const { ROLE_LABEL, ROLE_HELP, INVITE_ROLES } = require('../core/roles');
 const { ORDER_STATUS } = require('../orders');
 const { freightFor } = require('../core/split');
-const { plural, fmtDate, fmtDateTime, options, errorBox, pagerNav } = require('./helpers');
+const { phoneLooksWrong } = require('../core/whatsapp');
+const { href } = require('../core/paging');
+const { plural, fmtDate, fmtDateTime, options, errorBox, pagerNav, searchBar } = require('./helpers');
 const { activityList } = require('./advanced');
 const { storeDeliveryBox, supplierOffersFields } = require('./loja');
 
@@ -99,13 +101,13 @@ function planBanner(account) {
 
 function quotesList({
   quotes, account, user = null, storeBlocked = false, restock = 0, approvals = 0, deliveries = 0, shortlist = 0, issues = 0,
-  pager = null, archived = false, archivedCount = 0, oldClosed = 0, expiring = 0, ordersToday = 0,
+  pager = null, q = '', situacao = '', archived = false, archivedCount = 0, oldClosed = 0, expiring = 0, ordersToday = 0,
 }) {
   const canEdit = !user || !user.perms || user.perms.edit;
   const multi = user && user.allStores && user.allStores.length > 1;
   const rows = quotes.map((q) => html`<li class="qrow">
     <a href="/cotacoes/${q.id}"><b>${q.title}</b></a>
-    <span class="mute">${plural(q.item_count, 'item', 'itens')} · ${q.responded} de ${q.invited} fornecedores responderam${q.recurrence_id ? ' · recorrente' : ''}${q.open_orders ? ` · ${plural(q.open_orders, 'pedido a conferir', 'pedidos a conferir')}` : ''}</span>
+    <span class="mute">${plural(q.item_count, 'item', 'itens')} · ${q.responded} de ${q.invited} fornecedores responderam${q.declined ? ` · ${q.declined} não ${q.declined === 1 ? 'vai' : 'vão'} cotar` : ''}${q.recurrence_id ? ' · recorrente' : ''}${q.open_orders ? ` · ${plural(q.open_orders, 'pedido a conferir', 'pedidos a conferir')}` : ''}</span>
     ${q.unseen ? html`<span class="badge new">${plural(q.unseen, 'resposta nova', 'respostas novas')}</span>` : ''}
     ${q.alerts ? html`<a class="badge warn" href="/cotacoes/${q.id}/comparacao">${q.alerts === 1 ? '1 preço subiu' : `${q.alerts} preços subiram`}</a>` : ''}
     ${q.invited ? html`<span class="meter" aria-hidden="true"><i data-w="${Math.round(q.responded / q.invited * 100)}"></i></span>` : ''}
@@ -134,7 +136,13 @@ function quotesList({
       ${!archived && oldClosed && canEdit ? html`<form method="post" action="/cotacoes/arquivar-antigas" class="inline">
         <span class="mute small">${plural(oldClosed, 'cotação encerrada', 'cotações encerradas')} há mais de 60 dias.</span>
         <button class="sm ghost" type="submit">Arquivar ${oldClosed === 1 ? 'essa' : 'essas'}</button></form>` : ''}
-      ${quotes.length ? html`<ul class="qlist">${rows}</ul>${pagerNav(pager, (n) => `/cotacoes?${archived ? 'arquivadas=1&' : ''}pagina=${n}`)}`
+      ${quotes.length > 9 || q || situacao || (pager && pager.page > 1) ? searchBar({
+        action: '/cotacoes', q, label: 'Buscar pelo nome', keep: { arquivadas: archived ? '1' : '' }, active: !!(q || situacao),
+        extra: archived ? '' : html`<label>Situação<select name="situacao">${[['', 'Todas'], ['abertas', 'Abertas'], ['encerradas', 'Encerradas']]
+          .map(([k, t]) => html`<option value="${k}"${k === situacao ? html` selected` : ''}>${t}</option>`)}</select></label>`,
+      }) : ''}
+      ${quotes.length ? html`<ul class="qlist">${rows}</ul>${pagerNav(pager, (n) => href('/cotacoes', { arquivadas: archived ? 1 : '', q, situacao, pagina: n }), ['Mais recentes', 'Mais antigas'])}`
+        : q || situacao ? html`<div class="empty"><h2>Nenhuma cotação encontrada</h2><p class="mute">Tente outra palavra ou outra situação.</p></div>`
         : archived ? html`<div class="empty"><h2>Nenhuma cotação arquivada</h2><a class="btn" href="/cotacoes">Voltar para a lista</a></div>`
         : html`<div class="empty"><h2>Nenhuma cotação ainda</h2><p class="mute">Dê um nome à primeira cotação e siga estes passos.</p>
           <ol class="steps">
@@ -227,6 +235,8 @@ function deadlineBox(quote, deadline) {
       <label class="grow">Prazo para responder<input type="datetime-local" name="deadline" value="${deadline.input}" required></label>
       <button class="ghost" type="submit">${deadline.text ? 'Mudar prazo' : 'Marcar prazo'}</button>
     </form>
+    ${(deadline.quick || []).length ? html`<form method="post" action="/cotacoes/${quote.id}/prazo" class="acts" aria-label="Prazos prontos">
+      ${deadline.quick.map((d) => html`<button class="sm ghost" type="submit" name="atalho" value="${d.id}">${d.label}</button>`)}</form>` : ''}
     ${deadline.text ? html`<form method="post" action="/cotacoes/${quote.id}/prazo"><input type="hidden" name="acao" value="tirar"><button class="sm ghost" type="submit">Tirar prazo</button></form>` : ''}
   </div>`;
 }
@@ -306,14 +316,17 @@ function quoteEdit(data, {
     const link = `${baseUrl}/c/${inv.token}`;
     const dl = deadline.passed ? '' : deadline.text;
     const text = inviteText({ shop, title: quote.title, supplierName: inv.name, link, deadline: dl, needBy: quote.need_by });
-    const remind = !inv.responded_at && canAnswer ? reminderText({ shop, title: quote.title, supplierName: inv.name, link, deadline: dl, needBy: quote.need_by }) : null;
+    const remind = !inv.responded_at && !inv.declined_at && canAnswer ? reminderText({ shop, title: quote.title, supplierName: inv.name, link, deadline: dl, needBy: quote.need_by }) : null;
     return html`<div class="sup">
-      <div class="t"><div><b>${inv.name}</b><div class="mute small">${inv.phone || 'sem WhatsApp'}</div></div>
-        <span class="badge${inv.responded_at ? ' ok' : ''}">${inv.responded_at ? (inv.entered_by ? 'Anotada' : 'Respondeu') : 'Aguardando'}</span></div>
+      <div class="t"><div><b>${inv.name}</b><div class="mute small">${inv.phone || 'sem WhatsApp'}</div>${phoneLooksWrong(inv.phone) ? html`<div class="small up">Confira o número: parece faltar o DDD ou algum dígito.</div>` : ''}</div>
+        <span class="badge${inv.responded_at ? ' ok' : ''}">${inv.responded_at ? (inv.entered_by ? 'Anotada' : 'Respondeu') : inv.declined_at ? 'Não vai cotar' : inv.opened_at ? 'Abriu o link' : 'Aguardando'}</span></div>
+      ${inv.responded_at ? '' : inv.declined_at ? html`<p class="hint">Avisou em ${fmtDateTime(inv.declined_at)}${inv.decline_reason ? `: “${inv.decline_reason}”` : ''}.</p>`
+        : inv.opened_at ? html`<p class="hint">Abriu o link em ${fmtDateTime(inv.opened_at)} e ainda não respondeu.</p>` : ''}
       ${inv.responded_at && inv.entered_by ? html`<p class="hint">Resposta anotada por ${inv.entered_by}.</p>` : ''}
       <div class="link"><a href="${link}" target="_blank" rel="noopener">${link}</a></div>
       <div class="acts">
         <button class="sm ghost" type="button" data-copy="${text}">Copiar convite</button>
+        <button class="sm ghost" type="button" data-share="${text}" hidden>Compartilhar</button>
         <a class="btn sm" href="${waLink(inv.phone, text)}" target="_blank" rel="noopener">Enviar pelo WhatsApp</a>
         ${remind ? html`<a class="btn sm ghost" href="${waLink(inv.phone, remind)}" target="_blank" rel="noopener">Lembrar pelo WhatsApp</a>
           <button class="sm ghost" type="button" data-copy="${remind}">Copiar lembrete</button>` : ''}
@@ -331,7 +344,7 @@ function quoteEdit(data, {
       <button class="ghost" type="submit">Renomear</button>
     </form>
     <h2>Itens para cotar</h2>
-    ${items.length ? html`<form method="post" action="/cotacoes/${quote.id}/itens">
+    ${items.length ? html`<form method="post" action="/cotacoes/${quote.id}/itens" data-guard>
       <div class="rhd withcat"><span>Produto</span><span>Categoria</span><span>Quantidade</span><span>Unidade</span><span></span></div>
       ${rows}
       <div class="acts end"><button class="ghost" type="submit">Salvar alterações</button></div>
@@ -594,13 +607,15 @@ function comparison(data, cmp, {
     ...cmp.orders.map((g) => html`<div class="bar me"><span>${g.offer.name}, ${plural(g.lines.length, 'item', 'itens')}</span><i data-w="${(g.total / max * 100).toFixed(1)}"></i><b>${R(g.total)}</b></div>`),
     cmp.single ? html`<div class="bar"><span>Tudo na ${cmp.single.offer.name}</span><i data-w="${(cmp.single.total / max * 100).toFixed(1)}"></i><b>${R(cmp.single.total)}</b></div>` : '',
   ];
-  const pending = invites.filter((i) => !i.responded_at);
+  const pending = invites.filter((i) => !i.responded_at && !i.declined_at);
+  const declined = invites.filter((i) => !i.responded_at && i.declined_at);
   const expired = offers.filter((o) => (validityText(o, today) || {}).expired);
 
   return html`${alertsCard(alerts, pct)}${budgetCard(budget)}${before}${expired.length ? html`<p class="error">A proposta de ${expired.map((o) => o.name).join(', ')} já venceu. Confirme os preços antes de fazer o pedido.</p>` : ''}<div class="card"><div class="scroll"><table class="cmp"><thead><tr><th>Produto</th>${head}</tr></thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>
     <p class="hint">O menor preço de cada item vem marcado. Toque em outro preço para comprar aquele item de outro fornecedor.${cmp.missing ? ` ${cmp.missing === 1 ? '1 item está' : `${cmp.missing} itens estão`} sem nenhuma oferta.` : ''}</p>
     ${pending.length ? html`<p class="hint">${pending.map((p) => p.name).join(', ')} ainda não ${pending.length === 1 ? 'respondeu' : 'responderam'}.
       ${quote.status === 'aberta' ? html`<a href="/cotacoes/${quote.id}">Mandar um lembrete</a>` : ''}</p>` : ''}
+    ${declined.length ? html`<p class="hint">Não ${declined.length === 1 ? 'vai' : 'vão'} cotar desta vez: ${declined.map((p) => p.name).join(', ')}.</p>` : ''}
     <p class="hint"><a href="/cotacoes/${quote.id}/comparacao.csv">Baixar a comparação em planilha (CSV)</a></p>
     ${Object.keys(data.picks).length ? html`<form method="post" action="/cotacoes/${quote.id}/escolha/limpar"><button class="sm ghost" type="submit">Voltar para os menores preços</button></form>` : ''}
   </div>
@@ -635,6 +650,7 @@ function orderCard(quote, g, shop, today, { printLink = true, status = '', id = 
     <details${status ? '' : html` open`} class="noprint"><summary>Texto para WhatsApp</summary><pre>${text}</pre>
       <div class="acts">
         <button class="sm" type="button" data-copy="${text}">Copiar texto</button>
+        <button class="sm ghost" type="button" data-share="${text}" hidden>Compartilhar</button>
         <a class="btn sm ghost" href="${waLink(g.offer.phone, text)}" target="_blank" rel="noopener">Abrir no WhatsApp</a>
         ${printLink ? html`<a class="btn sm ghost" href="/cotacoes/${quote.id}/pedidos/${g.offer.id}/imprimir">Versão para imprimir</a>` : ''}
       </div></details>
@@ -776,7 +792,7 @@ function supplierForm({ invite, items: rawItems, prices, notes = {}, bonus = {} 
     const p = prices[it.id];
     return html`<div class="fi">
       <div><b>${it.name}</b><small>${formatQty(it.qty, it.unit)}</small>${it.note ? html`<small class="itnote">A loja pede: ${it.note}</small>` : ''}${it.min_shelf_days ? html`<small class="itnote">Validade mínima na entrega: ${plural(it.min_shelf_days, 'dia', 'dias')}</small>` : ''}${it.rejected_brands && it.rejected_brands.length ? html`<small class="itnote">A loja não aceita: ${it.rejected_brands.join(', ')}</small>` : ''}</div>
-      <label class="pin"><span>R$</span><input name="price[i${it.id}]" inputmode="decimal" placeholder="não tenho" data-qty="${it.qty}"
+      <label class="pin"><span>R$</span><input name="price[i${it.id}]" inputmode="decimal" enterkeyhint="next" placeholder="não tenho" data-qty="${it.qty}"
         aria-label="Preço por ${it.unit} de ${it.name}" value="${centsToInput(p)}"${open ? '' : ' disabled'}></label>
       <div class="sub" data-sub>${p != null ? `${R(lineTotal(p, it.qty))} no total` : 'Deixe em branco se não tiver'}</div>
       <input class="obs" name="obs[i${it.id}]" maxlength="80" value="${notes[it.id] || ''}" placeholder="Marca ou observação (opcional)"
@@ -831,9 +847,16 @@ function supplierForm({ invite, items: rawItems, prices, notes = {}, bonus = {} 
       </details>
       ${supplierOffersFields(offers, open)}
       <label>Observação (opcional)<textarea name="note" maxlength="500" rows="2"${open ? '' : ' disabled'}>${invite.note}</textarea></label>
+      ${open ? html`<p class="hint" data-filled aria-live="polite"></p>` : ''}
       <div class="tot"><span>Total da sua cotação</span><b data-tot>${R(total)}</b></div>
       ${open ? html`<button class="pri wide" type="submit">${staff ? 'Salvar a resposta' : invite.responded_at ? 'Atualizar cotação' : 'Enviar cotação'}</button>` : ''}
     </form>
+    ${open && !staff && !invite.responded_at ? (invite.declined_at ? html`<p class="hint">Você avisou que não vai cotar desta vez. Se mudar de ideia, é só preencher os preços e enviar.</p>`
+      : html`<details class="terms"><summary>Não vou cotar desta vez</summary>
+      <form method="post" action="/c/${invite.token}/recusar" class="stackform">
+        <label>Motivo (opcional)<input name="reason" maxlength="120" list="motivos" placeholder="Ex.: sem estoque"></label>
+        <datalist id="motivos">${['Sem estoque', 'Não trabalho com esses produtos', 'Não entrego nessa região', 'Prazo curto demais'].map((m) => html`<option value="${m}">`)}</datalist>
+        <button class="ghost" type="submit">Avisar a loja</button></form></details>`) : ''}
   </div>`;
 }
 
@@ -856,15 +879,16 @@ function portalBox(s, baseUrl, shop) {
 
 function supplierRow(s, ratings, { baseUrl, shop, canEdit }) {
   const info = [s.contact && `vendedor: ${s.contact}`, s.schedule, s.doc && `${s.doc.length === 11 ? 'CPF' : 'CNPJ'} ${s.doc}`].filter(Boolean).join(' · ');
-  return html`<form method="post" action="/fornecedores/${s.id}" class="row suprow" id="fornecedor-${s.id}">
+  return html`<div data-item><form method="post" action="/fornecedores/${s.id}" data-guard class="row suprow" id="fornecedor-${s.id}">
         <input class="nm" name="name" value="${s.name}" aria-label="Nome" required maxlength="80">
         <input name="phone" value="${s.phone}" aria-label="WhatsApp de ${s.name}" inputmode="tel" maxlength="30">
         <button class="sm ghost" type="submit">Salvar</button>
         ${s.uses ? html`<span class="mute small">em ${plural(s.uses, 'cotação', 'cotações')}</span>`
-          : html`<button class="sm ghost" type="submit" formaction="/fornecedores/${s.id}/excluir" formnovalidate>Excluir</button>`}
+          : html`<button class="sm ghost" type="submit" formaction="/fornecedores/${s.id}/excluir" formnovalidate data-confirm="Excluir ${s.name}?">Excluir</button>`}
         ${ratingText(ratings.get(s.id)) ? html`<span class="rate">Avaliação: ${ratingText(ratings.get(s.id))}</span>` : ''}
+        ${phoneLooksWrong(s.phone) ? html`<span class="rate up">Confira o WhatsApp: parece faltar o DDD ou algum dígito.</span>` : ''}
         <span class="rate">${info ? `${info} · ` : ''}<a href="/fornecedores/${s.id}">Ver ficha completa</a></span>
-      </form>${canEdit && !s.archived_at ? portalBox(s, baseUrl, shop) : ''}`;
+      </form>${canEdit && !s.archived_at ? portalBox(s, baseUrl, shop) : ''}</div>`;
 }
 
 function suppliersBook({ suppliers, ratings = new Map(), baseUrl = '', shop = '', canEdit = true }) {
@@ -882,7 +906,8 @@ function suppliersBook({ suppliers, ratings = new Map(), baseUrl = '', shop = ''
       <a class="btn sm ghost" href="/amostras">Amostras</a><a class="btn sm ghost" href="/reajuste-fornecedores">Reajuste</a></div></div>
   <div class="grid2">
     <div class="card">
-      ${active.length ? active.map((s) => supplierRow(s, ratings, { baseUrl, shop, canEdit })) : html`<p class="mute">Nenhum fornecedor ainda.</p>`}
+      ${active.length > 5 ? html`<label data-js hidden>Buscar fornecedor<input type="search" data-filter="lista-fornecedores" maxlength="80" autocomplete="off"></label>` : ''}
+      <div id="lista-fornecedores">${active.length ? active.map((s) => supplierRow(s, ratings, { baseUrl, shop, canEdit })) : html`<p class="mute">Nenhum fornecedor ainda.</p>`}</div>
       ${archived.length ? html`<details class="pick"><summary>Arquivados (${archived.length})</summary>
         <p class="hint">Fornecedor arquivado não aparece para chamar nas cotações nem nas sugestões. O que ele já respondeu continua guardado.</p>
         ${archived.map((s) => supplierRow(s, ratings, { baseUrl, shop, canEdit }))}</details>` : ''}
@@ -899,15 +924,17 @@ function suppliersBook({ suppliers, ratings = new Map(), baseUrl = '', shop = ''
 
 // ---------- Histórico de preços ----------
 
-function historyIndex({ products }) {
+function historyIndex({ products, total = products.length, q = '', pager = null }) {
   const head = html`<div class="top"><div><h1>Histórico de preços</h1>
     <p class="mute">O que você pagou por cada produto, cotação a cotação. Um produto entra aqui quando você encerra uma cotação ou importa uma nota fiscal.</p></div>
     <div class="acts end"><a class="btn sm ghost" href="/notas">Importar nota fiscal (XML)</a></div></div>`;
-  if (!products.length) {
+  if (!total) {
     return html`${head}<div class="card empty"><h2>Nada no histórico ainda</h2>
       <p class="mute">Encerre uma cotação para guardar os preços escolhidos.</p><a class="btn" href="/cotacoes">Ir para as cotações</a></div>`;
   }
-  return html`${head}<div class="card"><div class="scroll"><table class="stack hist">
+  return html`${head}<div class="card">${total > 10 || q ? searchBar({ action: '/historico', q, label: 'Buscar produto ou fornecedor' }) : ''}
+    ${products.length ? '' : html`<p class="mute">Nenhum produto encontrado.</p>`}
+    <div class="scroll"><table class="stack hist">
     <thead><tr><th>Produto</th><th class="n">Último preço pago</th><th>Fornecedor</th><th>Data</th><th class="n">Variação</th></tr></thead>
     <tbody>${products.map((p) => html`<tr>
       <td data-l="Produto"><a href="${histLink(p.key)}"><b>${p.name}</b></a><br><span class="mute small">por ${p.unit} · ${plural(p.purchases, 'compra', 'compras')}</span></td>
@@ -917,6 +944,7 @@ function historyIndex({ products }) {
       <td class="n" data-l="Variação">${p.change == null ? html`<span class="mute">primeira compra</span>`
         : html`<span class="${p.change > 0 ? 'up' : p.change < 0 ? 'down' : ''}">${signed(p.change)}</span>`}</td>
     </tr>`)}</tbody></table></div>
+    ${pagerNav(pager, (n) => href('/historico', { q, pagina: n }))}
     <p class="hint">A variação compara a última compra com a anterior. Produtos com o mesmo nome e a mesma unidade são tratados como um só.</p>
     <p class="hint"><a href="/historico.csv">Baixar o histórico em planilha (CSV)</a> · <a href="/economia">Ver quanto você economizou</a></p></div>`;
 }
@@ -985,7 +1013,8 @@ function accountPage({ user, account, saved, mailOn = false, error = null }) {
   const canApproveAll = user.perms ? user.perms.approve : !user.owner_id;
   const owner = !user.owner_id;
   const perms = user.perms || { owner, seeLog: owner };
-  return html`<div class="top"><div><h1>Conta</h1><p class="mute">${user.shop_name} · ${user.name} (${user.email})</p></div></div>
+  return html`<div class="top"><div><h1>Conta</h1><p class="mute">${user.shop_name} · ${user.name} (${user.email})</p></div>
+    <div class="acts end"><a class="btn sm ghost" href="/conta/dados">Meus dados</a></div></div>
   ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}
   ${error ? errorBox(error) : ''}
   <div class="grid2">
@@ -1237,6 +1266,24 @@ function notFound() {
 function errorPage({ title, text, code = null }) {
   return html`<div class="card empty"><h1>${title}</h1><p class="mute">${text}</p>
     ${code ? html`<p>Código: <b>${code}</b></p>` : ''}<a class="btn" href="/">Ir para o início</a></div>`;
+}
+
+function profilePage({ user, error = null, saved = null, mailOn = false, waiting = null, newEmail = '' }) {
+  return html`<div class="top"><div><a class="lab" href="/conta">← Conta</a><h1>Meus dados</h1></div></div>
+  ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}${error ? errorBox(error) : ''}
+  <div class="grid2"><div class="card"><h2>${user.owner_id ? 'Nome' : 'Nome e loja'}</h2>
+    <form method="post" action="/conta/dados" class="stackform">
+      <label>Seu nome<input name="name" required maxlength="80" value="${user.name}" autocomplete="name"></label>
+      ${user.owner_id ? '' : html`<label>Nome da loja<input name="shop_name" required maxlength="80" value="${user.shop_name}"></label>
+        <p class="hint">O nome da loja aparece no convite e no link dos fornecedores. Com mais de uma loja, vale o nome de cada uma, em <a href="/lojas">Lojas</a>.</p>`}
+      <button class="pri" type="submit">Salvar</button></form></div>
+  <aside class="card"><h2>E-mail</h2><p class="mute">Hoje você entra com <b>${user.email}</b>.</p>
+    ${waiting ? html`<p class="flash">Esperando você abrir o link que mandamos para <b>${waiting}</b>.</p>` : ''}
+    <form method="post" action="/conta/dados/email" class="stackform">
+      <label>E-mail novo<input name="email" type="email" required maxlength="120" value="${newEmail}" autocomplete="email"></label>
+      <label>Sua senha<input name="current" type="password" required autocomplete="current-password"></label>
+      <button class="ghost" type="submit">Trocar e-mail</button></form>
+    <p class="hint">${mailOn ? 'Mandamos um link para o e-mail novo. A troca só vale depois que você abrir o link.' : 'Confira bem o endereço: a troca vale na hora.'}</p></aside></div>`;
 }
 
 function passwordPage({ error = null, mailOn = false }) {
@@ -1495,7 +1542,7 @@ function resetLinkBox({ shop, link }) {
     <p class="hint">O link vale 24 horas e só pode ser usado uma vez. Nada é enviado por aqui: você manda a mensagem.</p></div>`;
 }
 
-function adminShops({ shops, plans, saved, mailOn = false, resetLink = null }) {
+function adminShops({ shops, q = '', pager = null, plans, saved, mailOn = false, resetLink = null }) {
   const rows = shops.map((s) => {
     const label = plans[s.planId] ? plans[s.planId].label : s.planId;
     const until = s.planId === 'pro' && s.sub ? (s.sub.current_period_end ? `até ${fmtDate(s.sub.current_period_end)}` : 'sem vencimento') : '';
@@ -1524,8 +1571,11 @@ function adminShops({ shops, plans, saved, mailOn = false, resetLink = null }) {
   ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}
   ${resetLink ? resetLinkBox(resetLink) : ''}
   ${mailOn ? '' : html`<p class="hint">O envio de e-mail está desligado. Quem esqueceu a senha pede ajuda a você, e você manda o link de nova senha.</p>`}
-  <div class="card"><div class="scroll"><table class="stack"><thead><tr><th>Loja</th><th>Plano</th><th class="n">Cotações no mês</th><th class="n">Acessos</th><th>Mudar plano</th></tr></thead>
+  <div class="card">${searchBar({ action: '/admin/lojas', q, label: 'Buscar loja, pessoa ou e-mail' })}
+    ${shops.length ? '' : html`<p class="mute">Nenhuma loja encontrada.</p>`}
+    <div class="scroll"><table class="stack"><thead><tr><th>Loja</th><th>Plano</th><th class="n">Cotações no mês</th><th class="n">Acessos</th><th>Mudar plano</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
+    ${pagerNav(pager, (n) => href('/admin/lojas', { q, pagina: n }))}
     <p class="hint">Dar dias soma ao vencimento atual (ou conta de hoje, se já venceu).</p></div>`;
 }
 
@@ -1534,6 +1584,6 @@ module.exports = {
   ...require('./account'),
   ...require('./products'),
   errorBox,
-  authPage, quotesList, quoteHeader, quoteEdit, comparison, orders, printOrder, supplierForm, suppliersBook, notFound, errorPage, passwordPage,
+  authPage, quotesList, quoteHeader, quoteEdit, comparison, orders, printOrder, supplierForm, suppliersBook, notFound, errorPage, passwordPage, profilePage,
   historyIndex, historyItem, accountPage, plansPage, paymentPage, teamPage, joinPage, adminHome, adminSettings, adminShops,
 };

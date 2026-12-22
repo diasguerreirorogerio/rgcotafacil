@@ -2782,6 +2782,23 @@ const MIGRATIONS = [
   CREATE INDEX IF NOT EXISTS idx_payables_fixed ON payables(fixed_id);
   CREATE INDEX IF NOT EXISTS idx_quotes_store_archived ON quotes(store_id, archived_at, id);
   `,
+  // Vigésima terceira rodada: quando o fornecedor abriu o link, quem avisou que não vai cotar, troca de e-mail e aparelhos conhecidos.
+  `
+  ALTER TABLE invites ADD COLUMN opened_at TEXT;
+  ALTER TABLE invites ADD COLUMN declined_at TEXT;
+  ALTER TABLE invites ADD COLUMN decline_reason TEXT NOT NULL DEFAULT '';
+  CREATE TABLE email_changes (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE TABLE known_devices (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    label TEXT NOT NULL,
+    PRIMARY KEY (user_id, label)
+  ) WITHOUT ROWID;
+  `,
 ];
 
 function openDb(file) {

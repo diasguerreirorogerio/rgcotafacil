@@ -78,6 +78,7 @@ function page({ title, user, body, flash, bare = false, path: current = '' }) {
 <script src="/static/app.js?v=${ASSET_V}" defer></script>
 </head>
 <body${readOnly ? html` class="ro"` : ''}>
+<a class="skip" href="#conteudo">Pular para o conteúdo</a>
 <header class="site">
   <div class="bar wrap">
     <a class="logo" href="${user ? '/cotacoes' : '/'}" aria-label="Cota Fácil, página inicial">RG<span>Cota Fácil</span></a>
@@ -99,7 +100,7 @@ function page({ title, user, body, flash, bare = false, path: current = '' }) {
     ${user.menu.shortcuts.map((sc) => html`<a href="${sc.href}"${String(current).split('?')[0] === sc.href ? html` aria-current="page"` : ''}>${sc.label}</a>`)}
     <a class="edit" href="/conta/menu" aria-label="Mudar os atalhos">Mudar</a></nav>` : ''}
 </header>
-<main class="wrap">
+<main class="wrap" id="conteudo" tabindex="-1">
 ${readOnly ? html`<p class="hint ro-note">Seu acesso é só de leitura.</p>` : ''}
 ${flash ? html`<p class="flash" role="status">${flash}</p>` : ''}
 ${body}

@@ -48,7 +48,7 @@ function parseCookies(header) {
 // O prefixo tem ":", que nunca aparece num cookie de verdade, então o que está no banco não serve como cookie.
 const sessionKey = (cookie) => `h1:${crypto.createHash('sha256').update(String(cookie)).digest('hex')}`;
 
-function sessionStore(db, { days = 30, secure = false } = {}) {
+function sessionStore(db, { days = 30, secure = false, onLogin = null } = {}) {
   const maxAge = days * 24 * 60 * 60;
   const q = {
     insert: db.prepare('INSERT INTO sessions (id, user_id, expires_at, created_at, last_seen_at, user_agent, ip) VALUES (?, ?, ?, ?, ?, ?, ?)'),
@@ -89,6 +89,7 @@ function sessionStore(db, { days = 30, secure = false } = {}) {
       const ip = req ? String(req.ip || '').replace(/^::ffff:/, '').slice(0, 60) : '';
       q.insert.run(sessionKey(id), userId, Date.now() + maxAge * 1000, Date.now(), Date.now(), ua, ip);
       res.append('Set-Cookie', cookie(id, maxAge));
+      if (onLogin && req) { try { onLogin({ userId: Number(userId), userAgent: ua, ip, sessionId: sessionKey(id) }); } catch (err) { console.error('Aviso de aparelho novo:', err.message); } }
     },
     logout(req, res) {
       if (req.sessionId) q.remove.run(req.sessionId);

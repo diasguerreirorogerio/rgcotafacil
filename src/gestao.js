@@ -280,7 +280,7 @@ function registerGestao(app, ctx) {
       ...q,
       items: all('SELECT id, name, qty, unit, category, note, position FROM items WHERE quote_id = ? ORDER BY position, id', q.id),
       invites: all(`SELECT i.id, i.supplier_id, s.name AS supplier_name, i.responded_at, i.delivery, i.payment, i.note, i.valid_until,
-          i.freight_cents, i.min_order_cents, i.free_freight_cents, i.entered_by FROM invites i JOIN suppliers s ON s.id = i.supplier_id WHERE i.quote_id = ? ORDER BY i.id`, q.id)
+          i.freight_cents, i.min_order_cents, i.free_freight_cents, i.entered_by, i.opened_at, i.declined_at, i.decline_reason FROM invites i JOIN suppliers s ON s.id = i.supplier_id WHERE i.quote_id = ? ORDER BY i.id`, q.id)
         .map((i) => ({
           ...i,
           prices: all('SELECT item_id, price_cents, note, bonus_qty FROM prices WHERE invite_id = ?', i.id),
