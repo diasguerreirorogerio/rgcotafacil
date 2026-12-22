@@ -61,6 +61,18 @@ pronto para mandar no WhatsApp ou imprimir.
 - **Atividade:** dono e aprovadores veem quem fez o quê (criou, encerrou, aprovou pedido, pediu desconto,
   importou nota, mudou papel) na tela Atividade e no fim de cada cotação.
 
+### Segurança, cópias e uso no dia a dia
+
+- **Trocar senha:** em Conta > Trocar senha, com a senha atual. Desconecta os outros aparelhos e avisa por e-mail.
+- **Rascunho do fornecedor:** o que o fornecedor digita no link fica guardado no aparelho dele até enviar (7 dias no máximo).
+  Se a tela fechar, na volta aparece "Usar o que digitei".
+- **Envio sem repetir:** dois toques seguidos no mesmo botão mandam o formulário uma vez só.
+- **Páginas:** Cotações mostra 50 por página e Atividade, 100, com filtro por pessoa.
+- **Cópia de segurança:** uma cópia do banco por dia, conferida, com o sistema no ar (veja Cópia de segurança).
+- **Limites por IP:** depois de 50 logins errados em 15 minutos, o IP espera; contas novas, até 10 por hora. Não valem para
+  endereços da rede interna, então atrás de um proxy é preciso `TRUST_PROXY=true`.
+- **Erros com código:** a tela de erro mostra um código, e o mesmo código aparece no registro do servidor.
+
 ### Funções avançadas
 
 - **Situação do pedido:** cada pedido passa por rascunho, **enviado**, **entregue** e **conferido**. Marcar como
@@ -549,7 +561,7 @@ de e-mail é configurado (veja abaixo).
 
 - **Node.js 22 + Express:** muito usado, fácil de achar ajuda e roda em qualquer VPS.
 - **SQLite (better-sqlite3):** o banco é um arquivo só. Não precisa instalar nem manter um servidor de banco,
-  e o backup é copiar um arquivo. Aguenta com folga o volume de um sistema de cotação de pequenos comércios.
+  e a cópia de segurança sai sozinha todo dia. Aguenta com folga o volume de um sistema de cotação de pequenos comércios.
   Se um dia precisar de mais, dá para migrar para PostgreSQL.
 - **Páginas montadas no servidor:** sem etapa de build e sem framework de front-end. Funciona em celular
   simples e até sem JavaScript (o JavaScript só ajuda a copiar texto, imprimir e somar o total ao vivo).
@@ -562,7 +574,7 @@ Só duas dependências: `express` e `better-sqlite3`.
 
 ## Rodar no seu computador
 
-Precisa do Node.js 20 ou mais novo.
+Precisa do Node.js 22 ou mais novo.
 
 ```bash
 npm install
@@ -585,6 +597,25 @@ docker compose run --rm app node src/seed.js   # opcional: conta de exemplo
 ```
 
 O banco fica no volume `cotafacil-dados`.
+
+## Cópia de segurança
+
+O sistema faz uma cópia do banco por dia na pasta `backups`, ao lado do banco (no Docker, `/app/data/backups`), e guarda as
+7 mais novas. `BACKUP_DIR` muda a pasta e `BACKUP_KEEP` muda quantas ficam (0 desliga). **Admin > Início** mostra a última
+cópia e avisa se ela falhou. Para fazer uma na hora:
+
+```bash
+npm run backup                                      # fora do Docker
+docker compose exec app node src/backup.js          # no Docker
+```
+
+Não copie o `cotafacil.db` na mão com o sistema ligado: o que foi gravado por último fica no arquivo `-wal` e se perderia.
+
+As cópias ficam **no mesmo servidor**: se o disco se perder, elas vão junto. Leve uma para fora de tempos em tempos.
+Elas têm todos os dados das lojas, então guarde num lugar protegido.
+
+Para voltar uma cópia: desligue o sistema, tire da pasta os arquivos `cotafacil.db`, `cotafacil.db-wal` e `cotafacil.db-shm`,
+ponha a cópia no lugar com o nome `cotafacil.db` e ligue de novo.
 
 ## Área de administração
 
@@ -634,7 +665,8 @@ Todas as opções estão em `.env.example`. As principais:
 | Variável | Para quê |
 | --- | --- |
 | `PUBLIC_URL` | Endereço público usado nos links dos fornecedores, por exemplo `https://cotafacil.seudominio.com.br` |
-| `COOKIE_SECURE` | `true` quando o sistema estiver em https |
+| `COOKIE_SECURE` | `true` quando o sistema estiver em https (também faz o navegador recusar o endereço sem https por 1 ano) |
+| `BACKUP_DIR`, `BACKUP_KEEP` | Pasta das cópias de segurança e quantas guardar (padrão: `backups` ao lado do banco, 7 cópias; 0 desliga) |
 | `TRUST_PROXY` | `true` quando houver Nginx, Caddy ou Traefik na frente |
 | `ALLOW_SIGNUP` | `false` para fechar o cadastro de novas contas |
 | `PLANS_ENABLED` | `false` desliga os limites dos planos |
@@ -705,11 +737,11 @@ avisar que o certificado usa um formato antigo.
 
 ## O que falta para colocar no ar
 
-1. Um servidor (pode ser o mesmo VPS) com Docker, ou Node.js 20+.
+1. Um servidor (pode ser o mesmo VPS) com Docker, ou Node.js 22+.
 2. Um domínio ou subdomínio apontando para o servidor.
 3. Um proxy reverso com https na frente (Caddy faz o certificado sozinho; Nginx com Certbot também serve).
 4. No `.env`: `PUBLIC_URL` com o domínio, `COOKIE_SECURE=true` e `TRUST_PROXY=true`.
-5. Backup do arquivo do banco (por exemplo, uma cópia diária do volume `cotafacil-dados`).
+5. Levar as cópias de segurança para fora do servidor (veja Cópia de segurança).
 6. Para cobrar o Pro: os passos da Efí acima.
 7. Para confirmar e-mail e mandar o link de nova senha: um e-mail com acesso SMTP (veja Envio de e-mail).
 
@@ -740,6 +772,9 @@ src/
   app.js        rotas
   db.js         banco e migrações
   auth.js       senha, sessão e limite de tentativas de login
+  plataforma.js  cabeçalhos de segurança, compactação, CSS e JavaScript guardados no navegador e tela de erro
+  manutencao.js  cópia de segurança diária e limpeza de logins e códigos vencidos
+  backup.js     script para fazer uma cópia de segurança na hora
   acesso.js     entrar com código mandado por e-mail
   repo.js       leitura de uma cotação
   history.js    grava e lê o histórico de preços

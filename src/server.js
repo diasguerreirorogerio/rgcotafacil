@@ -5,11 +5,14 @@ const { createApp } = require('./app');
 const { billingConfigFromEnv } = require('./config');
 const { keyFor } = require('./core/secret');
 const { mailFromEnv } = require('./settings');
+const { backupService, cleanup, backupConfigFromEnv } = require('./manutencao');
 
 const env = process.env;
 const dbPath = env.DATABASE_PATH || 'data/cotafacil.db';
 const db = openDb(dbPath);
+const backup = backupService(db, backupConfigFromEnv(env, dbPath));
 const app = createApp(db, {
+  backupStatus: backup.status,
   // Chave dos segredos salvos na área de administração (CONFIG_SECRET, ou arquivo ao lado do banco).
   secretKey: keyFor({ secret: env.CONFIG_SECRET, dbPath }),
   adminEmails: String(env.ADMIN_EMAILS || '').split(','),
@@ -48,6 +51,29 @@ const weekly = setInterval(() => {
 }, 60 * 60 * 1000);
 weekly.unref();
 
-const stop = () => { clearInterval(reconcile); clearInterval(recurring); clearInterval(weekly); server.close(() => { db.close(); process.exit(0); }); };
+// Cópia de segurança uma vez por dia (confere de hora em hora) e limpeza dos logins e códigos vencidos.
+const care = () => {
+  try { cleanup(db); } catch (err) { console.error('Limpeza do banco:', err.message); }
+  backup.runIfDue().then((file) => { if (file) console.log(`Cópia de segurança pronta: ${file}`); })
+    .catch((err) => console.error('Cópia de segurança:', err.message));
+};
+const firstCare = setTimeout(care, 60 * 1000);
+firstCare.unref();
+const caring = setInterval(care, 60 * 60 * 1000);
+caring.unref();
+
+// Ao desligar, termina o que está em andamento. Uma conexão presa não segura o desligamento por mais de 8 segundos
+// (o Docker mata o processo em 10).
+let stopping = false;
+const stop = () => {
+  if (stopping) return;
+  stopping = true;
+  for (const t of [reconcile, recurring, weekly, caring]) clearInterval(t);
+  clearTimeout(firstCare);
+  const finish = () => { db.close(); process.exit(0); };
+  server.close(finish);
+  server.closeIdleConnections();
+  setTimeout(finish, 8000).unref();
+};
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);

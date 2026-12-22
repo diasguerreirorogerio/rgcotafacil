@@ -8,6 +8,7 @@
     "dev": "node --watch src/server.js",
     "test": "node --test",
     "exemplo": "node src/seed.js",
+    "backup": "node src/backup.js",
     "plano": "node src/plano.js",
     "duas-etapas": "node src/duas-etapas.js",
     "efi:webhook": "node src/efi-webhook.js"
@@ -27,6 +28,6 @@
   },
   "private": true,
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   }
 }

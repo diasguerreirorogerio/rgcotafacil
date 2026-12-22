@@ -50,6 +50,11 @@ const messages = {
         + `Se não foi você, troque a senha e ligue a verificação de novo em Conta, no Cota Fácil.${SIGN}`,
     };
   },
+  passwordChanged: ({ name }) => ({
+    subject: 'Sua senha do Cota Fácil foi trocada',
+    text: `Olá, ${name}!\n\nA senha da sua conta do Cota Fácil acabou de ser trocada, e os outros aparelhos foram desconectados.\n\n`
+      + `Se não foi você, use “Esqueci minha senha” na tela de entrar para criar outra agora.${SIGN}`,
+  }),
   confirm: ({ name, shop, link }) => ({
     subject: 'Confirme seu e-mail no Cota Fácil',
     text: `Olá, ${name}!\n\nPara confirmar o e-mail da conta da ${shop} no Cota Fácil, abra este link:\n${link}\n\n`

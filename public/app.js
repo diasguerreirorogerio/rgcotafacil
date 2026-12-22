@@ -29,6 +29,19 @@
   document.addEventListener('submit', (e) => {
     const msg = e.target.dataset && e.target.dataset.confirm;
     if (msg && !window.confirm(msg)) e.preventDefault();
+    if (e.defaultPrevented) return;
+    // Dois toques seguidos não mandam o formulário duas vezes. Os botões desligam só depois que o navegador montou o envio.
+    const f = e.target;
+    const how = (e.submitter && e.submitter.getAttribute('formmethod')) || f.getAttribute('method') || 'get';
+    if (how.toLowerCase() !== 'post' || f.getAttribute('target')) return;
+    if (f.dataset.sending) { e.preventDefault(); return; }
+    f.dataset.sending = '1';
+    const buttons = [...f.querySelectorAll('button')].filter((b) => !b.disabled);
+    const free = () => { delete f.dataset.sending; buttons.forEach((b) => { b.disabled = false; }); };
+    setTimeout(() => buttons.forEach((b) => { b.disabled = true; }), 0);
+    // Se a internet falhar ou a pessoa voltar para a tela, dá para mandar de novo.
+    setTimeout(free, 10000);
+    window.addEventListener('pageshow', free, { once: true });
   });
 
   // Arquivos (certificado da Efí, XML da nota fiscal): o navegador lê o arquivo e manda o conteúdo num campo escondido.
@@ -105,6 +118,44 @@
       form.querySelector('[data-tot]').textContent = brl.format(total / 100);
     };
     form.addEventListener('input', update);
+
+    // Rascunho da resposta: o que o fornecedor digita fica neste aparelho até enviar, para não perder se a tela fechar.
+    const box = form.querySelector('[data-draft-box]');
+    if (form.dataset.draft && box) {
+      const key = `cf-rascunho:${form.dataset.draft}`;
+      const store = {
+        get() { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } },
+        set(v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* sem espaço ou bloqueado */ } },
+        drop() { try { localStorage.removeItem(key); } catch { /* bloqueado */ } },
+      };
+      const fields = () => [...form.elements].filter((el) => el.name && el.type !== 'hidden');
+      const read = () => fields().map((el) => [el.name, el.value]);
+      const params = new URLSearchParams(window.location.search);
+      if (params.has('ok')) {
+        store.drop();
+        // Sem o "ok" no endereço, recarregar a tela não apaga um rascunho novo.
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+      const old = store.get();
+      const fresh = old && Array.isArray(old.v) && Date.now() - old.t < 7 * 24 * 60 * 60 * 1000;
+      if (old && !fresh) store.drop();
+      if (fresh && JSON.stringify(old.v) !== JSON.stringify(read())) box.hidden = false;
+      let wait = null;
+      const save = () => { clearTimeout(wait); wait = null; store.set({ t: Date.now(), v: read() }); };
+      form.addEventListener('input', () => { box.hidden = true; clearTimeout(wait); wait = setTimeout(save, 400); });
+      window.addEventListener('pagehide', () => { if (wait) save(); });
+      box.querySelector('[data-draft-use]').addEventListener('click', () => {
+        // Campos com o mesmo nome (as ofertas extras) voltam na mesma ordem.
+        const left = old.v.slice();
+        fields().forEach((el) => {
+          const i = left.findIndex(([n]) => n === el.name);
+          if (i >= 0) el.value = left.splice(i, 1)[0][1];
+        });
+        box.hidden = true;
+        update();
+      });
+      box.querySelector('[data-draft-drop]').addEventListener('click', () => { store.drop(); box.hidden = true; });
+    }
   }
   // Código de barras pela câmera: só aparece onde o navegador sabe ler (Chrome no Android, por exemplo).
   // Sem isso, o campo continua aceitando o código digitado ou de um leitor USB.
