@@ -15,6 +15,17 @@ function normalizePhoneBR(phone) {
   return null;
 }
 
+/** O número parece errado (falta o DDD ou algum dígito)? Número de outro país, com +, passa. Vazio não é erro. */
+function phoneLooksWrong(phone) {
+  const raw = String(phone ?? '').trim();
+  let d = raw.replace(/\D/g, '');
+  if (!raw) return false;
+  if (raw.startsWith('+') && !d.startsWith('55')) return d.length < 8 || d.length > 15;
+  if (d.length > 11 && d.startsWith('55')) d = d.slice(2);
+  // DDD de 11 a 99, sem zero; celular tem 9 dígitos e começa com 9.
+  return !/^[1-9][1-9](9\d{8}|[2-9]\d{7})$/.test(d);
+}
+
 /** Link wa.me que abre o WhatsApp com o texto pronto. Sem telefone, o próprio usuário escolhe o contato. */
 function waLink(phone, text) {
   const n = normalizePhoneBR(phone);
@@ -93,4 +104,4 @@ function shortageText({ shop, title, supplierName, missing, value, abated = 0 })
         : ' Pode mandar o que faltou ou dar o desconto no próximo pedido?');
 }
 
-module.exports = { normalizePhoneBR, waLink, needByLine, inviteText, reminderText, orderText, discountText, shortageText };
+module.exports = { phoneLooksWrong, normalizePhoneBR, waLink, needByLine, inviteText, reminderText, orderText, discountText, shortageText };

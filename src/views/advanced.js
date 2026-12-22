@@ -143,7 +143,7 @@ function activityPage({ list, multiStore, people = [], who = null, pager = null 
     <select name="pessoa"><option value="">Todas</option>${people.map((p) => html`<option value="${p.id}"${who && who.id === p.id ? html` selected` : ''}>${p.name}</option>`)}</select></label>
     <button class="ghost" type="submit">Filtrar</button></form>` : ''}
   <div class="card">${activityList(list, { multiStore })}
-    ${pagerNav(pager, (n) => `/atividade?${who ? `pessoa=${who.id}&` : ''}pagina=${n}`)}</div>`;
+    ${pagerNav(pager, (n) => `/atividade?${who ? `pessoa=${who.id}&` : ''}pagina=${n}`, ['Mais recentes', 'Mais antigas'])}</div>`;
 }
 
 // ---------- Cotações recorrentes ----------

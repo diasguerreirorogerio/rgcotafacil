@@ -115,6 +115,14 @@ button.wide { width: 100%; }
 button:disabled { opacity: .55; cursor: default; }
 @media (pointer: coarse) { button.sm, .btn.sm { min-height: 40px; } }
 
+/* ---------- acessibilidade, busca e sem internet ---------- */
+.skip { position: absolute; left: 8px; top: -60px; z-index: 20; padding: 10px 14px; border-radius: 8px; background: var(--brand); color: #fff; }
+.skip:focus { top: 8px; color: #fff; }
+main:focus { outline: none; }
+.searchbar { margin-bottom: 14px; }
+.offline { position: fixed; inset: auto 12px 12px; z-index: 20; margin: 0 auto; max-width: 520px; padding: 12px 14px; border-radius: 8px; background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--text); }
+.offline[hidden] { display: none; }
+
 /* ---------- páginas ---------- */
 .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; margin-top: 14px; }
 

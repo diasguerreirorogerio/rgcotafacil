@@ -315,7 +315,7 @@ function registerExtras(app, ctx) {
     if (!s) return notFound(req, res);
     const stores = new Map(db.prepare('SELECT id, name FROM stores WHERE account_id = ?').all(s.user_id).map((st) => [st.id, st.name]));
     const now = cfg.now();
-    const invites = db.prepare(`SELECT i.token, i.responded_at, q.title, q.status, q.deadline_at, q.store_id FROM invites i
+    const invites = db.prepare(`SELECT i.token, i.responded_at, i.declined_at, q.title, q.status, q.deadline_at, q.store_id FROM invites i
       JOIN quotes q ON q.id = i.quote_id WHERE i.supplier_id = ? AND q.user_id = ? ORDER BY q.id DESC LIMIT 100`).all(s.id, s.user_id)
       .map((i) => ({ ...i, storeName: stores.get(i.store_id), deadlineText: i.deadline_at ? spDeadlineText(i.deadline_at, now) : '' }));
     const orders = db.prepare(`SELECT o.*, q.title, q.store_id FROM orders o JOIN quotes q ON q.id = o.quote_id

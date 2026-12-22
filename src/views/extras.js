@@ -189,7 +189,7 @@ function portalPage({ supplier, shop, invites, orders, saved = null, multi = fal
     ${invites.length ? html`<ul class="qlist">${invites.map((i) => html`<li class="qrow">
       <a href="/c/${i.token}"><b>${i.title}</b></a>
       <span class="mute">${multi && i.storeName ? `${i.storeName} · ` : ''}${i.status === 'aberta' ? (i.deadlineText ? `responder até ${i.deadlineText}` : 'aberta') : 'encerrada'}</span>
-      <span class="badge${i.responded_at ? ' ok' : i.status === 'aberta' ? ' new' : ''}">${i.responded_at ? 'Respondida' : i.status === 'aberta' ? 'Falta responder' : 'Sem resposta'}</span>
+      <span class="badge${i.responded_at ? ' ok' : i.status === 'aberta' && !i.declined_at ? ' new' : ''}">${i.responded_at ? 'Respondida' : i.declined_at ? 'Não vai cotar' : i.status === 'aberta' ? 'Falta responder' : 'Sem resposta'}</span>
     </li>`)}</ul>` : html`<p class="mute">Nenhuma cotação ainda.</p>`}
     <h2>Pedidos</h2>
     ${orders.length ? orders.map(orderRow) : html`<p class="mute">Nenhum pedido ainda.</p>`}
