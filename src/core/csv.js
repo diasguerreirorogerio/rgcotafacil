@@ -8,8 +8,8 @@ const csvNumber = (n) => (n == null ? '' : String(n).replace('.', ','));
 
 function cell(v) {
   let s = v == null ? '' : String(v);
-  // Texto que começa com = + - @ viraria fórmula no Excel.
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  // Texto que começa com = + - @ viraria fórmula no Excel. Número negativo ("-12,50") continua número, para a planilha somar.
+  if (/^[=+\-@\t\r]/.test(s) && !/^-\d+(,\d+)?$/.test(s)) s = `'${s}`;
   return /[";\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

@@ -2765,6 +2765,23 @@ const MIGRATIONS = [
   );
   CREATE INDEX idx_reimbursements_account ON reimbursements(account_id);
   `,
+  // Índices que faltavam nas consultas de todo dia e ao apagar itens, convites e logins. Nenhum dado muda.
+  `
+  CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+  CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+  CREATE INDEX IF NOT EXISTS idx_prices_item ON prices(item_id);
+  CREATE INDEX IF NOT EXISTS idx_picks_item ON picks(item_id);
+  CREATE INDEX IF NOT EXISTS idx_picks_invite ON picks(invite_id);
+  CREATE INDEX IF NOT EXISTS idx_invites_supplier ON invites(supplier_id);
+  CREATE INDEX IF NOT EXISTS idx_orders_invite ON orders(invite_id);
+  CREATE INDEX IF NOT EXISTS idx_order_lines_item ON order_lines(item_id);
+  CREATE INDEX IF NOT EXISTS idx_price_changes_item ON price_changes(item_id);
+  CREATE INDEX IF NOT EXISTS idx_history_nfe ON price_history(nfe_id);
+  CREATE INDEX IF NOT EXISTS idx_nfe_imports_order ON nfe_imports(order_id);
+  CREATE INDEX IF NOT EXISTS idx_payables_nfe ON payables(nfe_id);
+  CREATE INDEX IF NOT EXISTS idx_payables_fixed ON payables(fixed_id);
+  CREATE INDEX IF NOT EXISTS idx_quotes_store_archived ON quotes(store_id, archived_at, id);
+  `,
 ];
 
 function openDb(file) {

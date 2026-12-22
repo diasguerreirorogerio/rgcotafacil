@@ -58,6 +58,7 @@ const ACTION_TEXT = {
   oferta_aceita: 'pôs na cotação uma oferta extra do fornecedor',
   problema_entrega: 'registrou um problema na entrega',
   problema_resolvido: 'resolveu um problema na entrega',
+  senha_trocada: 'trocou a própria senha',
   aparelho_desconectado: 'desconectou um aparelho',
   aparelhos_desconectados: 'desconectou os outros aparelhos',
   equipe_desconectada: 'desconectou uma pessoa da equipe de todos os aparelhos',
@@ -315,15 +316,26 @@ function logActivity(db, { user = null, accountId, storeId = null, quoteId = nul
   );
 }
 
-/** Últimas atividades da conta (ou de uma cotação). storeIds limita às lojas dadas. */
-function listActivity(db, accountId, { quoteId = null, storeIds = null, limit = 200 } = {}) {
+function activityWhere(accountId, { quoteId = null, storeIds = null, userId = null }) {
   const where = ['a.account_id = ?'];
   const args = [accountId];
   if (quoteId != null) { where.push('a.quote_id = ?'); args.push(quoteId); }
   if (storeIds) { where.push(`(a.store_id IS NULL OR a.store_id IN (${storeIds.map(() => '?').join(',') || 'NULL'}))`); args.push(...storeIds); }
-  return db.prepare(`SELECT a.*, q.title AS quote_title, s.name AS store_name FROM activity a
-    LEFT JOIN quotes q ON q.id = a.quote_id LEFT JOIN stores s ON s.id = a.store_id
-    WHERE ${where.join(' AND ')} ORDER BY a.id DESC LIMIT ?`).all(...args, limit);
+  if (userId != null) { where.push('a.user_id = ?'); args.push(userId); }
+  return { where: where.join(' AND '), args };
 }
 
-module.exports = { ACTION_TEXT, logActivity, listActivity };
+/** Últimas atividades da conta (ou de uma cotação). storeIds limita às lojas dadas; userId, a uma pessoa. */
+function listActivity(db, accountId, { limit = 200, offset = 0, ...filter } = {}) {
+  const { where, args } = activityWhere(accountId, filter);
+  return db.prepare(`SELECT a.*, q.title AS quote_title, s.name AS store_name FROM activity a
+    LEFT JOIN quotes q ON q.id = a.quote_id LEFT JOIN stores s ON s.id = a.store_id
+    WHERE ${where} ORDER BY a.id DESC LIMIT ? OFFSET ?`).all(...args, limit, offset);
+}
+
+function countActivity(db, accountId, filter = {}) {
+  const { where, args } = activityWhere(accountId, filter);
+  return db.prepare(`SELECT COUNT(*) AS c FROM activity a WHERE ${where}`).get(...args).c;
+}
+
+module.exports = { ACTION_TEXT, logActivity, listActivity, countActivity };

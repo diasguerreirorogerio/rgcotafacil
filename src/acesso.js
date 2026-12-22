@@ -24,7 +24,7 @@ function registerAcesso(app, ctx) {
     db, cfg, send, clean, validEmail, mail, messages, sessions, limiter, seatOk, SEAT_MSG, loginBody, startChallenge, needsSetup,
   } = ctx;
   // Pedidos de código: até 5 a cada 15 minutos por IP e e-mail.
-  const askLimiter = loginLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
+  const askLimiter = loginLimiter({ max: 5, ipMax: 30, windowMs: 15 * 60 * 1000 });
   // Último pedido por e-mail (com ou sem conta, para a resposta não mostrar quais e-mails existem).
   const lastAsk = new Map();
 

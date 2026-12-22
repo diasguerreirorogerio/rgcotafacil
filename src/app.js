@@ -3,7 +3,8 @@
 const path = require('node:path');
 const crypto = require('node:crypto');
 const express = require('express');
-const { hashPassword, verifyPassword, newToken, sessionStore, loginLimiter } = require('./auth');
+const { hashPassword, verifyPassword, verifyLogin, newToken, sessionStore, loginLimiter } = require('./auth');
+const { securityHeaders, sameSiteOnly, compress, assets, errorHandler } = require('./plataforma');
 const { quoteRepo } = require('./repo');
 const { compare } = require('./core/comparison');
 const { priceAlerts, productSummary, supplierStats } = require('./core/history');
@@ -20,7 +21,8 @@ const { isEmail } = require('./mail/smtp');
 const { rememberProducts, listProducts, categoryMap, usedCategories } = require('./products');
 const { perms, INVITE_ROLES, ROLE_LABEL, roleOf } = require('./core/roles');
 const { storesOf, storeLimit, storeAllowed } = require('./stores');
-const { logActivity, listActivity } = require('./activity');
+const { logActivity, listActivity, countActivity } = require('./activity');
+const { pageOf } = require('./core/paging');
 const { ordersOfQuote, sendOrder, saveCheck, ratingsFor } = require('./orders');
 const { splitPlan, freightFor } = require('./core/split');
 const { registerExtras } = require('./extras');
@@ -61,7 +63,7 @@ const { isDay } = require('./core/payterms');
 const {
   spLocalToDate, toSqlUtc, sqlToDate, sqlToSpInput, spDeadlineText, spMonth, shiftMonth, spMonthRange, spDay, isMonth,
 } = require('./core/dates');
-const { page } = require('./views/layout');
+const { page, assetVersion } = require('./views/layout');
 const v = { ...require('./views/pages'), ...require('./views/advanced') };
 
 const clean = (s, max) => String(s ?? '').trim().slice(0, max);
@@ -85,6 +87,8 @@ function createApp(db, config = {}) {
     adminTwoFactorRequired: config.adminTwoFactorRequired ?? false,
     // Envio dos avisos no celular (nos testes, um falso no lugar da internet).
     pushTransport: config.pushTransport || null,
+    // Situação das cópias de segurança, para a tela de administração (quem faz as cópias é o server.js).
+    backupStatus: config.backupStatus || null,
   };
   const HOUR = 60 * 60 * 1000;
   const app = express();
@@ -108,7 +112,9 @@ function createApp(db, config = {}) {
   });
   // E-mails do sistema (nova senha e confirmação de e-mail). Sem configuração, ficam desligados.
   const mail = mailer({ config: () => settings.mailConfig(), transport: config.mailTransport || null });
-  const resetLimiter = loginLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
+  const resetLimiter = loginLimiter({ max: 5, ipMax: 30, windowMs: 15 * 60 * 1000 });
+  // Contas novas: até 10 por hora do mesmo IP.
+  const signupLimiter = loginLimiter({ max: 10, ipMax: 10, windowMs: 60 * 60 * 1000 });
   const ps = () => settings.planSettings();
   const billing = billingService(db, {
     provider: () => settings.provider(), plans: () => ps().plans, now: cfg.now, chargeMinutes: () => ps().chargeMinutes,
@@ -138,15 +144,8 @@ function createApp(db, config = {}) {
 
   app.disable('x-powered-by');
   if (cfg.trustProxy) app.set('trust proxy', cfg.trustProxy);
-  app.use((req, res, next) => {
-    res.set({
-      'X-Content-Type-Options': 'nosniff',
-      'Referrer-Policy': 'same-origin',
-      'X-Frame-Options': 'DENY',
-      'Content-Security-Policy': "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'",
-    });
-    next();
-  });
+  app.use(securityHeaders({ https: cfg.cookieSecure }));
+  app.use(compress());
   // Aviso de Pix pago, enviado pela Efí. Fica antes da checagem de origem porque vem de fora.
   // A URL cadastrada na Efí leva ?hmac=...&ignorar= ; a rota /pix cobre o caso de cadastrar sem o ignorar.
   const webhook = wrap(async (req, res) => {
@@ -158,7 +157,7 @@ function createApp(db, config = {}) {
   });
   app.post(['/cobranca/efi', '/cobranca/efi/pix'], express.json({ limit: '100kb' }), webhook);
 
-  app.use('/static', express.static(path.join(__dirname, '..', 'public'), { maxAge: '1h' }));
+  app.use('/static', assets({ version: assetVersion() }), express.static(path.join(__dirname, '..', 'public'), { maxAge: '1h' }));
   // A nota fiscal (XML) vem num formulário maior; o resto fica no limite pequeno.
   const smallBody = express.urlencoded({ extended: true, limit: '200kb', parameterLimit: 5000 });
   const bigBody = express.urlencoded({ extended: true, limit: '4mb', parameterLimit: 50 });
@@ -170,17 +169,13 @@ function createApp(db, config = {}) {
   });
 
   // Bloqueia envio de formulário vindo de outro site.
+  app.use(sameSiteOnly);
+  app.use(sessions.middleware);
+  // Telas de quem está logado não ficam guardadas: num computador compartilhado, o botão Voltar depois de sair não mostra nada.
   app.use((req, res, next) => {
-    if (req.method !== 'POST') return next();
-    const origin = req.get('origin');
-    if (origin && origin !== 'null') {
-      try {
-        if (new URL(origin).host !== req.get('host')) return res.status(403).send('Origem não permitida.');
-      } catch { return res.status(403).send('Origem não permitida.'); }
-    }
+    if (req.user) res.set('Cache-Control', 'no-store');
     next();
   });
-  app.use(sessions.middleware);
   // Acesso extra de uma loja que voltou ao plano Grátis fica bloqueado até a loja assinar de novo.
   app.use((req, res, next) => {
     if (req.user && !seatOk(req.user)) { req.user = null; req.seatBlocked = true; }
@@ -282,7 +277,17 @@ function createApp(db, config = {}) {
   const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && isEmail(e);
   const notFound = (req, res) => send(res, { title: 'Não encontrado', user: req.user, body: v.notFound() }, 404);
 
-  app.get('/saude', (req, res) => res.json({ ok: true }));
+  // Para o Docker e monitores: só responde bem se o banco também responde.
+  app.get('/saude', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      db.prepare('SELECT 1 FROM users LIMIT 1').get();
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Saúde:', err.message);
+      res.status(503).json({ ok: false });
+    }
+  });
   app.get('/', (req, res) => res.redirect(req.user ? '/cotacoes' : '/entrar'));
 
   // ---------- Conta ----------
@@ -310,7 +315,7 @@ function createApp(db, config = {}) {
     }, status);
     if (limiter.blocked(req.ip, email)) return fail('Muitas tentativas. Espere alguns minutos e tente de novo.', 429);
     const user = db.prepare('SELECT id, email, owner_id, password_hash, totp_enabled_at FROM users WHERE email = ?').get(email);
-    if (!user || !verifyPassword(password, user.password_hash)) {
+    if (!verifyLogin(password, user && user.password_hash)) {
       limiter.fail(req.ip, email);
       return fail('E-mail ou senha não conferem.', 401);
     }
@@ -340,6 +345,10 @@ function createApp(db, config = {}) {
     else if (password.length < 8) error = 'A senha precisa ter pelo menos 8 caracteres.';
     else if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(values.email)) error = 'Já existe uma conta com esse e-mail.';
     if (error) return send(res, { title: 'Criar conta', body: v.authPage({ mode: 'cadastro', error, values }) }, 400);
+    if (signupLimiter.blocked(req.ip, values.email)) {
+      return send(res, { title: 'Criar conta', body: v.authPage({ mode: 'cadastro', error: 'Muitas contas criadas deste lugar. Espere uma hora e tente de novo.', values }) }, 429);
+    }
+    signupLimiter.fail(req.ip, values.email);
     const r = db.prepare('INSERT INTO users (name, shop_name, email, password_hash) VALUES (?, ?, ?, ?)')
       .run(values.name, values.shop_name, values.email, hashPassword(password));
     sessions.login(res, r.lastInsertRowid, req);
@@ -482,6 +491,42 @@ function createApp(db, config = {}) {
     res.redirect('/cotacoes?ok=senha');
   });
 
+  // Trocar a senha estando logado. Desconecta os outros aparelhos e avisa por e-mail.
+  const passwordPage = (req, res, extra = {}, status = 200) => send(res, {
+    title: 'Trocar senha', user: req.user, body: v.passwordPage({ mailOn: mail.enabled(), ...extra }),
+  }, status);
+
+  app.get('/conta/seguranca/senha', needLogin, (req, res) => passwordPage(req, res));
+
+  app.post('/conta/seguranca/senha', needLogin, (req, res) => {
+    const key = `senha:${req.user.id}`;
+    if (limiter.blocked(req.ip, key)) return passwordPage(req, res, { error: 'Muitas tentativas. Espere alguns minutos e tente de novo.' }, 429);
+    const password = String(req.body.password || '');
+    const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user.id);
+    if (!verifyPassword(String(req.body.current || ''), row.password_hash)) {
+      limiter.fail(req.ip, key);
+      return passwordPage(req, res, { error: 'A senha atual não confere.' }, 400);
+    }
+    let error = null;
+    if (password.length < 8) error = 'A senha nova precisa ter pelo menos 8 caracteres.';
+    else if (password !== String(req.body.password2 || '')) error = 'As duas senhas novas não são iguais.';
+    else if (password === String(req.body.current)) error = 'A senha nova precisa ser diferente da atual.';
+    if (error) return passwordPage(req, res, { error }, 400);
+    limiter.reset(req.ip, key);
+    db.transaction(() => {
+      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(password), req.user.id);
+      db.prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?').run(req.user.id, req.sessionId);
+      // Um link de nova senha pedido antes não vale mais.
+      db.prepare("DELETE FROM email_tokens WHERE user_id = ? AND kind = 'senha'").run(req.user.id);
+    })();
+    logActivity(db, { user: req.user, accountId: req.user.account_id, storeId: null, action: 'senha_trocada' });
+    if (mail.enabled()) {
+      mail.send({ to: req.user.email, ...messages.passwordChanged({ name: req.user.name }) })
+        .catch((err) => console.error('Aviso de senha trocada não enviado:', err.message));
+    }
+    res.redirect(303, '/conta?ok=senha');
+  });
+
   app.post('/sair', (req, res) => {
     sessions.logout(req, res);
     res.redirect('/entrar');
@@ -493,6 +538,9 @@ function createApp(db, config = {}) {
     runRecurrences({ accountId: req.user.account_id });
     const store = req.user.store;
     const archived = req.query.arquivadas === '1';
+    const total = store ? db.prepare('SELECT COUNT(*) AS c FROM quotes WHERE user_id = ? AND store_id = ? AND (archived_at IS NULL) = ?')
+      .get(req.user.account_id, store.id, archived ? 0 : 1).c : 0;
+    const pager = pageOf(req.query.pagina, total, 50);
     const quotes = store ? db.prepare(`SELECT q.*,
         (SELECT COUNT(*) FROM items i WHERE i.quote_id = q.id) AS item_count,
         (SELECT COUNT(*) FROM invites i WHERE i.quote_id = q.id) AS invited,
@@ -500,8 +548,8 @@ function createApp(db, config = {}) {
         (SELECT COUNT(*) FROM invites i WHERE i.quote_id = q.id AND i.responded_at IS NOT NULL
           AND (i.seen_at IS NULL OR i.seen_at < i.responded_at)) AS unseen,
         (SELECT COUNT(*) FROM orders o WHERE o.quote_id = q.id AND o.status != 'conferido') AS open_orders
-      FROM quotes q WHERE q.user_id = ? AND q.store_id = ? AND (q.archived_at IS NULL) = ? ORDER BY q.id DESC`)
-      .all(req.user.account_id, store.id, archived ? 0 : 1) : [];
+      FROM quotes q WHERE q.user_id = ? AND q.store_id = ? AND (q.archived_at IS NULL) = ? ORDER BY q.id DESC LIMIT ? OFFSET ?`)
+      .all(req.user.account_id, store.id, archived ? 0 : 1, pager.size, pager.offset) : [];
     const account = accountInfo(req.user.account_id);
     const n = Number(req.query.n) || 0;
     const ok = {
@@ -522,7 +570,7 @@ function createApp(db, config = {}) {
     send(res, {
       title: archived ? 'Cotações arquivadas' : 'Cotações', user: req.user, flash: ok,
       body: v.quotesList({
-        archived, archivedCount: hooks.archivedCount(req.user), oldClosed: hooks.oldClosedCount(req.user),
+        pager, archived, archivedCount: hooks.archivedCount(req.user), oldClosed: hooks.oldClosedCount(req.user),
         expiring: hooks.expiringCount(req.user), ordersToday: hooks.todayOrderCount(req.user),
         quotes, account, user: req.user, storeBlocked: !storeOk(req.user, store),
         restock: extras.restockCount(req.user), approvals: req.user.perms.approve ? extras.approvalCount(req.user) : 0,
@@ -1367,7 +1415,7 @@ function createApp(db, config = {}) {
     send(res, {
       title: 'Conta', user: req.user,
       body: v.accountPage({
-        user: req.user, account: accountInfo(req.user.account_id), saved: req.query.ok ? 'Alterações salvas.' : null, mailOn: mail.enabled(),
+        user: req.user, account: accountInfo(req.user.account_id), saved: req.query.ok === 'senha' ? 'Senha trocada. Os outros aparelhos foram desconectados.' : req.query.ok ? 'Alterações salvas.' : null, mailOn: mail.enabled(),
         error: req.query.erro === 'limite' ? 'Confira o valor do limite de aprovação (por exemplo 500,00) ou deixe em branco.' : null,
       }),
     });
@@ -1511,8 +1559,12 @@ function createApp(db, config = {}) {
   // ---------- Registro de atividade ----------
 
   app.get('/atividade', needLogin, needLog, (req, res) => {
-    const list = listActivity(db, req.user.account_id, { storeIds: req.user.storeFilter, limit: 300 });
-    send(res, { title: 'Atividade', user: req.user, body: v.activityPage({ list, multiStore: req.user.allStores.length > 1 }) });
+    const people = db.prepare('SELECT id, name FROM users WHERE id = ? OR owner_id = ? ORDER BY name').all(req.user.account_id, req.user.account_id);
+    const who = people.find((p) => p.id === Number(req.query.pessoa)) || null;
+    const filter = { storeIds: req.user.storeFilter, userId: who ? who.id : null };
+    const pager = pageOf(req.query.pagina, countActivity(db, req.user.account_id, filter), 100);
+    const list = listActivity(db, req.user.account_id, { ...filter, limit: pager.size, offset: pager.offset });
+    send(res, { title: 'Atividade', user: req.user, body: v.activityPage({ list, people, who, pager, multiStore: req.user.allStores.length > 1 }) });
   });
 
   // ---------- Notas fiscais de compra (XML da NF-e) ----------
@@ -1820,7 +1872,7 @@ function createApp(db, config = {}) {
       title: 'Administração', user: req.user,
       body: v.adminHome({
         conf, shops: owners.length, pro, quotes, paid, efi: settings.efiView(), mail: settings.mailView(),
-        days, proShops, pixPaid, allPaid, unconfirmed,
+        days, proShops, pixPaid, allPaid, unconfirmed, backup: cfg.backupStatus ? cfg.backupStatus() : null,
       }),
     });
   });
@@ -2246,15 +2298,9 @@ function createApp(db, config = {}) {
   Object.assign(hooks, { todayLinks: pessoal.todayLinks });
 
   app.use(notFound);
-  // eslint-disable-next-line no-unused-vars
-  app.use((err, req, res, next) => {
-    // JSON quebrado ou grande demais na API: resposta em JSON, sem cara de erro do servidor.
-    if (err && (err.type === 'entity.parse.failed' || err.type === 'entity.too.large')) {
-      return res.status(err.type === 'entity.too.large' ? 413 : 400).json({ erro: err.type === 'entity.too.large' ? 'Dados grandes demais.' : 'JSON inválido.' });
-    }
-    console.error(err);
-    res.status(500).type('text').send('Algo deu errado. Tente de novo.');
-  });
+  app.use(errorHandler({
+    render: (req, res, info) => send(res, { title: info.title, user: req.user, bare: !req.user, body: v.errorPage(info) }, info.status),
+  }));
 
   return app;
 }

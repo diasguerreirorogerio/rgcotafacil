@@ -18,6 +18,15 @@ function verifyPassword(password, stored) {
   return crypto.timingSafeEqual(expected, actual);
 }
 
+// Confere contra uma senha que não existe, para o e-mail sem conta demorar o mesmo que o e-mail com senha errada.
+let decoy = null;
+function verifyLogin(password, stored) {
+  if (stored) return verifyPassword(password, stored);
+  decoy = decoy || hashPassword(crypto.randomBytes(16).toString('hex'));
+  verifyPassword(password, decoy);
+  return false;
+}
+
 function newToken(bytes = 18) {
   return crypto.randomBytes(bytes).toString('base64url');
 }
@@ -35,6 +44,10 @@ function parseCookies(header) {
   return out;
 }
 
+// No banco fica só o hash do código do cookie: quem conseguir uma cópia do banco não entra na conta de ninguém.
+// O prefixo tem ":", que nunca aparece num cookie de verdade, então o que está no banco não serve como cookie.
+const sessionKey = (cookie) => `h1:${crypto.createHash('sha256').update(String(cookie)).digest('hex')}`;
+
 function sessionStore(db, { days = 30, secure = false } = {}) {
   const maxAge = days * 24 * 60 * 60;
   const q = {
@@ -47,6 +60,7 @@ function sessionStore(db, { days = 30, secure = false } = {}) {
                       FROM sessions s JOIN users u ON u.id = s.user_id
                       JOIN users o ON o.id = COALESCE(u.owner_id, u.id)
                       WHERE s.id = ? AND s.expires_at > ?`),
+    upgrade: db.prepare('UPDATE sessions SET id = ? WHERE id = ?'),
     remove: db.prepare('DELETE FROM sessions WHERE id = ?'),
     purge: db.prepare('DELETE FROM sessions WHERE expires_at <= ?'),
   };
@@ -57,9 +71,12 @@ function sessionStore(db, { days = 30, secure = false } = {}) {
   return {
     // Põe o usuário logado em req.user (ou null).
     middleware(req, res, next) {
-      const id = parseCookies(req.headers.cookie)[COOKIE];
-      req.sessionId = id || null;
+      const value = parseCookies(req.headers.cookie)[COOKIE];
+      const id = value ? sessionKey(value) : null;
+      req.sessionId = id;
       req.user = id ? q.find.get(id, Date.now()) || null : null;
+      // Login feito antes de o banco guardar só o hash: troca na primeira visita, sem desconectar ninguém.
+      if (id && !req.user && !value.includes(':') && q.upgrade.run(id, value).changes) req.user = q.find.get(id, Date.now()) || null;
       // Para a tela de aparelhos conectados: guarda o último uso no máximo a cada 10 minutos.
       if (req.user && !(req.user.session_seen_at > Date.now() - 10 * 60 * 1000)) q.seen.run(Date.now(), id);
       next();
@@ -70,7 +87,7 @@ function sessionStore(db, { days = 30, secure = false } = {}) {
       const id = newToken(32);
       const ua = req ? String(req.get('user-agent') || '').slice(0, 300) : '';
       const ip = req ? String(req.ip || '').replace(/^::ffff:/, '').slice(0, 60) : '';
-      q.insert.run(id, userId, Date.now() + maxAge * 1000, Date.now(), Date.now(), ua, ip);
+      q.insert.run(sessionKey(id), userId, Date.now() + maxAge * 1000, Date.now(), Date.now(), ua, ip);
       res.append('Set-Cookie', cookie(id, maxAge));
     },
     logout(req, res) {
@@ -80,25 +97,47 @@ function sessionStore(db, { days = 30, secure = false } = {}) {
   };
 }
 
-/** Limite simples de tentativas de login erradas por IP + e-mail, em memória. */
-function loginLimiter({ max = 10, windowMs = 15 * 60 * 1000 } = {}) {
+/** Endereço da própria máquina ou da rede interna (por exemplo, um proxy sem TRUST_PROXY ligado). */
+function isPrivateIp(ip) {
+  const s = String(ip || '').replace(/^::ffff:/, '');
+  return !s || s === '::1' || /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(s) || /^f[cd]|^fe80/i.test(s);
+}
+
+/**
+ * Limite simples de tentativas erradas, em memória: por IP + e-mail (max) e pelo IP inteiro (ipMax), para quem testa
+ * muitos e-mails do mesmo lugar. O limite do IP inteiro não vale para endereços internos: atrás de um proxy mal
+ * configurado todo mundo teria o mesmo IP, e uma pessoa bloquearia as outras.
+ */
+function loginLimiter({ max = 10, ipMax = 50, windowMs = 15 * 60 * 1000, maxKeys = 20000 } = {}) {
   const fails = new Map();
   const key = (ip, email) => `${ip}|${String(email).toLowerCase()}`;
+  const wholeIp = (ip) => `${ip}`;
+  const count = (k) => {
+    const f = fails.get(k);
+    if (!f) return 0;
+    if (Date.now() - f.first > windowMs) { fails.delete(k); return 0; }
+    return f.count;
+  };
+  const add = (k) => {
+    if (count(k)) { fails.get(k).count++; return; }
+    fails.set(k, { first: Date.now(), count: 1 });
+    if (fails.size > maxKeys) {
+      for (const old of [...fails.keys()]) count(old);
+      // Ainda cheio: esquece os mais antigos (o Map guarda a ordem de chegada).
+      for (const old of fails.keys()) { if (fails.size <= maxKeys / 2) break; fails.delete(old); }
+    }
+  };
   return {
-    blocked(ip, email) {
-      const f = fails.get(key(ip, email));
-      if (!f) return false;
-      if (Date.now() - f.first > windowMs) { fails.delete(key(ip, email)); return false; }
-      return f.count >= max;
-    },
+    blocked: (ip, email) => count(key(ip, email)) >= max || (!isPrivateIp(ip) && count(wholeIp(ip)) >= ipMax),
     fail(ip, email) {
-      const k = key(ip, email);
-      const f = fails.get(k);
-      if (!f || Date.now() - f.first > windowMs) fails.set(k, { first: Date.now(), count: 1 });
-      else f.count++;
+      add(key(ip, email));
+      if (!isPrivateIp(ip)) add(wholeIp(ip));
     },
     reset(ip, email) { fails.delete(key(ip, email)); },
+    size: () => fails.size,
   };
 }
 
-module.exports = { hashPassword, verifyPassword, newToken, parseCookies, sessionStore, loginLimiter };
+module.exports = {
+  hashPassword, verifyPassword, verifyLogin, newToken, parseCookies, sessionStore, sessionKey, loginLimiter, isPrivateIp,
+};

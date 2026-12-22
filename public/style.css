@@ -115,6 +115,9 @@ button.wide { width: 100%; }
 button:disabled { opacity: .55; cursor: default; }
 @media (pointer: coarse) { button.sm, .btn.sm { min-height: 40px; } }
 
+/* ---------- páginas ---------- */
+.pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; margin-top: 14px; }
+
 /* ---------- avisos ---------- */
 .flash { padding: 10px 12px; border-radius: 8px; background: var(--soft); border: 1px solid color-mix(in srgb, var(--brand) 30%, var(--line)); color: var(--text); margin: 0 0 14px; }
 .flash a { font-weight: 600; }

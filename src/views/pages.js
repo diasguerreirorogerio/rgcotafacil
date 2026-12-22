@@ -10,7 +10,7 @@ const { describeRule, WEEKDAYS } = require('../core/recurrence');
 const { ROLE_LABEL, ROLE_HELP, INVITE_ROLES } = require('../core/roles');
 const { ORDER_STATUS } = require('../orders');
 const { freightFor } = require('../core/split');
-const { plural, fmtDate, fmtDateTime, options, errorBox } = require('./helpers');
+const { plural, fmtDate, fmtDateTime, options, errorBox, pagerNav } = require('./helpers');
 const { activityList } = require('./advanced');
 const { storeDeliveryBox, supplierOffersFields } = require('./loja');
 
@@ -99,7 +99,7 @@ function planBanner(account) {
 
 function quotesList({
   quotes, account, user = null, storeBlocked = false, restock = 0, approvals = 0, deliveries = 0, shortlist = 0, issues = 0,
-  archived = false, archivedCount = 0, oldClosed = 0, expiring = 0, ordersToday = 0,
+  pager = null, archived = false, archivedCount = 0, oldClosed = 0, expiring = 0, ordersToday = 0,
 }) {
   const canEdit = !user || !user.perms || user.perms.edit;
   const multi = user && user.allStores && user.allStores.length > 1;
@@ -134,7 +134,7 @@ function quotesList({
       ${!archived && oldClosed && canEdit ? html`<form method="post" action="/cotacoes/arquivar-antigas" class="inline">
         <span class="mute small">${plural(oldClosed, 'cotação encerrada', 'cotações encerradas')} há mais de 60 dias.</span>
         <button class="sm ghost" type="submit">Arquivar ${oldClosed === 1 ? 'essa' : 'essas'}</button></form>` : ''}
-      ${quotes.length ? html`<ul class="qlist">${rows}</ul>`
+      ${quotes.length ? html`<ul class="qlist">${rows}</ul>${pagerNav(pager, (n) => `/cotacoes?${archived ? 'arquivadas=1&' : ''}pagina=${n}`)}`
         : archived ? html`<div class="empty"><h2>Nenhuma cotação arquivada</h2><a class="btn" href="/cotacoes">Voltar para a lista</a></div>`
         : html`<div class="empty"><h2>Nenhuma cotação ainda</h2><p class="mute">Dê um nome à primeira cotação e siga estes passos.</p>
           <ol class="steps">
@@ -809,7 +809,10 @@ function supplierForm({ invite, items: rawItems, prices, notes = {}, bonus = {} 
       <form method="post" action="/c/${invite.token}/manter" class="stackform">
         <label>Recado para a loja (opcional)<input name="note" maxlength="300" placeholder="Ex.: esse já é o melhor preço"></label>
         <button class="ghost" type="submit">Manter os preços</button></form></div>` : ''}
-    <form method="post" data-total${staff ? html` action="${staff.action}"` : ''}>
+    <form method="post" data-total${staff ? html` action="${staff.action}"` : open ? html` data-draft="${invite.token}"` : ''}>
+      ${staff || !open ? '' : html`<div class="counter" data-draft-box role="status" hidden><p>Você digitou preços neste aparelho e ainda não enviou.</p>
+        <div class="acts"><button class="sm pri" type="button" data-draft-use>Usar o que digitei</button>
+          <button class="sm ghost" type="button" data-draft-drop>Descartar</button></div></div>`}
       ${rows}
       <datalist id="prazos">${PRAZOS.map((p) => html`<option value="${p}">`)}</datalist>
       <datalist id="condicoes">${CONDICOES.map((p) => html`<option value="${p}">`)}</datalist>
@@ -1016,7 +1019,8 @@ function accountPage({ user, account, saved, mailOn = false, error = null }) {
       <h2>Verificação em duas etapas</h2>
       <p class="mute">${user.totp_enabled_at ? 'Ligada: para entrar, além da senha, você digita o código do aplicativo autenticador.' : 'Desligada. Com ela, além da senha, você digita um código do aplicativo autenticador do celular.'}</p>
       <p><a class="btn ghost" href="/conta/seguranca">${user.totp_enabled_at ? 'Ver ou desligar' : 'Ligar a verificação em duas etapas'}</a>
-        <a class="btn ghost" href="/conta/seguranca/aparelhos">Aparelhos conectados</a></p>
+        <a class="btn ghost" href="/conta/seguranca/aparelhos">Aparelhos conectados</a>
+        <a class="btn ghost" href="/conta/seguranca/senha">Trocar senha</a></p>
       ${user.perms && (user.perms.approve || !user.owner_id) ? html`<h2>Aviso de contas a vencer</h2>
         ${mailOn ? html`<form method="post" action="/conta/contas-aviso" class="inline">
           <label class="check grow"><input type="checkbox" name="bills"${user.bills_email ? html` checked` : ''}> Mandar e-mail de manhã quando houver conta atrasada ou vencendo em até 2 dias</label>
@@ -1229,7 +1233,34 @@ function notFound() {
   return html`<div class="card empty"><h1>Página não encontrada</h1><p class="mute">O link pode estar errado ou a cotação foi excluída.</p></div>`;
 }
 
+/** Erro com código, para a pessoa informar e quem cuida do servidor achar no registro. */
+function errorPage({ title, text, code = null }) {
+  return html`<div class="card empty"><h1>${title}</h1><p class="mute">${text}</p>
+    ${code ? html`<p>Código: <b>${code}</b></p>` : ''}<a class="btn" href="/">Ir para o início</a></div>`;
+}
+
+function passwordPage({ error = null, mailOn = false }) {
+  return html`<div class="top"><div><a class="lab" href="/conta">← Conta</a><h1>Trocar senha</h1>
+    <p class="mute">Os outros aparelhos onde você entrou serão desconectados.</p></div></div>
+  <div class="card">${error ? errorBox(error) : ''}
+    <form method="post" action="/conta/seguranca/senha" class="stackform">
+      <label>Senha atual<input name="current" type="password" required autocomplete="current-password"></label>
+      <label>Senha nova (pelo menos 8 caracteres)<input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+      <label>Repita a senha nova<input name="password2" type="password" required minlength="8" autocomplete="new-password"></label>
+      <button class="pri" type="submit">Trocar senha</button>
+    </form>
+    <p class="hint">Não lembra a senha atual? ${mailOn ? html`<a href="/esqueci-senha">Receba um link por e-mail</a> para criar outra.` : 'Peça para quem administra o Cota Fácil um link de nova senha.'}</p></div>`;
+}
+
 // ---------- Administração ----------
+
+function backupStatus(b) {
+  if (!b.enabled) return html`<span class="badge">Desligado</span> <span class="mute">BACKUP_KEEP está em 0 no servidor.</span>`;
+  const last = b.last ? html`Última cópia: <b>${b.last.at.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}</b>
+    (${(b.last.size / 1048576).toFixed(1).replace('.', ',')} MB). ${plural(b.count, 'cópia guardada', 'cópias guardadas')}, no máximo ${b.keep}.`
+    : 'Nenhuma cópia ainda. A primeira sai um minuto depois de o sistema ligar.';
+  return html`${b.error ? html`<span class="error">A última tentativa falhou: ${b.error}</span> ` : b.late ? html`<span class="error">A cópia diária está atrasada.</span> ` : ''}${last}`;
+}
 
 function adminNav(tab) {
   const t = (id, href, label) => html`<a href="${href}"${tab === id ? html` aria-current="page"` : ''}>${label}</a>`;
@@ -1266,7 +1297,7 @@ function mailStatus(mail) {
   return html`<b>Desligado.</b> Sem e-mail, ninguém recebe link de nova senha nem confirma o e-mail no cadastro.`;
 }
 
-function adminHome({ conf, shops, pro, quotes, paid, efi, mail, days = [], proShops = [], pixPaid = [], allPaid = { n: 0, total: 0 }, unconfirmed = 0 }) {
+function adminHome({ conf, shops, pro, quotes, paid, efi, mail, days = [], proShops = [], pixPaid = [], allPaid = { n: 0, total: 0 }, unconfirmed = 0, backup = null }) {
   const { gratis: g, pro: p } = conf.plans;
   const newIn30 = days.reduce((a, d) => a + d.n, 0);
   return html`<div class="top"><div><h1>Administração</h1><p class="mute">Visão geral do Cota Fácil neste servidor.</p></div></div>
@@ -1290,7 +1321,9 @@ function adminHome({ conf, shops, pro, quotes, paid, efi, mail, days = [], proSh
       <a class="btn ghost" href="/admin/configuracoes#cobranca">Configurar</a>
       <h2>E-mail</h2><p>${mailStatus(mail)}</p>
       ${mail.active && unconfirmed ? html`<p class="mute">${plural(unconfirmed, 'loja ainda não confirmou', 'lojas ainda não confirmaram')} o e-mail.</p>` : ''}
-      <a class="btn ghost" href="/admin/configuracoes#email">Configurar</a></aside>
+      <a class="btn ghost" href="/admin/configuracoes#email">Configurar</a>
+      ${backup ? html`<h2>Cópia de segurança</h2><p>${backupStatus(backup)}</p>
+        <p class="hint">As cópias ficam no mesmo servidor. Leve uma para fora dele de tempos em tempos.</p>` : ''}</aside>
   </div>
   ${days.length ? html`<div class="card"><h2>Contas novas por dia</h2>
     <p class="mute">${plural(newIn30, 'loja nova', 'lojas novas')} nos últimos 30 dias.</p>${signupChart(days)}</div>` : ''}
@@ -1501,6 +1534,6 @@ module.exports = {
   ...require('./account'),
   ...require('./products'),
   errorBox,
-  authPage, quotesList, quoteHeader, quoteEdit, comparison, orders, printOrder, supplierForm, suppliersBook, notFound,
+  authPage, quotesList, quoteHeader, quoteEdit, comparison, orders, printOrder, supplierForm, suppliersBook, notFound, errorPage, passwordPage,
   historyIndex, historyItem, accountPage, plansPage, paymentPage, teamPage, joinPage, adminHome, adminSettings, adminShops,
 };

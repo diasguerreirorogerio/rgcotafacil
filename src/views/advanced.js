@@ -8,7 +8,7 @@ const { monthName } = require('../core/dates');
 const { describeRule } = require('../core/recurrence');
 const { formatDoc } = require('../core/nfe');
 const { ACTION_TEXT } = require('../activity');
-const { plural, fmtDate, fmtDateTime, options, errorBox } = require('./helpers');
+const { plural, fmtDate, fmtDateTime, options, errorBox, pagerNav } = require('./helpers');
 const { storeDeliveryForm } = require('./loja');
 
 const histLink = (key) => `/historico/produto?k=${encodeURIComponent(key)}`;
@@ -136,10 +136,14 @@ function activityList(list, { multiStore = false, showQuote = true } = {}) {
     ${multiStore && a.store_name ? html` <span class="mute small">(${a.store_name})</span>` : ''}</span></li>`)}</ul>`;
 }
 
-function activityPage({ list, multiStore }) {
+function activityPage({ list, multiStore, people = [], who = null, pager = null }) {
   return html`<div class="top"><div><a class="lab" href="/conta">← Conta</a><h1>Atividade</h1>
-    <p class="mute">Quem fez o quê nas cotações, pedidos, lojas e equipe. Mostra as últimas ${list.length >= 300 ? '300 ' : ''}ações.</p></div></div>
-  <div class="card">${activityList(list, { multiStore })}</div>`;
+    <p class="mute">Quem fez o quê nas cotações, pedidos, lojas e equipe. As ações mais recentes vêm primeiro.</p></div></div>
+  ${people.length > 1 ? html`<form method="get" action="/atividade" class="inline"><label class="grow">Pessoa
+    <select name="pessoa"><option value="">Todas</option>${people.map((p) => html`<option value="${p.id}"${who && who.id === p.id ? html` selected` : ''}>${p.name}</option>`)}</select></label>
+    <button class="ghost" type="submit">Filtrar</button></form>` : ''}
+  <div class="card">${activityList(list, { multiStore })}
+    ${pagerNav(pager, (n) => `/atividade?${who ? `pessoa=${who.id}&` : ''}pagina=${n}`)}</div>`;
 }
 
 // ---------- Cotações recorrentes ----------
