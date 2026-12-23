@@ -13,6 +13,7 @@ const { keyFor } = require('./core/secret');
 const { mailer, messages } = require('./mail');
 const { isEmail } = require('./mail/smtp');
 const { registerCadastros } = require('./cadastros');
+const { registerLembretes } = require('./lembretes');
 const { HELP } = require('./core/help');
 const { helpPage } = require('./views/ajuda');
 const { perms } = require('./core/roles');
@@ -483,6 +484,9 @@ function createApp(db, config = {}) {
     const groups = HELP.map((g) => ({ ...g, items: g.items.filter((i) => matches(`${g.group} ${i.q} ${i.a}`, q)) })).filter((g) => g.items.length);
     send(res, { title: 'Ajuda', user: req.user, body: helpPage({ groups, q, total: groups.reduce((n, g) => n + g.items.length, 0) }) });
   });
+
+  // Vigésima quinta rodada: lembretes do dia.
+  Object.assign(hooks, registerLembretes(app, { db, cfg, send, needLogin, notFound, baseUrl, shopName, hooks }));
 
   app.use(notFound);
   app.use(errorHandler({

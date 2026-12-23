@@ -63,6 +63,8 @@ pronto para mandar no WhatsApp ou imprimir.
 
 ### Segurança, cópias e uso no dia a dia
 
+- **Lembretes do dia:** `/lembretes` junta, de todas as cotações abertas, quem não respondeu e tem prazo hoje ou amanhã (sem prazo,
+  depois de 2 dias). Cada toque abre o WhatsApp com o texto pronto e anota a hora e quem lembrou. Aparece também na tela Hoje.
 - **Cadastros repetidos:** em Produtos ou Fornecedores > Repetidos, o sistema sugere os que parecem o mesmo e o dono ou um
   aprovador escolhe qual fica. Histórico, estoque, pedidos, cotações, contas e o resto passam para ele. Não dá para desfazer.
   O nome antigo de um produto, digitado ou importado depois, cai no produto que ficou. Produtos precisam ter a mesma unidade.
@@ -834,6 +836,7 @@ src/
   backup.js     script para fazer uma cópia de segurança na hora
   copia-fora.js  manda a cópia cifrada para fora do servidor (S3)
   restauracao.js, restaurar.js  volta uma cópia, com as conferências, e o script
+  lembretes.js  lembretes do dia
   juntar.js, cadastros.js  junta produtos ou fornecedores repetidos, e as telas
   privacidade.js  política, termos e exclusão da conta
   acesso.js     entrar com código mandado por e-mail

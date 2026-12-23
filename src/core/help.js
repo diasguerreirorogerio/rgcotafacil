@@ -6,7 +6,7 @@ const HELP = [
   { group: 'Cotação', items: [
     { q: 'Como faço uma cotação?', a: 'Em Cotações, dê um nome e crie. Ponha os produtos e as quantidades, chame os fornecedores e mande o link de cada um pelo WhatsApp. Quando responderem, abra a Comparação para ver os preços lado a lado.', links: [['/cotacoes', 'Ir para Cotações']] },
     { q: 'O fornecedor precisa criar conta ou baixar aplicativo?', a: 'Não. Ele abre o link que você mandou, preenche os preços e envia. O link é só dele: não mande o mesmo link para outro fornecedor.' },
-    { q: 'Como sei se o fornecedor viu a cotação?', a: 'Na cotação, ao lado do nome dele, aparece Aguardando, Abriu o link, Respondeu ou Não vai cotar. Quem ainda não respondeu tem o botão Lembrar pelo WhatsApp.' },
+    { q: 'Como sei se o fornecedor viu a cotação?', a: 'Na cotação, ao lado do nome dele, aparece Aguardando, Abriu o link, Respondeu ou Não vai cotar. Quem ainda não respondeu tem o botão Lembrar pelo WhatsApp. Em Lembretes do dia aparecem todos os que estão com o prazo acabando.', links: [['/lembretes', 'Lembretes do dia']] },
     { q: 'O sistema manda as mensagens do WhatsApp sozinho?', a: 'Não. O texto fica pronto e o WhatsApp abre com ele, mas é você quem toca em enviar.' },
     { q: 'O fornecedor passou os preços por telefone. Onde anoto?', a: 'Na cotação, toque em Anotar resposta no fornecedor. A resposta fica marcada como anotada pela equipe.' },
     { q: 'O prazo venceu e o fornecedor ainda quer responder', a: 'Mude ou tire o prazo na própria cotação. O mesmo link volta a aceitar a resposta, se a cotação estiver aberta.' },

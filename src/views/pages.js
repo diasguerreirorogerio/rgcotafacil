@@ -126,7 +126,7 @@ function quotesList({
       ${expiring ? html`<a class="btn sm ghost" href="/validades">Validades <em class="dot" aria-label="${plural(expiring, 'lote vencido ou vencendo em 7 dias', 'lotes vencidos ou vencendo em 7 dias')}">${expiring}</em></a>` : ''}
       ${ordersToday ? html`<a class="btn sm ghost" href="/agenda-pedidos">Pedidos de hoje <em class="dot" aria-label="${plural(ordersToday, 'fornecedor para pedir hoje', 'fornecedores para pedir hoje')}">${ordersToday}</em></a>` : ''}
       <a class="btn sm ghost" href="/modelos">Modelos</a>
-      <a class="btn sm ghost" href="/recorrencias">Recorrentes</a>
+      <a class="btn sm ghost" href="/lembretes">Lembretes</a><a class="btn sm ghost" href="/recorrencias">Recorrentes</a>
       <a class="btn sm ghost" href="/pedido-direto">Pedido direto</a>
       <a class="btn sm ghost" href="/encomendas">Encomendas</a>
       <a class="btn sm ghost" href="/sem-cotar">Sem cotar</a><a class="btn sm ghost" href="/tarefas">Tarefas</a>
@@ -323,13 +323,14 @@ function quoteEdit(data, {
         <span class="badge${inv.responded_at ? ' ok' : ''}">${inv.responded_at ? (inv.entered_by ? 'Anotada' : 'Respondeu') : inv.declined_at ? 'Não vai cotar' : inv.opened_at ? 'Abriu o link' : 'Aguardando'}</span></div>
       ${inv.responded_at ? '' : inv.declined_at ? html`<p class="hint">Avisou em ${fmtDateTime(inv.declined_at)}${inv.decline_reason ? `: “${inv.decline_reason}”` : ''}.</p>`
         : inv.opened_at ? html`<p class="hint">Abriu o link em ${fmtDateTime(inv.opened_at)} e ainda não respondeu.</p>` : ''}
+      ${remind && inv.reminded_at ? html`<p class="hint">Lembrado em ${fmtDateTime(inv.reminded_at)}.</p>` : ''}
       ${inv.responded_at && inv.entered_by ? html`<p class="hint">Resposta anotada por ${inv.entered_by}.</p>` : ''}
       <div class="link"><a href="${link}" target="_blank" rel="noopener">${link}</a></div>
       <div class="acts">
         <button class="sm ghost" type="button" data-copy="${text}">Copiar convite</button>
         <button class="sm ghost" type="button" data-share="${text}" hidden>Compartilhar</button>
         <a class="btn sm" href="${waLink(inv.phone, text)}" target="_blank" rel="noopener">Enviar pelo WhatsApp</a>
-        ${remind ? html`<a class="btn sm ghost" href="${waLink(inv.phone, remind)}" target="_blank" rel="noopener">Lembrar pelo WhatsApp</a>
+        ${remind ? html`<a class="btn sm ghost" href="/lembretes/${inv.id}/whatsapp" target="_blank" rel="noopener" data-remind>Lembrar pelo WhatsApp</a>
           <button class="sm ghost" type="button" data-copy="${remind}">Copiar lembrete</button>` : ''}
         ${inviteExtra ? inviteExtra(inv) : ''}
         <form method="post" action="/cotacoes/${quote.id}/convites/${inv.id}/remover" data-confirm="Tirar ${inv.name} desta cotação? As respostas dele somem.">

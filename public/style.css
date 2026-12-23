@@ -125,6 +125,7 @@ main:focus { outline: none; }
 
 footer .links { display: flex; gap: 14px; }
 details.pick + h2 { margin-top: 20px; }
+[data-remind] { align-self: center; }
 .legal { max-width: 760px; }
 .legal li { margin: 4px 0; }
 

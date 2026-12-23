@@ -24,6 +24,10 @@
       return;
     }
     if (e.target.closest('[data-print]')) window.print();
+    // Abriu o WhatsApp para lembrar alguém: na volta, a lista de lembretes mostra quem já foi.
+    if (e.target.closest('[data-remind]') && location.pathname === '/lembretes') {
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) location.reload(); });
+    }
   });
 
   // Mudanças ainda não salvas (lista de itens, produtos e fornecedores): avisa antes de sair da tela.

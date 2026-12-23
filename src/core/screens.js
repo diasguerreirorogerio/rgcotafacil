@@ -165,6 +165,7 @@ const SCREENS = [
   { href: '/reembolsos', label: 'Reembolsos à equipe' },
   { href: '/repetidos/produtos', label: 'Produtos repetidos' },
   { href: '/repetidos/fornecedores', label: 'Fornecedores repetidos' },
+  { href: '/lembretes', label: 'Lembretes do dia' },
   { href: '/ajuda', label: 'Ajuda' },
 ];
 
