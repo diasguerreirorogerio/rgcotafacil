@@ -2,6 +2,7 @@
 
 // Importa a NF-e de compra para o histórico de preços: primeiro uma conferência na tela, depois grava.
 
+const { currentNames } = require('./juntar');
 const { itemKey } = require('./core/history');
 const { toSqlUtc, sqlToDate } = require('./core/dates');
 const { rememberProducts, listProducts } = require('./products');
@@ -96,6 +97,8 @@ function confirmImport(db, imp, { choices, supplier, by }) {
       if (prod) { name = prod.name; unit = prod.unit; } else {
         name = String(c.name || line.name).trim().slice(0, 120) || line.name;
         unit = c.unit || line.unit || 'unidade';
+        // Nome que já foi juntado a outro produto entra com o nome que ficou.
+        ({ name } = currentNames(db, imp.account_id, [{ name, unit }])[0]);
         fresh.push({ name, unit, qty: line.qty, category: c.category || '' });
       }
       ins.run(imp.account_id, imp.store_id, title, itemKey(name, unit), name, unit, line.qty, supplierId, supplierName, price, imp.issued_at, imp.id);

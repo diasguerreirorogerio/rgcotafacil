@@ -42,7 +42,7 @@ function authPitch(signup) {
  * emailCode: tela de entrar pedindo só o e-mail, para receber o código (com o envio de e-mail ligado).
  * mailOn: o envio de e-mail está ligado (mostra o link para trocar entre código e senha).
  */
-function authPage({ mode, error, values = {}, allowSignup, emailCode = false, mailOn = false }) {
+function authPage({ mode, error, legal = false, values = {}, allowSignup, emailCode = false, mailOn = false }) {
   const signup = mode === 'cadastro';
   const signupLink = signup
     ? html`<p class="hint">Já tem conta? <a href="/entrar">Entrar</a></p>`
@@ -73,6 +73,7 @@ function authPage({ mode, error, values = {}, allowSignup, emailCode = false, ma
       <label>E-mail<input name="email" type="email" required maxlength="120" value="${values.email || ''}" autocomplete="email"></label>
       <label>Senha<input name="password" type="password" required minlength="${signup ? 8 : 1}" autocomplete="${signup ? 'new-password' : 'current-password'}"></label>
       ${signup ? html`<p class="hint">Pelo menos 8 caracteres.</p>` : ''}
+      ${signup && legal ? html`<p class="hint">Ao criar a conta, você aceita os <a href="/termos" target="_blank" rel="noopener">termos de uso</a> e a <a href="/privacidade" target="_blank" rel="noopener">política de privacidade</a>.</p>` : ''}
       <button class="pri" type="submit">${signup ? 'Criar conta' : 'Entrar'}</button>
     </form>
     ${signup ? '' : html`<p class="hint"><a href="/esqueci-senha">Esqueci minha senha</a>${mailOn ? html` · <a href="/entrar">Entrar com código por e-mail</a>` : ''}</p>`}
@@ -896,7 +897,7 @@ function suppliersBook({ suppliers, ratings = new Map(), baseUrl = '', shop = ''
   const archived = suppliers.filter((s) => s.archived_at);
   return html`<div class="top"><div><h1>Fornecedores</h1><p class="mute">Os fornecedores que você já chamou ficam aqui para as próximas cotações.
     A avaliação vem dos pedidos que você conferiu: nota, entrega no prazo e itens que faltaram.</p></div>
-    <div class="acts end"><a class="btn sm ghost" href="/grupos">Grupos</a><a class="btn sm ghost" href="/agenda-pedidos">Agenda de pedidos</a>
+    <div class="acts end"><a class="btn sm ghost" href="/repetidos/fornecedores">Repetidos</a><a class="btn sm ghost" href="/grupos">Grupos</a><a class="btn sm ghost" href="/agenda-pedidos">Agenda de pedidos</a>
       <a class="btn sm ghost" href="/desempenho">Desempenho</a><a class="btn sm ghost" href="/vasilhames">Vasilhames</a>
       <a class="btn sm ghost" href="/acordos">Preço combinado</a><a class="btn sm ghost" href="/documentos-fornecedores">Documentos</a>
       <a class="btn sm ghost" href="/creditos">Créditos</a><a class="btn sm ghost" href="/visitas">Visitas</a>
@@ -1014,7 +1015,7 @@ function accountPage({ user, account, saved, mailOn = false, error = null }) {
   const owner = !user.owner_id;
   const perms = user.perms || { owner, seeLog: owner };
   return html`<div class="top"><div><h1>Conta</h1><p class="mute">${user.shop_name} · ${user.name} (${user.email})</p></div>
-    <div class="acts end"><a class="btn sm ghost" href="/conta/dados">Meus dados</a></div></div>
+    <div class="acts end"><a class="btn sm ghost" href="/conta/dados">Meus dados</a><a class="btn sm ghost" href="/ajuda">Ajuda</a></div></div>
   ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}
   ${error ? errorBox(error) : ''}
   <div class="grid2">
@@ -1283,7 +1284,8 @@ function profilePage({ user, error = null, saved = null, mailOn = false, waiting
       <label>E-mail novo<input name="email" type="email" required maxlength="120" value="${newEmail}" autocomplete="email"></label>
       <label>Sua senha<input name="current" type="password" required autocomplete="current-password"></label>
       <button class="ghost" type="submit">Trocar e-mail</button></form>
-    <p class="hint">${mailOn ? 'Mandamos um link para o e-mail novo. A troca só vale depois que você abrir o link.' : 'Confira bem o endereço: a troca vale na hora.'}</p></aside></div>`;
+    <p class="hint">${mailOn ? 'Mandamos um link para o e-mail novo. A troca só vale depois que você abrir o link.' : 'Confira bem o endereço: a troca vale na hora.'}</p>
+    ${user.owner_id ? '' : html`<h2>Excluir a conta</h2><p class="mute">Apaga a loja e todos os dados, com 15 dias para desistir.</p><a class="btn sm ghost" href="/conta/excluir">Excluir a conta</a>`}</aside></div>`;
 }
 
 function passwordPage({ error = null, mailOn = false }) {
@@ -1309,9 +1311,17 @@ function backupStatus(b) {
   return html`${b.error ? html`<span class="error">A última tentativa falhou: ${b.error}</span> ` : b.late ? html`<span class="error">A cópia diária está atrasada.</span> ` : ''}${last}`;
 }
 
+// Cópia fora do servidor: desligada, com erro ou com a data da última enviada.
+function offsiteStatus(o) {
+  if (!o) return html`<p class="hint">As cópias ficam só neste servidor. Para mandar uma cifrada para fora todo dia, preencha as variáveis BACKUP_S3_ no servidor.</p>`;
+  const when = o.last ? html`Última cópia fora do servidor: <b>${o.last.at.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}</b>.`
+    : 'Nenhuma cópia fora do servidor ainda.';
+  return html`<p>${o.error ? html`<span class="error">Cópia fora do servidor com problema: ${o.error}</span> ` : o.late ? html`<span class="error">A cópia fora do servidor está atrasada.</span> ` : ''}${when}</p>`;
+}
+
 function adminNav(tab) {
   const t = (id, href, label) => html`<a href="${href}"${tab === id ? html` aria-current="page"` : ''}>${label}</a>`;
-  return html`<nav class="tabs" aria-label="Administração">${t('inicio', '/admin', 'Início')}${t('lojas', '/admin/lojas', 'Lojas')}${t('config', '/admin/configuracoes', 'Configurações')}</nav>`;
+  return html`<nav class="tabs" aria-label="Administração">${t('inicio', '/admin', 'Início')}${t('lojas', '/admin/lojas', 'Lojas')}${t('config', '/admin/configuracoes', 'Configurações')}${t('legal', '/admin/privacidade', 'Privacidade')}</nav>`;
 }
 
 const limitText = (n) => (n == null ? 'sem limite' : plural(n, 'cotação', 'cotações'));
@@ -1370,7 +1380,7 @@ function adminHome({ conf, shops, pro, quotes, paid, efi, mail, days = [], proSh
       ${mail.active && unconfirmed ? html`<p class="mute">${plural(unconfirmed, 'loja ainda não confirmou', 'lojas ainda não confirmaram')} o e-mail.</p>` : ''}
       <a class="btn ghost" href="/admin/configuracoes#email">Configurar</a>
       ${backup ? html`<h2>Cópia de segurança</h2><p>${backupStatus(backup)}</p>
-        <p class="hint">As cópias ficam no mesmo servidor. Leve uma para fora dele de tempos em tempos.</p>` : ''}</aside>
+        ${offsiteStatus(backup.offsite)}` : ''}</aside>
   </div>
   ${days.length ? html`<div class="card"><h2>Contas novas por dia</h2>
     <p class="mute">${plural(newIn30, 'loja nova', 'lojas novas')} nos últimos 30 dias.</p>${signupChart(days)}</div>` : ''}
@@ -1549,7 +1559,7 @@ function adminShops({ shops, q = '', pager = null, plans, saved, mailOn = false,
     return html`<tr>
       <td data-l="Loja"><b>${s.shop_name}</b><br><span class="mute small">${s.name} · ${s.email}</span>
         ${s.email_confirmed_at ? '' : html`<br><span class="badge">e-mail não confirmado</span>`}
-        ${s.totp_enabled_at ? html`<br><span class="badge ok">duas etapas</span>` : ''}
+        ${s.totp_enabled_at ? html`<br><span class="badge ok">duas etapas</span>` : ''}${s.delete_on ? html`<br><span class="badge warn">exclusão em ${fmtDate(s.delete_on)}</span>` : ''}
         <div class="acts">
           <form method="post" action="/admin/lojas/${s.id}/senha"><button class="sm ghost" type="submit">Link de nova senha</button></form>
           ${s.email_confirmed_at ? '' : html`<form method="post" action="/admin/lojas/${s.id}/confirmar-email"><button class="sm ghost" type="submit">Marcar e-mail como confirmado</button></form>`}

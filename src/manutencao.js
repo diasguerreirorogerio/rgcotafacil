@@ -64,7 +64,9 @@ function backupService(db, { dir, keep = 7, now = () => new Date() } = {}) {
   }
 
   return {
-    run,
+    run, list,
+    /** Caminho da cópia mais nova, ou null. */
+    latest: () => { const f = list()[0]; return f ? path.join(dir, f.name) : null; },
     /** Faz a cópia se a última tem mais de um dia. Devolve o arquivo, ou null se não era hora. */
     async runIfDue() {
       if (!keep) return null;

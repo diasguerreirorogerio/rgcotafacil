@@ -18,6 +18,11 @@ const { keyFor } = require('./core/secret');
 const { parseMoney, parseQty, UNITS, formatBRL: R } = require('./core/money');
 const { mailer, messages } = require('./mail');
 const { isEmail } = require('./mail/smtp');
+const { mergeProducts, currentNames } = require('./juntar');
+const { registerCadastros } = require('./cadastros');
+const { registerPrivacidade } = require('./privacidade');
+const { HELP } = require('./core/help');
+const { helpPage } = require('./views/ajuda');
 const { rememberProducts, listProducts, categoryMap, usedCategories } = require('./products');
 const { perms, INVITE_ROLES, ROLE_LABEL, roleOf } = require('./core/roles');
 const { storesOf, storeLimit, storeAllowed } = require('./stores');
@@ -236,11 +241,15 @@ function createApp(db, config = {}) {
       WHERE q.user_id = ? AND q.store_id IN (${user.storeIds.map(() => '?').join(',')})
         AND i.responded_at IS NOT NULL AND (i.seen_at IS NULL OR i.seen_at < i.responded_at)`).get(user.account_id, ...user.storeIds).c;
   };
+  // Política de privacidade e exclusão da conta: preenchido mais abaixo, junto com a administração.
+  let privacy = null;
   const send = (res, opts, status = 200) => {
     const user = opts.user && opts.user.perms && !opts.bare ? {
       ...opts.user, unseen: unseenCount(opts.user), bills: loja.billsCount(opts.user), menu: hooks.menuOf ? hooks.menuOf(opts.user) : null,
     } : opts.user;
-    res.status(status).type('html').send(String(page({ path: res.req.originalUrl, ...opts, user })));
+    // Conta com exclusão marcada: o aviso aparece em todas as telas da loja.
+    const deleteOn = opts.user && opts.user.account_id && !opts.bare ? privacy.deletionOf(opts.user.account_id) : null;
+    res.status(status).type('html').send(String(page({ path: res.req.originalUrl, legal: privacy.published(), deleteOn, ...opts, user })));
   };
   function forbidden(req, res, msg) {
     send(res, { title: 'Sem permissão', user: req.user, body: v.forbiddenPage(msg) }, 403);
@@ -347,7 +356,7 @@ function createApp(db, config = {}) {
 
   app.get('/cadastro', (req, res) => {
     if (!cfg.allowSignup) return res.redirect('/entrar');
-    send(res, { title: 'Criar conta', body: v.authPage({ mode: 'cadastro' }) });
+    send(res, { title: 'Criar conta', body: v.authPage({ mode: 'cadastro', legal: privacy.published() }) });
   });
 
   app.post('/cadastro', wrap(async (req, res) => {
@@ -361,13 +370,14 @@ function createApp(db, config = {}) {
     else if (!validEmail(values.email)) error = 'Confira o e-mail.';
     else if (password.length < 8) error = 'A senha precisa ter pelo menos 8 caracteres.';
     else if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(values.email)) error = 'Já existe uma conta com esse e-mail.';
-    if (error) return send(res, { title: 'Criar conta', body: v.authPage({ mode: 'cadastro', error, values }) }, 400);
+    if (error) return send(res, { title: 'Criar conta', body: v.authPage({ mode: 'cadastro', error, values, legal: privacy.published() }) }, 400);
     if (signupLimiter.blocked(req.ip, values.email)) {
       return send(res, { title: 'Criar conta', body: v.authPage({ mode: 'cadastro', error: 'Muitas contas criadas deste lugar. Espere uma hora e tente de novo.', values }) }, 429);
     }
     signupLimiter.fail(req.ip, values.email);
     const r = db.prepare('INSERT INTO users (name, shop_name, email, password_hash) VALUES (?, ?, ?, ?)')
       .run(values.name, values.shop_name, values.email, hashPassword(password));
+    if (privacy.published()) db.prepare('INSERT INTO terms_acceptances (user_id) VALUES (?)').run(r.lastInsertRowid);
     sessions.login(res, r.lastInsertRowid, req);
     if (!mail.enabled()) return res.redirect('/cotacoes');
     try {
@@ -546,12 +556,23 @@ function createApp(db, config = {}) {
 
   // ---------- Meus dados: nome, nome da loja e e-mail ----------
 
+  /** Confere a senha de quem está logado, com o limite de tentativas. Devolve { error, status } ou null se está certa. */
+  const checkPassword = (req) => {
+    const key = `senha:${req.user.id}`;
+    if (limiter.blocked(req.ip, key)) return { error: 'Muitas tentativas. Espere alguns minutos e tente de novo.', status: 429 };
+    const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user.id);
+    if (verifyPassword(String(req.body.current || ''), row.password_hash)) return null;
+    limiter.fail(req.ip, key);
+    return { error: 'A senha não confere.', status: 400 };
+  };
+
   const profilePage = (req, res, extra = {}, status = 200) => {
     const waiting = db.prepare('SELECT email FROM email_changes WHERE user_id = ? AND expires_at > ?').get(req.user.id, cfg.now().getTime());
     send(res, { title: 'Meus dados', user: req.user, body: v.profilePage({ user: req.user, mailOn: mail.enabled(), waiting: waiting ? waiting.email : null, ...extra }) }, status);
   };
   const PROFILE_OK = {
     dados: 'Dados salvos.', email: 'E-mail trocado. Use o novo para entrar.',
+    ficou: 'A exclusão foi cancelada. Sua conta continua como antes.',
     enviado: 'Mandamos um link para o e-mail novo. A troca vale depois que você abrir o link.',
   };
   const emailTaken = (email) => !!db.prepare('SELECT 1 FROM users WHERE email = ?').get(email);
@@ -586,14 +607,9 @@ function createApp(db, config = {}) {
 
   app.post('/conta/dados/email', needLogin, wrap(async (req, res) => {
     const email = clean(req.body.email, 120).toLowerCase();
-    const key = `senha:${req.user.id}`;
     const fail = (error, status = 400) => profilePage(req, res, { error, newEmail: email }, status);
-    if (limiter.blocked(req.ip, key)) return fail('Muitas tentativas. Espere alguns minutos e tente de novo.', 429);
-    const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user.id);
-    if (!verifyPassword(String(req.body.current || ''), row.password_hash)) {
-      limiter.fail(req.ip, key);
-      return fail('A senha não confere.');
-    }
+    const bad = checkPassword(req);
+    if (bad) return fail(bad.error, bad.status);
     if (!validEmail(email)) return fail('Confira o e-mail novo.');
     if (email === req.user.email.toLowerCase()) return fail('Esse já é o seu e-mail.');
     if (emailTaken(email)) return fail('Já existe uma conta com esse e-mail.');
@@ -872,7 +888,9 @@ function createApp(db, config = {}) {
   // Nome que vai nos textos para o fornecedor: o da conta, ou o da filial quando há mais de uma loja.
   const shopName = (user, quote) => (user.allStores.length > 1 ? storeName(quote.store_id) || user.shop_name : user.shop_name);
 
-  const addItems = (quoteId, accountId, list) => {
+  const addItems = (quoteId, accountId, typed) => {
+    // Nome de produto que já foi juntado a outro vira o nome que ficou.
+    const list = currentNames(db, accountId, typed);
     const cats = categoryMap(db, accountId);
     const withCat = list.map((it) => ({ ...it, category: cleanCategory(it.category) || cats.get(itemKey(it.name, it.unit)) || '' }));
     const pos = db.prepare('SELECT COALESCE(MAX(position), 0) AS p FROM items WHERE quote_id = ?').get(quoteId).p;
@@ -1464,7 +1482,7 @@ function createApp(db, config = {}) {
   // ---------- Lista de produtos ----------
 
   const productsPage = (req, res, extra = {}, status = 200) => {
-    const all = listProducts(db, req.user.account_id);
+    const all = listProducts(db, req.user.account_id, 5000);
     const active = all.filter((p) => !p.inactive_at);
     const q = searchText(req.query.q);
     const low = req.query.so === 'acabando';
@@ -1490,13 +1508,15 @@ function createApp(db, config = {}) {
   const PRODUCT_OK = {
     fora: 'Produto marcado como fora de linha. Ele saiu das sugestões e da lista para pôr na cotação.',
     volta: 'Produto de volta à lista de compras.',
+    juntos: 'Já havia um produto com esse nome. Os dois viraram um só, com o estoque somado.',
+    existe: 'Já existe outro produto com esse nome e essa unidade, então o nome e a unidade não mudaram: peça ao dono ou a quem aprova para juntar os dois. As outras mudanças foram salvas.',
   };
   app.get('/produtos', needLogin, (req, res) => productsPage(req, res, { saved: PRODUCT_OK[req.query.ok] || null }));
 
   app.post('/produtos', needLogin, (req, res) => {
     const name = clean(req.body.name, 120);
     const unit = UNITS.includes(req.body.unit) ? req.body.unit : 'unidade';
-    if (name) rememberProducts(db, req.user.account_id, [{ name, unit, qty: parseQty(req.body.qty) ?? 1, category: req.body.category }]);
+    if (name) rememberProducts(db, req.user.account_id, currentNames(db, req.user.account_id, [{ name, unit, qty: parseQty(req.body.qty) ?? 1, category: req.body.category }]));
     res.redirect('/produtos');
   });
 
@@ -1518,6 +1538,11 @@ function createApp(db, config = {}) {
     const centsOrNull = (v, old) => (v === undefined ? old : String(v).trim() === '' ? null : (parseMoney(v) ?? old));
     const target = centsOrNull(req.body.target, p.target_cents);
     const sale = centsOrNull(req.body.sale, p.sale_cents);
+    // O nome novo já é de outro produto: os dois viram um só, sem perder o histórico nem o estoque.
+    // Sem permissão para juntar, o nome fica como estava.
+    const twin = key !== p.item_key ? db.prepare('SELECT id FROM products WHERE account_id = ? AND item_key = ?').get(req.user.account_id, key) : null;
+    const join = !!twin && req.user.perms.approve;
+    const kept = twin && !join ? { name: p.name, unit: p.unit, key: p.item_key } : { name, unit, key };
     db.transaction(() => {
       if (barcode) db.prepare(`UPDATE products SET barcode = '' WHERE account_id = ? AND barcode = ? AND id != ?`).run(req.user.account_id, barcode, p.id);
       db.prepare(`UPDATE products SET barcode = ?, min_qty = ?, stock_qty = ?,
@@ -1526,16 +1551,18 @@ function createApp(db, config = {}) {
       db.prepare(`UPDATE products SET target_cents = ?, sale_cents = ?,
         sale_updated_at = CASE WHEN COALESCE(sale_cents, -1) != COALESCE(?, -1) THEN datetime('now') ELSE sale_updated_at END WHERE id = ?`)
         .run(target, sale, sale, p.id);
-      // Se o nome novo já existe na lista, os dois viram um só.
-      db.prepare('DELETE FROM products WHERE account_id = ? AND item_key = ? AND id != ?').run(req.user.account_id, key, p.id);
-      db.prepare('UPDATE products SET name = ?, unit = ?, qty = ?, item_key = ?, category = ? WHERE id = ?').run(name, unit, qty, key, category, p.id);
+      if (join) {
+        const r = mergeProducts(db, req.user.account_id, p.id, twin.id, { renaming: true });
+        logActivity(db, { user: req.user, accountId: req.user.account_id, storeId: null, action: 'produtos_juntados', detail: `${r.keep.name} → ${r.drop.name}` });
+      }
+      db.prepare('UPDATE products SET name = ?, unit = ?, qty = ?, item_key = ?, category = ? WHERE id = ?').run(kept.name, kept.unit, qty, kept.key, category, p.id);
       // Itens de cotações abertas com o mesmo produto ganham a categoria também.
       if (category !== p.category) {
         db.prepare(`UPDATE items SET category = ? WHERE quote_id IN (SELECT id FROM quotes WHERE user_id = ? AND status = 'aberta')
-          AND lower(name) = lower(?) AND unit = ?`).run(category, req.user.account_id, name, unit);
+          AND lower(name) = lower(?) AND unit = ?`).run(category, req.user.account_id, kept.name, kept.unit);
       }
     })();
-    res.redirect(productsBack(req));
+    res.redirect(twin ? `/produtos?ok=${join ? 'juntos' : 'existe'}&q=${encodeURIComponent(kept.name)}` : productsBack(req));
   });
 
   app.post('/produtos/:pid(\\d+)/excluir', needLogin, (req, res) => {
@@ -1969,6 +1996,9 @@ function createApp(db, config = {}) {
 
   // Para os outros, a área nem aparece: responde como página que não existe.
   const adminOnly = (req, res, next) => (req.user && req.user.isAdmin ? next() : notFound(req, res));
+  privacy = registerPrivacidade(app, {
+    db, cfg, send, needUser, needLogin, adminOnly, notFound, forbidden, clean, logActivity, mail, messages, checkPassword, isAdmin,
+  });
   const ADMIN_OK = {
     planos: 'Planos salvos. Já valem para todas as lojas.',
     padrao: 'Planos voltaram aos valores do arquivo .env do servidor.',
@@ -2104,7 +2134,7 @@ function createApp(db, config = {}) {
   const shopsPage = (req, res, extra = {}) => {
     const month = monthKey(cfg.now());
     const q = searchText(req.query.q);
-    const all = db.prepare(`SELECT u.id, u.name, u.shop_name, u.email, u.created_at, u.email_confirmed_at, u.totp_enabled_at,
+    const all = db.prepare(`SELECT u.id, u.name, u.shop_name, u.email, u.created_at, u.email_confirmed_at, u.totp_enabled_at, (SELECT delete_on FROM account_deletions d WHERE d.account_id = u.id) AS delete_on,
         (SELECT COUNT(*) FROM users m WHERE m.owner_id = u.id) AS members,
         (SELECT quotes_created FROM usage g WHERE g.account_id = u.id AND g.month = ?) AS quotes
       FROM users u WHERE u.owner_id IS NULL ORDER BY u.id`).all(month).filter((s) => matches(`${s.shop_name} ${s.name} ${s.email}`, q));
@@ -2462,6 +2492,14 @@ function createApp(db, config = {}) {
   // vale-transporte e vale-refeição, advertências e elogios, exames ocupacionais e reembolsos à equipe.
   const pessoal = registerPessoal(app, { db, cfg, send, needLogin, notFound, forbidden, clean, logActivity, hooks });
   Object.assign(hooks, { todayLinks: pessoal.todayLinks });
+
+  // Vigésima quarta rodada: cadastros repetidos, privacidade e exclusão da conta (registrada mais acima) e página de ajuda.
+  registerCadastros(app, { db, send, needLogin, forbidden, logActivity });
+  app.get('/ajuda', needLogin, (req, res) => {
+    const q = searchText(req.query.q);
+    const groups = HELP.map((g) => ({ ...g, items: g.items.filter((i) => matches(`${g.group} ${i.q} ${i.a}`, q)) })).filter((g) => g.items.length);
+    send(res, { title: 'Ajuda', user: req.user, body: helpPage({ groups, q, total: groups.reduce((n, g) => n + g.items.length, 0) }) });
+  });
 
   app.use(notFound);
   app.use(errorHandler({

@@ -163,6 +163,9 @@ const SCREENS = [
   { href: '/advertencias', label: 'Advertências e elogios' },
   { href: '/exames', label: 'Exames ocupacionais' },
   { href: '/reembolsos', label: 'Reembolsos à equipe' },
+  { href: '/repetidos/produtos', label: 'Produtos repetidos' },
+  { href: '/repetidos/fornecedores', label: 'Fornecedores repetidos' },
+  { href: '/ajuda', label: 'Ajuda' },
 ];
 
 module.exports = { SCREENS };
