@@ -2819,6 +2819,16 @@ const MIGRATIONS = [
     accepted_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   `,
+  // Vigésima quinta rodada: quando cada fornecedor foi lembrado de responder.
+  `
+  CREATE TABLE invite_reminders (
+    id INTEGER PRIMARY KEY,
+    invite_id INTEGER NOT NULL REFERENCES invites(id) ON DELETE CASCADE,
+    user_name TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_reminders_invite ON invite_reminders(invite_id);
+  `,
 ];
 
 function openDb(file) {

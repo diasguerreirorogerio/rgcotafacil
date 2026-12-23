@@ -32,7 +32,7 @@ const icon = (name) => raw(`<svg class="ico" viewBox="0 0 24 24" width="18" heig
 
 const NAV = [
   ['hoje', '/hoje', 'Hoje', ['/hoje']],
-  ['cotacoes', '/cotacoes', 'Cotações', ['/cotacoes', '/recorrencias', '/reposicao', '/aprovacoes', '/entregas', '/faltas', '/ocorrencias', '/modelos']],
+  ['cotacoes', '/cotacoes', 'Cotações', ['/cotacoes', '/recorrencias', '/reposicao', '/aprovacoes', '/entregas', '/faltas', '/ocorrencias', '/modelos', '/lembretes']],
   ['produtos', '/produtos', 'Produtos', ['/produtos', '/precos-venda', '/etiquetas', '/perdas', '/contagem', '/repetidos/produtos']],
   ['fornecedores', '/fornecedores', 'Fornecedores', ['/fornecedores', '/repetidos/fornecedores']],
   ['historico', '/historico', 'Histórico', ['/historico', '/notas', '/pedidos-sem-nota']],
