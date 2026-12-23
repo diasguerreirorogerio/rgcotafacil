@@ -823,7 +823,10 @@ src/
   billing/      assinatura: serviço de pagamentos e a integração com o Pix da Efí
   mail/         envio de e-mail por SMTP e os textos dos e-mails
   views/        páginas HTML
-  app.js        rotas
+  app.js        monta o sistema: proteções, sessão, o que as telas usam em comum e a ordem das rotas
+  rotas/        as telas principais, uma parte por arquivo: conta, cotações, recorrências, pedidos, consultas
+                (fornecedores, histórico, produtos e relatórios), lojas, notas, planos, equipe, administração
+                e a resposta do fornecedor
   db.js         banco e migrações
   auth.js       senha, sessão e limite de tentativas de login
   plataforma.js  cabeçalhos de segurança, compactação, CSS e JavaScript guardados no navegador e tela de erro
