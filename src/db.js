@@ -2799,6 +2799,26 @@ const MIGRATIONS = [
     PRIMARY KEY (user_id, label)
   ) WITHOUT ROWID;
   `,
+  // Vigésima quarta rodada: nomes de produtos que foram juntados a outro, exclusão da conta com prazo e aceite dos termos.
+  `
+  CREATE TABLE product_aliases (
+    account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    item_key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    PRIMARY KEY (account_id, item_key)
+  );
+  CREATE INDEX idx_aliases_product ON product_aliases(product_id);
+  CREATE TABLE account_deletions (
+    account_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    delete_on TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE terms_acceptances (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    accepted_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  `,
 ];
 
 function openDb(file) {

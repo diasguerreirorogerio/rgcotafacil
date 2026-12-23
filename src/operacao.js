@@ -4,6 +4,7 @@
 // limite de crédito e dia de pedido do fornecedor, grupos de fornecedores, cotar o que faltou na entrega,
 // desempenho dos fornecedores nas cotações e importar produtos de uma planilha.
 
+const { currentNames } = require('./juntar');
 const { newToken } = require('./auth');
 const { lastPaidFor } = require('./history');
 const { itemKey } = require('./core/history');
@@ -638,9 +639,11 @@ function registerOperacao(app, ctx) {
   /** Compara as linhas lidas com os produtos que já existem: cada linha ganha status 'novo', 'atualiza', 'igual' ou 'erro'. */
   const planImport = (accountId, rows) => {
     const existing = new Map(db.prepare('SELECT * FROM products WHERE account_id = ?').all(accountId).map((p) => [p.item_key, p]));
+    // Nome antigo de produto que foi juntado a outro: atualiza o que ficou, em vez de criar de novo.
+    const nameNow = (r) => currentNames(db, accountId, [{ name: r.name, unit: r.unit }])[0].name;
     const seen = new Set();
     return rows.map((r) => {
-      const key = itemKey(r.name, r.unit);
+      const key = itemKey(nameNow(r), r.unit);
       if (r.errors.length) return { ...r, key, status: 'erro' };
       if (seen.has(key)) return { ...r, key, status: 'erro', errors: ['produto repetido na planilha (vale a primeira linha)'] };
       seen.add(key);

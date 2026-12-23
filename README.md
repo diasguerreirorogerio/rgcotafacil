@@ -63,6 +63,14 @@ pronto para mandar no WhatsApp ou imprimir.
 
 ### Segurança, cópias e uso no dia a dia
 
+- **Cadastros repetidos:** em Produtos ou Fornecedores > Repetidos, o sistema sugere os que parecem o mesmo e o dono ou um
+  aprovador escolhe qual fica. Histórico, estoque, pedidos, cotações, contas e o resto passam para ele. Não dá para desfazer.
+  O nome antigo de um produto, digitado ou importado depois, cai no produto que ficou. Produtos precisam ter a mesma unidade.
+- **Ajuda:** `/ajuda`, com respostas curtas e busca. As perguntas ficam em `src/core/help.js`.
+- **Excluir a conta:** o dono pede em Conta > Meus dados, com a senha. São 15 dias para desistir; depois a loja, a equipe e
+  todos os dados são apagados. As cópias de segurança já feitas ainda têm os dados até serem apagadas.
+- **Privacidade e termos:** em Admin > Privacidade há um modelo de política (LGPD) e de termos. Preencha o responsável, peça
+  a revisão de um advogado e publique. Antes disso as páginas `/privacidade` e `/termos` não aparecem para ninguém.
 - **Trocar senha:** em Conta > Trocar senha, com a senha atual. Desconecta os outros aparelhos e avisa por e-mail.
 - **Rascunho do fornecedor:** o que o fornecedor digita no link fica guardado no aparelho dele até enviar (7 dias no máximo).
   Se a tela fechar, na volta aparece "Usar o que digitei".
@@ -629,11 +637,37 @@ docker compose exec app node src/backup.js          # no Docker
 
 Não copie o `cotafacil.db` na mão com o sistema ligado: o que foi gravado por último fica no arquivo `-wal` e se perderia.
 
-As cópias ficam **no mesmo servidor**: se o disco se perder, elas vão junto. Leve uma para fora de tempos em tempos.
 Elas têm todos os dados das lojas, então guarde num lugar protegido.
 
-Para voltar uma cópia: desligue o sistema, tire da pasta os arquivos `cotafacil.db`, `cotafacil.db-wal` e `cotafacil.db-shm`,
-ponha a cópia no lugar com o nome `cotafacil.db` e ligue de novo.
+### Cópia fora do servidor
+
+As cópias acima ficam **no mesmo servidor**: se o disco se perder, elas vão junto. Para mandar uma para fora todo dia:
+
+1. Crie um bucket **privado** num serviço compatível com S3 (Amazon S3, Cloudflare R2, Backblaze B2...) e uma chave que só
+   possa gravar, ler e listar nele.
+2. No `.env`, preencha `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_S3_KEY_ID`, `BACKUP_S3_SECRET` e
+   `BACKUP_PASSWORD` (16 letras ou mais). O endereço é o do serviço, sem o nome do bucket.
+3. Reinicie e rode o comando da cópia na hora. **Admin > Início** mostra a data da última enviada ou o motivo da falha.
+
+O arquivo sai compactado e cifrado. **Guarde a `BACKUP_PASSWORD` fora do servidor**: sem ela, nenhuma cópia enviada abre.
+O sistema nunca apaga o que mandou; no serviço, crie uma regra que apague os arquivos antigos (por exemplo, depois de 30 dias)
+e use o mesmo prazo em Admin > Privacidade.
+
+### Restaurar uma cópia
+
+Com o sistema **desligado**. Sem nada depois do comando, ele só lista as cópias:
+
+```bash
+docker compose stop
+docker compose run --rm app node src/restaurar.js                  # lista
+docker compose run --rm app node src/restaurar.js ultima           # volta a mais nova deste servidor
+docker compose run --rm app node src/restaurar.js --fora ultima    # baixa e volta a mais nova de fora
+docker compose up -d
+```
+
+Fora do Docker: `npm run restaurar -- ultima`. No lugar de `ultima` vale o nome de uma cópia da lista. O comando confere a cópia,
+pede para digitar RESTAURAR e guarda o banco de agora na pasta das cópias, como `antes-de-restaurar-<data>.db` (apague quando
+não precisar mais). Contas excluídas depois da cópia voltam com ela: exclua de novo. Num servidor novo, use o mesmo `.env`.
 
 ## Área de administração
 
@@ -685,6 +719,8 @@ Todas as opções estão em `.env.example`. As principais:
 | `PUBLIC_URL` | Endereço público usado nos links dos fornecedores, por exemplo `https://cotafacil.seudominio.com.br` |
 | `COOKIE_SECURE` | `true` quando o sistema estiver em https (também faz o navegador recusar o endereço sem https por 1 ano) |
 | `BACKUP_DIR`, `BACKUP_KEEP` | Pasta das cópias de segurança e quantas guardar (padrão: `backups` ao lado do banco, 7 cópias; 0 desliga) |
+| `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_S3_KEY_ID`, `BACKUP_S3_SECRET`, `BACKUP_S3_PREFIX` | Cópia fora do servidor (vazio: desligada; veja Cópia fora do servidor) |
+| `BACKUP_PASSWORD` | Senha que cifra as cópias enviadas, com 16 letras ou mais |
 | `TRUST_PROXY` | `true` quando houver Nginx, Caddy ou Traefik na frente |
 | `ALLOW_SIGNUP` | `false` para fechar o cadastro de novas contas |
 | `PLANS_ENABLED` | `false` desliga os limites dos planos |
@@ -759,7 +795,7 @@ avisar que o certificado usa um formato antigo.
 2. Um domínio ou subdomínio apontando para o servidor.
 3. Um proxy reverso com https na frente (Caddy faz o certificado sozinho; Nginx com Certbot também serve).
 4. No `.env`: `PUBLIC_URL` com o domínio, `COOKIE_SECURE=true` e `TRUST_PROXY=true`.
-5. Levar as cópias de segurança para fora do servidor (veja Cópia de segurança).
+5. Ligar a cópia fora do servidor e publicar a política de privacidade em Admin > Privacidade.
 6. Para cobrar o Pro: os passos da Efí acima.
 7. Para confirmar e-mail e mandar o link de nova senha: um e-mail com acesso SMTP (veja Envio de e-mail).
 
@@ -793,6 +829,10 @@ src/
   plataforma.js  cabeçalhos de segurança, compactação, CSS e JavaScript guardados no navegador e tela de erro
   manutencao.js  cópia de segurança diária e limpeza de logins e códigos vencidos
   backup.js     script para fazer uma cópia de segurança na hora
+  copia-fora.js  manda a cópia cifrada para fora do servidor (S3)
+  restauracao.js, restaurar.js  volta uma cópia, com as conferências, e o script
+  juntar.js, cadastros.js  junta produtos ou fornecedores repetidos, e as telas
+  privacidade.js  política, termos e exclusão da conta
   acesso.js     entrar com código mandado por e-mail
   repo.js       leitura de uma cotação
   history.js    grava e lê o histórico de preços

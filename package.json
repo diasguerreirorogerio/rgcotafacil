@@ -9,6 +9,7 @@
     "test": "node --test",
     "exemplo": "node src/seed.js",
     "backup": "node src/backup.js",
+    "restaurar": "node src/restaurar.js",
     "plano": "node src/plano.js",
     "duas-etapas": "node src/duas-etapas.js",
     "efi:webhook": "node src/efi-webhook.js"

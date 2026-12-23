@@ -33,13 +33,13 @@ const icon = (name) => raw(`<svg class="ico" viewBox="0 0 24 24" width="18" heig
 const NAV = [
   ['hoje', '/hoje', 'Hoje', ['/hoje']],
   ['cotacoes', '/cotacoes', 'Cotações', ['/cotacoes', '/recorrencias', '/reposicao', '/aprovacoes', '/entregas', '/faltas', '/ocorrencias', '/modelos']],
-  ['produtos', '/produtos', 'Produtos', ['/produtos', '/precos-venda', '/etiquetas', '/perdas', '/contagem']],
-  ['fornecedores', '/fornecedores', 'Fornecedores', ['/fornecedores']],
+  ['produtos', '/produtos', 'Produtos', ['/produtos', '/precos-venda', '/etiquetas', '/perdas', '/contagem', '/repetidos/produtos']],
+  ['fornecedores', '/fornecedores', 'Fornecedores', ['/fornecedores', '/repetidos/fornecedores']],
   ['historico', '/historico', 'Histórico', ['/historico', '/notas', '/pedidos-sem-nota']],
   ['economia', '/economia', 'Economia', ['/economia']],
   ['relatorios', '/relatorios', 'Relatórios', ['/relatorios', '/orcamento', '/inflacao', '/curva-abc']],
   ['contas', '/contas', 'A pagar', ['/contas']],
-  ['conta', '/conta', 'Conta', ['/conta', '/planos', '/equipe', '/lojas', '/atividade']],
+  ['conta', '/conta', 'Conta', ['/conta', '/planos', '/equipe', '/lojas', '/atividade', '/ajuda']],
 ];
 
 function activeKey(current, isAdmin) {
@@ -49,7 +49,7 @@ function activeKey(current, isAdmin) {
   return hit ? hit[0] : '';
 }
 
-function page({ title, user, body, flash, bare = false, path: current = '' }) {
+function page({ title, user, body, flash, bare = false, path: current = '', legal = false, deleteOn = null }) {
   const on = activeKey(current, user && user.isAdmin);
   const unseen = user && user.unseen ? user.unseen : 0;
   // Contas atrasadas ou que vencem hoje, nas lojas que a pessoa vê.
@@ -101,11 +101,12 @@ function page({ title, user, body, flash, bare = false, path: current = '' }) {
     <a class="edit" href="/conta/menu" aria-label="Mudar os atalhos">Mudar</a></nav>` : ''}
 </header>
 <main class="wrap" id="conteudo" tabindex="-1">
+${deleteOn ? html`<p class="error" role="status">Esta conta será excluída em ${deleteOn}.${user.owner_id ? '' : html` <a href="/conta/excluir">Ver ou desistir</a>`}</p>` : ''}
 ${readOnly ? html`<p class="hint ro-note">Seu acesso é só de leitura.</p>` : ''}
 ${flash ? html`<p class="flash" role="status">${flash}</p>` : ''}
 ${body}
 </main>
-<footer class="wrap"><span class="logo sm">RG<span>Cota Fácil</span></span><span>Cotação de compras com vários fornecedores</span></footer>
+<footer class="wrap"><span class="logo sm">RG<span>Cota Fácil</span></span><span>Cotação de compras com vários fornecedores</span>${showNav || legal ? html`<span class="links">${showNav ? html`<a href="/ajuda">Ajuda</a>` : ''}${legal ? html`<a href="/privacidade">Privacidade</a><a href="/termos">Termos de uso</a>` : ''}</span>` : ''}</footer>
 </body>
 </html>`;
 }

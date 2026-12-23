@@ -50,6 +50,19 @@ const messages = {
         + `Se não foi você, troque a senha e ligue a verificação de novo em Conta, no Cota Fácil.${SIGN}`,
     };
   },
+  deletionAsked: ({ name, shop, day }) => ({
+    subject: `A conta ${shop} será excluída em ${day}`,
+    text: `Olá, ${name}!\n\nRecebemos o pedido para excluir a conta ${shop} do Cota Fácil. Em ${day}, todos os dados serão apagados.\n\n`
+      + `Se mudou de ideia, entre no sistema e toque em Desistir. Se não foi você, entre agora, desista e troque a senha.${SIGN}`,
+  }),
+  deletionCanceled: ({ name, shop }) => ({
+    subject: `A conta ${shop} continua no Cota Fácil`,
+    text: `Olá, ${name}!\n\nA exclusão da conta ${shop} foi cancelada. Nada foi apagado.${SIGN}`,
+  }),
+  deletionDone: ({ name, shop }) => ({
+    subject: `A conta ${shop} foi excluída`,
+    text: `Olá, ${name}!\n\nO prazo terminou e os dados da conta ${shop} foram apagados do Cota Fácil.${SIGN}`,
+  }),
   newDevice: ({ name, device, when }) => ({
     subject: 'Entrada em um aparelho novo no Cota Fácil',
     text: `Olá, ${name}!\n\nSua conta do Cota Fácil foi aberta em um aparelho novo: ${device}, ${when}.\n\n`

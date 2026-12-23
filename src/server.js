@@ -6,13 +6,17 @@ const { billingConfigFromEnv } = require('./config');
 const { keyFor } = require('./core/secret');
 const { mailFromEnv } = require('./settings');
 const { backupService, cleanup, backupConfigFromEnv } = require('./manutencao');
+const { offsiteConfigFromEnv, offsiteService } = require('./copia-fora');
 
 const env = process.env;
 const dbPath = env.DATABASE_PATH || 'data/cotafacil.db';
 const db = openDb(dbPath);
-const backup = backupService(db, backupConfigFromEnv(env, dbPath));
+const backupConf = backupConfigFromEnv(env, dbPath);
+const backup = backupService(db, backupConf);
+// Cópia fora do servidor (BACKUP_S3_*). null quando não está configurada.
+const offsite = offsiteService({ config: offsiteConfigFromEnv(env), dir: backupConf.dir });
 const app = createApp(db, {
-  backupStatus: backup.status,
+  backupStatus: () => ({ ...backup.status(), offsite: offsite ? offsite.status() : null }),
   // Chave dos segredos salvos na área de administração (CONFIG_SECRET, ou arquivo ao lado do banco).
   secretKey: keyFor({ secret: env.CONFIG_SECRET, dbPath }),
   adminEmails: String(env.ADMIN_EMAILS || '').split(','),
@@ -54,8 +58,14 @@ weekly.unref();
 // Cópia de segurança uma vez por dia (confere de hora em hora) e limpeza dos logins e códigos vencidos.
 const care = () => {
   try { cleanup(db); } catch (err) { console.error('Limpeza do banco:', err.message); }
+  // Contas cujo prazo de exclusão terminou.
+  try { app.purgeAccounts(); } catch (err) { console.error('Exclusão de contas:', err.message); }
   backup.runIfDue().then((file) => { if (file) console.log(`Cópia de segurança pronta: ${file}`); })
-    .catch((err) => console.error('Cópia de segurança:', err.message));
+    .catch((err) => console.error('Cópia de segurança:', err.message))
+    // Manda a mais nova para fora. Se a internet falhar, tenta de novo na próxima hora.
+    .then(() => (offsite ? offsite.sendLatest(backup.latest()) : null))
+    .then((name) => { if (name) console.log(`Cópia enviada para fora do servidor: ${name}`); })
+    .catch((err) => console.error('Cópia fora do servidor:', err.message));
 };
 const firstCare = setTimeout(care, 60 * 1000);
 firstCare.unref();

@@ -301,6 +301,7 @@ function registerGestao(app, ctx) {
       fornecedores: all(`SELECT id, name, phone, doc, email, contact, schedule, notes, archived_at, credit_limit_cents, order_days, pix_key, pix_city, created_at FROM suppliers
         WHERE user_id = ? ORDER BY id`, acc),
       produtos: all(`SELECT name, unit, qty, category, barcode, stock_qty, min_qty, target_cents, sale_cents, sale_updated_at, inactive_at, preferred_supplier_id, used_at FROM products WHERE account_id = ? ORDER BY name`, acc),
+      nomes_de_produtos_juntados: all('SELECT a.name AS nome_antigo, p.name AS ficou, p.unit FROM product_aliases a JOIN products p ON p.id = a.product_id WHERE a.account_id = ? ORDER BY a.name', acc),
       acrescimos_de_venda: {
         padrao_pct: (db.prepare('SELECT markup_pct FROM users WHERE id = ?').get(acc) || {}).markup_pct,
         por_categoria: all('SELECT category, pct FROM category_markups WHERE account_id = ? ORDER BY category', acc),
