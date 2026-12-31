@@ -133,6 +133,10 @@ function registerCotacoes(app, ctx) {
     entregue: 'Pedido marcado como entregue. Confira os itens quando puder.',
     conferido: 'Conferência salva. A avaliação do fornecedor já foi atualizada.',
     abatido: 'Conferência salva. O valor do que faltou foi descontado das parcelas em aberto deste pedido.',
+    recado: 'Recado salvo. Ele aparece no alto do link de todos os fornecedores.',
+    recado_off: 'Recado tirado do link dos fornecedores.',
+    itens_juntos: (n) => (n === 1 ? 'Item repetido juntado, com as quantidades somadas.' : `${n} itens repetidos juntados, com as quantidades somadas.`),
+    tudo_de_um: (n) => `Pronto: ${n === 1 ? '1 item agora é comprado' : `${n} itens agora são comprados`} desse fornecedor. Dá para mudar um a um na tabela.`,
     comentario: 'Recado salvo. A equipe vê na conversa desta cotação.',
     comentario_apagado: 'Recado apagado.',
     desfeito: 'Envio desfeito. O pedido voltou a ser só um rascunho.',
@@ -209,6 +213,7 @@ function registerCotacoes(app, ctx) {
     const book = db.prepare('SELECT id, name FROM suppliers WHERE user_id = ? AND archived_at IS NULL ORDER BY name').all(req.user.account_id);
     const inQuote = new Set(req.data.items.map((it) => itemKey(it.name, it.unit)));
     const products = listProducts(db, req.user.account_id).filter((p) => !inQuote.has(p.item_key) && !p.inactive_at);
+    const [beforeItems, messageBox] = hooks.quoteBoxes(req);
     quotePage(req, res, 'lista', () => v.quoteEdit(req.data, {
       baseUrl: baseUrl(req), book, shop: shopName(req.user, req.data.quote), products,
       categories: categoryChoices(usedCategories(db, req.user.account_id)), perms: req.user.perms,
@@ -219,7 +224,7 @@ function registerCotacoes(app, ctx) {
       suggestions: req.data.quote.status === 'aberta' && req.user.perms.edit ? ctx.gestao.suggestionsFor(req.user, req.data) : [],
       ratings: ratingsFor(db, req.user.account_id), comments: ctx.gestao.commentsOf(req.data.quote.id), me: req.user,
       extraBox: hooks.quoteGroupBox(req), statusExtra: opViews.archiveForm(req.data.quote, !!req.user.perms.edit),
-      afterDeadline: hooks.needByBox(req), inviteExtra: hooks.inviteExtra(req),
+      beforeItems, afterDeadline: [hooks.needByBox(req), messageBox], inviteExtra: hooks.inviteExtra(req),
     }));
   });
 
@@ -418,7 +423,7 @@ function registerCotacoes(app, ctx) {
     quotePage(req, res, 'comparacao', (cmp) => v.comparison(req.data, cmp, {
       alerts, pct, ratings: ratingsFor(db, req.user.account_id), counters: countersOf(quote.id),
       baseUrl: baseUrl(req), shop: shopName(req.user, quote), canAsk: quote.status === 'aberta',
-      plan: splitPlan(items, offers, cmp.perItem), canEdit: req.user.perms.edit && quote.status === 'aberta',
+      plan: splitPlan(items, offers, cmp.perItem), canEdit: req.user.perms.edit && quote.status === 'aberta', canRemind: quote.status === 'aberta' && !deadlinePassed(quote),
       today: spDay(cfg.now()), budget: ctx.gestao.budgetForQuote(req.user, req.data, cmp), ...comparisonExtras(req, cmp),
     }));
   });

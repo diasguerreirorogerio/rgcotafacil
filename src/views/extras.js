@@ -5,7 +5,7 @@
 
 const { html } = require('./html');
 const { formatBRL: R, formatQty, formatQtyNumber, centsToInput, lineTotal } = require('../core/money');
-const { plural, fmtDate, fmtDateTime, errorBox } = require('./helpers');
+const { plural, fmtDate, fmtDateTime, errorBox, searchBar } = require('./helpers');
 const { ORDER_STATUS } = require('../orders');
 const { PAY_METHODS } = require('./operacao');
 const { fmtQty } = require('../core/consumption');
@@ -61,10 +61,10 @@ function approvalsPage({ quotes }) {
 
 // ---------- Contas a pagar ----------
 
-function payRow(p, { canEdit, canDelete, today, rowExtra = null }) {
+function payRow(p, { canEdit, canDelete, today, rowExtra = null, pick = false }) {
   const late = !p.paid_at && p.due_on < today;
   return html`<div class="sup pay${late ? ' late' : ''}" id="conta-${p.id}">
-    <div class="t"><div><b>${p.supplier_name || 'Sem fornecedor'}</b>
+    <div class="t"><div>${canEdit && !p.paid_at && pick ? html`<label class="check"><input type="checkbox" name="conta" value="${p.id}" form="pagar-varias" data-cents="${p.amount_cents}" aria-label="Escolher a conta de ${p.supplier_name || 'sem fornecedor'}, ${R(p.amount_cents)}"> <b>${p.supplier_name || 'Sem fornecedor'}</b></label>` : html`<b>${p.supplier_name || 'Sem fornecedor'}</b>`}
       <div class="mute small">${p.description || ''}${p.installments > 1 ? ` · parcela ${p.installment} de ${p.installments}` : ''}${p.quote_id ? html` · <a href="/cotacoes/${p.quote_id}/pedidos#pedido-${p.invite_id}">ver pedido</a>` : ''}</div></div>
       <div class="r"><b>${R(p.amount_cents)}</b><br><span class="small${late ? ' up' : ''}">${p.paid_at ? `pago em ${p.paid_on ? brDay(p.paid_on) : fmtDate(p.paid_at)}${p.paid_method ? ` (${p.paid_method.toLowerCase()})` : ''}` : `vence ${brDay(p.due_on)}`}</span></div></div>
     ${p.note ? html`<p class="hint">${p.note}</p>` : ''}
@@ -115,11 +115,13 @@ function calendar(month, items, today) {
     ${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'].map((w) => html`<div class="wd" aria-hidden="true">${w}</div>`)}${cells}</div>`;
 }
 
-function payablesPage({ month, prev, next, today, items, monthItems, overdue, week, later, paid, canEdit, canDelete, order = null, error = null, saved = null, values = {}, extraBox = '', rowExtra = null }) {
+function payablesPage({ month, prev, next, today, items, monthItems, overdue, week, later, paid, canEdit, canDelete, order = null, error = null, saved = null, values = {}, extraBox = '', rowExtra = null, q = '' }) {
   const sum = (list) => list.reduce((a, p) => a + p.amount_cents, 0);
   const opts = { canEdit, canDelete, today, rowExtra };
+  // Escolher várias só vale na lista principal, para a mesma conta não aparecer duas vezes marcada.
+  const many = canEdit && overdue.length + week.length + later.length > 1;
   const section = (title, list, empty) => html`<h2>${title}${list.length ? html` <span class="mute">· ${R(sum(list))}</span>` : ''}</h2>
-    ${list.length ? list.map((p) => payRow(p, opts)) : html`<p class="mute">${empty}</p>`}`;
+    ${list.length ? list.map((p) => payRow(p, { ...opts, pick: many })) : html`<p class="mute">${empty}</p>`}`;
   return html`<div class="top"><div><h1>Contas a pagar</h1>
     <p class="mute">As parcelas entram aqui quando um pedido é marcado como enviado, pela condição de pagamento que o fornecedor informou.</p></div>
     <div class="acts end"><a class="btn sm ghost" href="/contas/fixas">Contas fixas</a><a class="btn sm ghost" href="/contas/pagamentos">Pagamentos do mês</a>
@@ -139,9 +141,16 @@ function payablesPage({ month, prev, next, today, items, monthItems, overdue, we
   </div>
   <div class="grid2">
     <div class="card">
+      ${searchBar({ action: '/contas', q, label: 'Buscar fornecedor ou descrição' })}
+      ${q ? html`<p class="hint">Os valores desta tela são só das contas com “${q}”.</p>` : ''}
       ${section('Vencidas', overdue, 'Nenhuma conta vencida.')}
       ${section('Vencem nos próximos 7 dias', week, 'Nada vence nos próximos 7 dias.')}
-      ${later.length ? html`<details><summary>Depois disso (${later.length})</summary>${later.map((p) => payRow(p, opts))}</details>` : ''}
+      ${later.length ? html`<details><summary>Depois disso (${later.length})</summary>${later.map((p) => payRow(p, { ...opts, pick: many }))}</details>` : ''}
+      ${many ? html`<form method="post" action="/contas/pagar-varias" id="pagar-varias" class="stackform payall" data-payall>
+        <h2>Pagar várias de uma vez</h2><p class="hint" data-payall-sum aria-live="polite">Marque as contas acima e escolha o dia e a forma.</p>
+        <div class="two"><label>Dia do pagamento<input type="date" name="paid_on" value="${today}" max="${today}"></label>
+          <label>Forma<select name="method"><option value="">Não informar</option>${PAY_METHODS.map((m) => html`<option>${m}</option>`)}</select></label></div>
+        <button class="ghost" type="submit">Marcar as escolhidas como pagas</button></form>` : ''}
       ${paid.length ? html`<details><summary>Pagas nos últimos 30 dias (${paid.length})</summary>${paid.map((p) => payRow(p, opts))}</details>` : ''}
     </div>
     <aside class="card">

@@ -34,6 +34,7 @@ function registerResposta(app, ctx) {
       body: v.supplierForm({ ...data, invite: { ...data.invite, shop_name: shop } }, {
         closed: closedReason(data.invite), deadline: spDeadlineText(data.invite.deadline_at),
         counter: pendingCounter(data.invite.id), store: ctx.loja.storeInfo(data.invite.store_id), offers: ctx.loja.pendingOffers(data.invite.id), ...extra,
+        last: closedReason(data.invite) ? {} : hooks.lastAnswer(data.invite, data.items), message: hooks.messageOf(data.invite.quote_id),
         minShelf: hooks.withMinShelf ? (items) => hooks.withMinShelf(data.invite.user_id, items) : null,
       }),
     }, status);

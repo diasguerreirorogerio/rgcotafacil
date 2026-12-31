@@ -10,6 +10,8 @@ const { itemKey } = require('./core/history');
 const { suggestSuppliers } = require('./core/suggest');
 const { sumByCategory, budgetStatus } = require('./core/budget');
 const { terms, matches } = require('./core/search');
+const { SCREENS } = require('./core/screens');
+const { HELP } = require('./core/help');
 const { cleanCategory, categoryChoices } = require('./core/categories');
 const { parseMoney, lineTotal, formatBRL: R } = require('./core/money');
 const { addDays } = require('./core/payterms');
@@ -237,7 +239,12 @@ function registerGestao(app, ctx) {
     const words = terms(q);
     const acc = req.user.account_id;
     const ids = req.user.storeIds;
-    const found = { quotes: [], products: [], suppliers: [], payables: [], notes: [] };
+    // Telas do sistema e perguntas da Ajuda com essas palavras.
+    const found = {
+      screens: words.length ? SCREENS.filter((s) => matches(s.label, words)).slice(0, 8) : [],
+      help: words.length ? HELP.flatMap((g) => g.items).filter((i) => matches(i.q, words)).slice(0, 5) : [],
+      quotes: [], products: [], suppliers: [], payables: [], notes: [],
+    };
     if (words.length && ids.length) {
       const quotes = db.prepare(`SELECT id, title, status, created_at FROM quotes WHERE user_id = ? AND store_id IN (${inList(ids)})
         ORDER BY id DESC LIMIT 3000`).all(acc, ...ids);
@@ -290,6 +297,7 @@ function registerGestao(app, ctx) {
       picks: all('SELECT item_id, invite_id FROM picks WHERE quote_id = ?', q.id),
       orders: all('SELECT * FROM orders WHERE quote_id = ? ORDER BY id', q.id)
         .map((o) => ({ ...o, lines: all('SELECT * FROM order_lines WHERE order_id = ? ORDER BY id', o.id) })),
+      recado_para_fornecedores: (all('SELECT body FROM quote_messages WHERE quote_id = ?', q.id)[0] || {}).body || '',
       comments: all('SELECT user_name, body, created_at FROM quote_comments WHERE quote_id = ? ORDER BY id', q.id),
       supplier_offers: all(`SELECT o.invite_id, o.name, o.unit, o.price_cents, o.note, o.item_id, o.dismissed_at, o.created_at FROM supplier_offers o
         JOIN invites i ON i.id = o.invite_id WHERE i.quote_id = ? ORDER BY o.id`, q.id),

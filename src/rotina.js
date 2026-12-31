@@ -294,6 +294,7 @@ function registerRotina(app, ctx) {
     title: `Anotar a resposta de ${req.invite.name}`, user: req.user,
     body: v.supplierForm({ ...data, invite: { ...data.invite, shop_name: shopName(req.user, req.data.quote) } }, {
       closed: null, deadline: '', counter: null, store: null, offers: [],
+      last: hooks.lastAnswer(data.invite, data.items), message: hooks.messageOf(req.data.quote.id),
       staff: { action: `/cotacoes/${req.data.quote.id}/convites/${req.invite.id}/anotar`, by: req.user.name, back: `/cotacoes/${req.data.quote.id}` },
       ...extra,
     }),

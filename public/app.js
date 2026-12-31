@@ -177,6 +177,20 @@
     document.addEventListener('visibilitychange', () => { if (!document.hidden) ask(); });
   }
 
+  // A pagar: quantas contas estão marcadas e quanto somam.
+  const payAll = document.querySelector('form[data-payall]');
+  if (payAll) {
+    const note = payAll.querySelector('[data-payall-sum]');
+    const first = note.textContent;
+    const count = () => {
+      const on = [...payAll.elements].filter((el) => el.name === 'conta' && el.checked);
+      const sum = on.reduce((n, el) => n + Number(el.dataset.cents), 0);
+      note.textContent = on.length ? `${on.length} ${on.length === 1 ? 'conta marcada' : 'contas marcadas'}: ${brl.format(sum / 100)}` : first;
+    };
+    document.addEventListener('change', (e) => { if (e.target.form === payAll) count(); });
+    window.addEventListener('pageshow', count);
+  }
+
   // Total ao vivo na tela do fornecedor.
   const form = document.querySelector('form[data-total]');
   if (form) {
@@ -196,6 +210,14 @@
     };
     form.addEventListener('input', update);
     update();
+    // Preços da última vez: preenche só o que está em branco. O fornecedor confere antes de enviar.
+    const useLast = form.querySelector('[data-use-last]');
+    if (useLast) {
+      useLast.addEventListener('click', () => {
+        form.querySelectorAll('input[data-last]').forEach((i) => { if (!i.value.trim()) i.value = i.dataset.last; });
+        form.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
     // Enter passa para o próximo preço (ou campo) em vez de enviar a cotação pela metade.
     form.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || e.isComposing || e.target.tagName !== 'INPUT') return;

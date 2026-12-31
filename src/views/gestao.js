@@ -146,13 +146,14 @@ function searchPage({ q, words, found }) {
     <ul class="qlist">${list.map(row)}</ul></div>` : '');
   return html`<div class="top"><div><h1>Busca</h1></div></div>
   <form method="get" action="/busca" class="card row searchrow" role="search">
-    <input name="q" value="${q}" maxlength="80" placeholder="Produto, fornecedor, cotação, nota ou conta" aria-label="Buscar" autofocus>
+    <input name="q" value="${q}" maxlength="80" placeholder="Produto, fornecedor, conta ou tela" aria-label="Buscar" autofocus>
     <button class="pri" type="submit">Buscar</button>
   </form>
-  ${!q ? html`<p class="mute">Procure em cotações, produtos, fornecedores, contas a pagar e notas fiscais de uma vez.</p>`
+  ${!q ? html`<p class="mute">Procure em cotações, produtos, fornecedores, contas a pagar, notas fiscais e nas telas do sistema de uma vez.</p>`
     : !words.length ? html`<p class="mute">Escreva pelo menos 2 letras.</p>`
     : !count ? html`<div class="card"><div class="empty"><h2>Nada encontrado para "${q}"</h2><p class="mute">Tente outra palavra ou só parte do nome.</p></div></div>`
-    : html`${block('Cotações', found.quotes, (x) => html`<li class="qrow"><a href="/cotacoes/${x.id}"><b>${x.title}</b></a>
+    : html`${block('Telas do sistema', found.screens, (s) => html`<li class="qrow"><a href="${s.href}"><b>${s.label}</b></a></li>`)}
+      ${block('Cotações', found.quotes, (x) => html`<li class="qrow"><a href="/cotacoes/${x.id}"><b>${x.title}</b></a>
         <span class="mute small">${fmtDate(x.created_at)}${x.items.length ? ` · ${x.items.slice(0, 3).join(', ')}${x.items.length > 3 ? '…' : ''}` : ''}</span>
         <span class="badge">${x.status === 'aberta' ? 'Aberta' : 'Encerrada'}</span></li>`)}
       ${block('Produtos', found.products, (p) => html`<li class="qrow"><a href="${p.hasHistory ? `/historico/produto?k=${encodeURIComponent(p.item_key)}` : '/produtos'}"><b>${p.name}</b></a>
@@ -165,7 +166,8 @@ function searchPage({ q, words, found }) {
         <span class="badge${p.paid_at ? '' : ' warn'}">${p.paid_at ? 'Paga' : 'A pagar'}</span></li>`)}
       ${block('Notas fiscais', found.notes, (n) => html`<li class="qrow"><a href="/notas/${n.id}"><b>Nota ${n.number || 'sem número'}</b></a>
         <span class="mute small">${n.supplier_name} · ${R(n.total_cents)}</span>
-        <span class="badge">${n.status === 'importada' ? 'Importada' : 'Rascunho'}</span></li>`)}`}`;
+        <span class="badge">${n.status === 'importada' ? 'Importada' : 'Rascunho'}</span></li>`)}
+      ${block('Ajuda', found.help, (i) => html`<li class="qrow"><a href="/ajuda?q=${encodeURIComponent(i.q)}"><b>${i.q}</b></a></li>`)}`}`;
 }
 
 module.exports = { supplierCard, deliveriesPage, budgetPage, searchPage, formatDoc };

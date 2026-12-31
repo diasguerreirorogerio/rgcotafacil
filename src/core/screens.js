@@ -166,6 +166,8 @@ const SCREENS = [
   { href: '/repetidos/produtos', label: 'Produtos repetidos' },
   { href: '/repetidos/fornecedores', label: 'Fornecedores repetidos' },
   { href: '/lembretes', label: 'Lembretes do dia' },
+  { href: '/conta/letra', label: 'Tamanho da letra' },
+  { href: '/importar-fornecedores', label: 'Importar fornecedores' },
   { href: '/ajuda', label: 'Ajuda' },
 ];
 

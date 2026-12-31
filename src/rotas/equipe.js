@@ -5,6 +5,7 @@
 const { hashPassword, newToken } = require('../auth');
 const { ROLE_LABEL, roleOf } = require('../core/roles');
 const { logActivity } = require('../activity');
+const { passwordProblem } = require('../core/passwords');
 
 function registerEquipe(app, ctx) {
   const { db, cfg, sessions, ps, accountInfo, send, ownerOnly, baseUrl, needLogin, notFound, v, clean } = ctx;
@@ -97,10 +98,11 @@ function registerEquipe(app, ctx) {
     const name = clean(req.body.name, 80) || inv.name;
     const password = String(req.body.password || '');
     const acc = accountInfo(inv.account_id);
-    let error = null;
-    if (password.length < 8) error = 'A senha precisa ter pelo menos 8 caracteres.';
-    else if (acc.members + 1 >= acc.limits.users) error = 'A loja não tem mais acessos livres no plano atual. Fale com quem mandou o convite.';
-    else if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(inv.email)) error = 'Já existe uma conta com esse e-mail.';
+    let error = passwordProblem(password, [inv.email, name, inv.shop_name]);
+    if (!error) {
+      if (acc.members + 1 >= acc.limits.users) error = 'A loja não tem mais acessos livres no plano atual. Fale com quem mandou o convite.';
+      else if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(inv.email)) error = 'Já existe uma conta com esse e-mail.';
+    }
     if (error) return send(res, { title: 'Entrar na equipe', body: v.joinPage({ invite: inv, error, name }) }, 400);
     const uid = db.transaction(() => {
       // O dono da loja mandou o convite para este e-mail: conta como confirmado.

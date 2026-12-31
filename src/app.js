@@ -13,6 +13,7 @@ const { keyFor } = require('./core/secret');
 const { mailer, messages } = require('./mail');
 const { isEmail } = require('./mail/smtp');
 const { registerCadastros } = require('./cadastros');
+const { registerPraticidade, letterOf } = require('./praticidade');
 const { registerLembretes } = require('./lembretes');
 const { HELP } = require('./core/help');
 const { helpPage } = require('./views/ajuda');
@@ -80,6 +81,8 @@ function createApp(db, config = {}) {
     pushTransport: config.pushTransport || null,
     // Situação das cópias de segurança, para a tela de administração (quem faz as cópias é o server.js).
     backupStatus: config.backupStatus || null,
+    // Só os testes trocam: o espaço livre no disco do servidor.
+    diskStatus: config.diskStatus || null,
   };
   const HOUR = 60 * 60 * 1000;
   const app = express();
@@ -201,7 +204,7 @@ function createApp(db, config = {}) {
   });
 
   // Quem tem acesso só de leitura não muda nada: só sai, troca de loja e liga ou desliga os próprios avisos.
-  const READ_ONLY_OK = ['/sair', '/loja', '/conta/avisos', '/conta/resumo', '/conta/contas-aviso', '/conta/dados', '/conta/dados/email'];
+  const READ_ONLY_OK = ['/sair', '/loja', '/conta/avisos', '/conta/resumo', '/conta/contas-aviso', '/conta/dados', '/conta/dados/email', '/conta/letra'];
   app.use((req, res, next) => {
     if (req.method !== 'POST' || !req.user || !req.user.perms.readOnly) return next();
     if (READ_ONLY_OK.includes(req.path) || req.path.startsWith('/conta/seguranca') || req.path.startsWith('/conta/celular') || req.path.startsWith('/c/')
@@ -234,7 +237,7 @@ function createApp(db, config = {}) {
     } : opts.user;
     // Conta com exclusão marcada: o aviso aparece em todas as telas da loja.
     const deleteOn = opts.user && opts.user.account_id && !opts.bare ? ctx.privacy.deletionOf(opts.user.account_id) : null;
-    res.status(status).type('html').send(String(page({ path: res.req.originalUrl, legal: ctx.privacy.published(), deleteOn, ...opts, user })));
+    res.status(status).type('html').send(String(page({ path: res.req.originalUrl, legal: ctx.privacy.published(), deleteOn, letter: letterOf(res.req), notice: user && !opts.bare ? hooks.systemNotice() : null, ...opts, user })));
   };
   function forbidden(req, res, msg) {
     send(res, { title: 'Sem permissão', user: req.user, body: v.forbiddenPage(msg) }, 403);
@@ -487,6 +490,13 @@ function createApp(db, config = {}) {
 
   // Vigésima quinta rodada: lembretes do dia.
   Object.assign(hooks, registerLembretes(app, { db, cfg, send, needLogin, notFound, baseUrl, shopName, hooks }));
+
+  // Vigésima sexta rodada: preços da última vez, recado da cotação, itens repetidos, entrega conferida com um toque,
+  // pagar várias contas, planilhas, importar fornecedores, tamanho da letra e aviso para todas as lojas.
+  Object.assign(hooks, registerPraticidade(app, {
+    db, cfg, send, needLogin, needLog, adminOnly, forbidden, loadQuote, back, log, clean, settings, logActivity,
+    addSupplier: ctx.addSupplier, sendCsv: ctx.sendCsv,
+  }));
 
   app.use(notFound);
   app.use(errorHandler({

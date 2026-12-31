@@ -2829,6 +2829,13 @@ const MIGRATIONS = [
   );
   CREATE INDEX idx_reminders_invite ON invite_reminders(invite_id);
   `,
+  // Vigésima sexta rodada: recado da cotação para os fornecedores.
+  `
+  CREATE TABLE quote_messages (
+    quote_id INTEGER PRIMARY KEY REFERENCES quotes(id) ON DELETE CASCADE,
+    body TEXT NOT NULL
+  );
+  `,
 ];
 
 function openDb(file) {
