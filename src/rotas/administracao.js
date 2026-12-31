@@ -12,7 +12,7 @@ const { toSqlUtc, sqlToDate, spMonthRange, spDay } = require('../core/dates');
 function registerAdministracao(app, ctx) {
   const {
     db, cfg, HOUR, settings, mail, ps, billing, wrap, isAdmin, send, forbidden, baseUrl, needUser, needLogin, tokens, notFound,
-    checkPassword, v, clean,
+    checkPassword, v, clean, hooks,
   } = ctx;
 
   // ---------- Administração (só para quem administra o sistema) ----------
@@ -66,7 +66,7 @@ function registerAdministracao(app, ctx) {
       title: 'Administração', user: req.user,
       body: v.adminHome({
         conf, shops: owners.length, pro, quotes, paid, efi: settings.efiView(), mail: settings.mailView(),
-        days, proShops, pixPaid, allPaid, unconfirmed, backup: cfg.backupStatus ? cfg.backupStatus() : null,
+        days, proShops, pixPaid, allPaid, unconfirmed, backup: cfg.backupStatus ? cfg.backupStatus() : null, extra: hooks.adminBoxes(req),
       }),
     });
   });

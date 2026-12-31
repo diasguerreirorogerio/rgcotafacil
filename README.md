@@ -83,6 +83,26 @@ pronto para mandar no WhatsApp ou imprimir.
   endereços da rede interna, então atrás de um proxy é preciso `TRUST_PROXY=true`.
 - **Erros com código:** a tela de erro mostra um código, e o mesmo código aparece no registro do servidor.
 
+### Menos digitação e mais controle
+
+- **Preços da última vez:** no link, o fornecedor vê o último preço que ele mesmo deu para cada produto e preenche os que
+  estão em branco com um toque. Só aparecem os preços dele, nunca os de outro fornecedor.
+- **Recado para os fornecedores:** um texto por cotação, no alto do link de todos os fornecedores.
+- **Resumo do que enviou:** depois de responder, o fornecedor copia ou compartilha a própria resposta.
+- **Itens repetidos:** a cotação avisa quando o mesmo produto, na mesma unidade, está duas vezes na lista e junta somando as
+  quantidades. Depois do primeiro pedido enviado, a lista não é mais mexida.
+- **Comprar tudo de um fornecedor:** na comparação, escolhe de uma vez todos os itens que ele cotou.
+- **Comparação no celular:** o nome do produto fica à vista ao rolar para o lado, e dá para lembrar pelo WhatsApp quem falta.
+- **Chegou tudo certo:** confere a entrega inteira com um toque, sem abrir item por item.
+- **Pagar várias contas:** em A pagar, marque as contas e escolha o dia e a forma uma vez só. A tela também tem busca.
+- **Planilhas:** produtos, fornecedores e atividade em CSV. A de produtos volta por Importar planilha.
+- **Importar fornecedores:** `/importar-fornecedores` lê a lista colada e mostra o que é novo antes de gravar.
+- **Busca:** também acha as telas do sistema e as perguntas da Ajuda, e no celular tem um botão no alto.
+- **Tamanho da letra:** em Conta, normal, grande ou maior. Fica guardado no aparelho.
+- **Senhas fáceis:** "12345678", "senha123", o próprio e-mail ou o nome da loja são recusados em senhas novas.
+- **Aviso para todas as lojas e espaço no servidor:** em Admin > Início. O aviso pode ter data para sair, e a tela alerta
+  quando sobra menos de 1 GB no disco.
+
 ### Cotação mais rápida e buscas
 
 - **Link aberto:** a cotação mostra quando cada fornecedor abriu o link. A prévia do WhatsApp e a própria loja não contam.

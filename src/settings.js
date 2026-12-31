@@ -342,7 +342,12 @@ function settingsStore(db, { key, defaults, envProvider = null, efiTransport, en
   /** Apaga o e-mail salvo pela tela: volta a valer o .env. */
   function clearMail() { q.del.run('email'); }
 
+  /** Aviso para todas as lojas: { text, until } ou null. */
+  const notice = () => (read('aviso') || {}).value || null;
+  function saveNotice(n) { if (n) write('aviso', n); else q.del.run('aviso'); }
+
   return {
+    notice, saveNotice,
     mailConfig, mailView, saveMail, clearMail,
     planSettings, savePlans, resetPlans,
     provider: () => current().provider,

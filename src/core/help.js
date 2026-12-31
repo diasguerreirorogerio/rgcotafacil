@@ -24,6 +24,7 @@ const HELP = [
   { group: 'Pedidos, entregas e contas', items: [
     { q: 'A entrega veio com falta. O que faço?', a: 'Abra o pedido e confira a entrega, anotando o que chegou. A falta entra na avaliação do fornecedor e é abatida das parcelas que ainda estão em aberto.', links: [['/entregas', 'Agenda de entregas'], ['/ocorrencias', 'Problemas de entrega']] },
     { q: 'Como lanço uma nota fiscal?', a: 'Em Notas fiscais, envie o arquivo XML da nota. Você confere cada item antes de os preços entrarem no histórico.', links: [['/notas', 'Importar nota fiscal']] },
+    { q: 'Posso pagar várias contas de uma vez?', a: 'Sim. Em A pagar, marque as contas, escolha o dia e a forma e toque em Marcar as escolhidas como pagas. O sistema só anota: o pagamento você faz no banco.', links: [['/contas', 'Ir para A pagar']] },
     { q: 'Onde vejo o que tenho para pagar?', a: 'Em A pagar. O número ao lado do menu mostra as contas atrasadas ou que vencem hoje.', links: [['/contas', 'Ir para A pagar']] },
   ] },
   { group: 'Equipe e acesso', items: [
@@ -31,6 +32,7 @@ const HELP = [
     { q: 'Por que não consigo aprovar ou mudar alguma coisa?', a: 'Depende do seu papel: há quem só vê, quem compra e quem aprova. Seu papel aparece em Conta. Só o dono muda.', links: [['/conta', 'Ver meu papel']] },
     { q: 'Esqueci a senha', a: 'Na tela de entrar, toque em Esqueci minha senha. Se o envio de e-mail não estiver ligado, quem administra o sistema gera um link para você.' },
     { q: 'Perdi o celular ou desconfio que alguém entrou na conta', a: 'Troque a senha: os outros aparelhos são desconectados na hora. Depois, ligue a verificação em duas etapas.', links: [['/conta/seguranca/senha', 'Trocar a senha'], ['/conta/seguranca/aparelhos', 'Aparelhos conectados'], ['/conta/seguranca', 'Duas etapas']] },
+    { q: 'A letra está pequena. Dá para aumentar?', a: 'Sim. Em Conta, Tamanho da letra, escolha Grande ou Maior. Vale só para o aparelho que você está usando.', links: [['/conta/letra', 'Tamanho da letra']] },
     { q: 'O menu tem telas demais', a: 'Em Menu sob medida, esconda o que não usa e ponha as telas preferidas como atalho.', links: [['/conta/menu', 'Arrumar o menu']] },
   ] },
   { group: 'Meus dados', items: [

@@ -142,6 +142,7 @@ function activityPage({ list, multiStore, people = [], who = null, pager = null 
   ${people.length > 1 ? html`<form method="get" action="/atividade" class="inline"><label class="grow">Pessoa
     <select name="pessoa"><option value="">Todas</option>${people.map((p) => html`<option value="${p.id}"${who && who.id === p.id ? html` selected` : ''}>${p.name}</option>`)}</select></label>
     <button class="ghost" type="submit">Filtrar</button></form>` : ''}
+  <p><a href="/atividade.csv${who ? `?pessoa=${who.id}` : ''}">Baixar em planilha (CSV)</a></p>
   <div class="card">${activityList(list, { multiStore })}
     ${pagerNav(pager, (n) => `/atividade?${who ? `pessoa=${who.id}&` : ''}pagina=${n}`, ['Mais recentes', 'Mais antigas'])}</div>`;
 }

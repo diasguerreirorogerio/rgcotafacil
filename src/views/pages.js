@@ -16,6 +16,8 @@ const { plural, fmtDate, fmtDateTime, options, errorBox, pagerNav, searchBar } =
 const { activityList } = require('./advanced');
 const { storeDeliveryBox, supplierOffersFields } = require('./loja');
 
+const { wholeSupplierBox, summaryBox } = require('./praticidade');
+
 const PRAZOS = ['Mesmo dia', '1 dia', '2 dias', '3 dias', '5 dias', '7 dias'];
 const CONDICOES = ['À vista no Pix', 'Boleto 7 dias', 'Boleto 14 dias', 'Boleto 28 dias', 'Boleto 28/56 dias', 'Cartão'];
 
@@ -295,7 +297,7 @@ function barcodeBox(quote, scanCode) {
 function quoteEdit(data, {
   baseUrl, book, shop, products = [], categories = [], perms = null, recurrence = null, activity = null,
   deadline = { input: '', text: '', passed: false }, scanCode = null, suggestions = [], ratings = new Map(), comments = null, me = null,
-  extraBox = '', statusExtra = '', afterDeadline = '', inviteExtra = null,
+  extraBox = '', statusExtra = '', afterDeadline = '', inviteExtra = null, beforeItems = '',
 }) {
   const { quote, items, invites } = data;
   const open = quote.status === 'aberta';
@@ -346,6 +348,7 @@ function quoteEdit(data, {
       <button class="ghost" type="submit">Renomear</button>
     </form>
     <h2>Itens para cotar</h2>
+    ${beforeItems}
     ${items.length ? html`<form method="post" action="/cotacoes/${quote.id}/itens" data-guard>
       <div class="rhd withcat"><span>Produto</span><span>Categoria</span><span>Quantidade</span><span>Unidade</span><span></span></div>
       ${rows}
@@ -550,7 +553,7 @@ function budgetCard(rows) {
 
 function comparison(data, cmp, {
   alerts = [], pct = 0, ratings = new Map(), counters = new Map(), baseUrl = '', shop = '', canAsk = false, plan = null, canEdit = true,
-  today = null, budget = [], targets = new Map(), before = '', after = '',
+  canRemind = false, today = null, budget = [], targets = new Map(), before = '', after = '',
 } = {}) {
   const { quote, items, invites, offers } = data;
   const alertAt = new Map(alerts.map((a) => [`${a.item.id}:${a.offer.id}`, a]));
@@ -615,11 +618,12 @@ function comparison(data, cmp, {
 
   return html`${alertsCard(alerts, pct)}${budgetCard(budget)}${before}${expired.length ? html`<p class="error">A proposta de ${expired.map((o) => o.name).join(', ')} já venceu. Confirme os preços antes de fazer o pedido.</p>` : ''}<div class="card"><div class="scroll"><table class="cmp"><thead><tr><th>Produto</th>${head}</tr></thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>
     <p class="hint">O menor preço de cada item vem marcado. Toque em outro preço para comprar aquele item de outro fornecedor.${cmp.missing ? ` ${cmp.missing === 1 ? '1 item está' : `${cmp.missing} itens estão`} sem nenhuma oferta.` : ''}</p>
-    ${pending.length ? html`<p class="hint">${pending.map((p) => p.name).join(', ')} ainda não ${pending.length === 1 ? 'respondeu' : 'responderam'}.
-      ${quote.status === 'aberta' ? html`<a href="/cotacoes/${quote.id}">Mandar um lembrete</a>` : ''}</p>` : ''}
+    ${pending.length ? html`<p class="hint">${pending.map((p) => p.name).join(', ')} ainda não ${pending.length === 1 ? 'respondeu' : 'responderam'}.</p>
+      ${canRemind ? html`<div class="acts remindacts">${pending.map((p) => html`<a class="btn sm ghost" href="/lembretes/${p.id}/whatsapp" target="_blank" rel="noopener">Lembrar ${p.name} pelo WhatsApp</a>`)}</div>` : ''}` : ''}
     ${declined.length ? html`<p class="hint">Não ${declined.length === 1 ? 'vai' : 'vão'} cotar desta vez: ${declined.map((p) => p.name).join(', ')}.</p>` : ''}
     <p class="hint"><a href="/cotacoes/${quote.id}/comparacao.csv">Baixar a comparação em planilha (CSV)</a></p>
     ${Object.keys(data.picks).length ? html`<form method="post" action="/cotacoes/${quote.id}/escolha/limpar"><button class="sm ghost" type="submit">Voltar para os menores preços</button></form>` : ''}
+    ${canEdit ? wholeSupplierBox({ quote, cmp, total: items.length }) : ''}
   </div>
   ${counterRows.length ? html`<div class="card"><h2>Pedir desconto</h2>
     <p class="mute">Peça um preço melhor pelo mesmo link. O fornecedor pode baixar os preços ou manter, e a comparação se atualiza sozinha.</p>${counterRows}</div>` : ''}
@@ -672,7 +676,7 @@ function savedGroup(o, invites) {
 }
 
 function checkForm(quote, o) {
-  return html`<form method="post" action="/cotacoes/${quote.id}/pedidos/${o.id}/conferir" class="check-form">
+  return html`<form method="post" action="/cotacoes/${quote.id}/pedidos/${o.id}/conferir" class="check-form" data-guard>
     <p class="mute small">Confira o que chegou. Deixe a quantidade como está se veio tudo.</p>
     ${o.lines.map((l) => html`<div class="ckrow"><span class="nm">${l.name}<br><span class="mute small">pedido: ${formatQty(l.qty, l.unit)}</span></span>
       <label>Recebido<input name="l[l${l.id}][qty]" inputmode="decimal" value="${formatQtyNumber(l.qty_received ?? l.qty)}" aria-label="Quantidade recebida de ${l.name}"></label>
@@ -732,6 +736,7 @@ function orderStatus(quote, g, o, perms, { canSend = null, limit = null, shop = 
   return html`<div class="ostatus noprint"><span class="badge ok">${ORDER_STATUS[o.status]}</span>${info}
     <div class="acts">
       ${o.status === 'enviado' ? html`<form method="post" action="/cotacoes/${quote.id}/pedidos/${o.id}/entregue"><button class="ghost" type="submit">Marcar como entregue</button></form>` : ''}
+      <form method="post" action="/cotacoes/${quote.id}/pedidos/${o.id}/tudo-certo" data-confirm="Confirmar que chegou tudo de ${g.offer.name}, nas quantidades do pedido?"><button class="ghost" type="submit">Chegou tudo certo</button></form>
       ${o.status === 'enviado' && canApprove ? html`<form method="post" action="/cotacoes/${quote.id}/pedidos/${o.id}/desfazer" data-confirm="Desfazer o envio do pedido para ${g.offer.name}?"><button class="sm ghost" type="submit">Desfazer envio</button></form>` : ''}
     </div>
     <details${o.status === 'entregue' ? html` open` : ''}><summary>Conferir entrega item a item</summary>${checkForm(quote, o)}</details></div>`;
@@ -786,17 +791,19 @@ function printOrder(data, g, { shop, today, store = null }) {
 
 // ---------- Tela do fornecedor (sem login) ----------
 
-function supplierForm({ invite, items: rawItems, prices, notes = {}, bonus = {} }, { saved, error, closed = null, deadline = '', counter = null, store = null, offers = [], staff = null, minShelf = null }) {
+function supplierForm({ invite, items: rawItems, prices, notes = {}, bonus = {} }, { saved, error, closed = null, deadline = '', counter = null, store = null, offers = [], staff = null, minShelf = null, last = {}, message = '' }) {
   const items = minShelf ? minShelf(rawItems) : rawItems;
   const open = !closed;
   const needBy = invite.need_by ? `${invite.need_by.slice(8, 10)}/${invite.need_by.slice(5, 7)}/${invite.need_by.slice(0, 4)}` : '';
   const itemRow = (it) => {
     const p = prices[it.id];
+    const old = open ? last[it.id] : null;
     return html`<div class="fi">
       <div><b>${it.name}</b><small>${formatQty(it.qty, it.unit)}</small>${it.note ? html`<small class="itnote">A loja pede: ${it.note}</small>` : ''}${it.min_shelf_days ? html`<small class="itnote">Validade mínima na entrega: ${plural(it.min_shelf_days, 'dia', 'dias')}</small>` : ''}${it.rejected_brands && it.rejected_brands.length ? html`<small class="itnote">A loja não aceita: ${it.rejected_brands.join(', ')}</small>` : ''}</div>
-      <label class="pin"><span>R$</span><input name="price[i${it.id}]" inputmode="decimal" enterkeyhint="next" placeholder="não tenho" data-qty="${it.qty}"
+      <label class="pin"><span>R$</span><input name="price[i${it.id}]" inputmode="decimal" enterkeyhint="next" placeholder="não tenho" data-qty="${it.qty}"${old ? html` data-last="${centsToInput(old.cents)}"` : ''}
         aria-label="Preço por ${it.unit} de ${it.name}" value="${centsToInput(p)}"${open ? '' : ' disabled'}></label>
       <div class="sub" data-sub>${p != null ? `${R(lineTotal(p, it.qty))} no total` : 'Deixe em branco se não tiver'}</div>
+      ${old ? html`<div class="sub">Da última vez, em ${brDay(old.day)}: ${R(old.cents)}</div>` : ''}
       <input class="obs" name="obs[i${it.id}]" maxlength="80" value="${notes[it.id] || ''}" placeholder="Marca ou observação (opcional)"
         aria-label="Marca ou observação de ${it.name}"${open ? '' : ' disabled'}>
       <input class="obs bonus" name="bonus[i${it.id}]" inputmode="decimal" maxlength="9" value="${bonus[it.id] ? String(bonus[it.id]).replace('.', ',') : ''}"
@@ -815,6 +822,7 @@ function supplierForm({ invite, items: rawItems, prices, notes = {}, bonus = {} 
       Informe o preço por unidade de compra.</p>`}
     ${needBy ? html`<p class="flash">${staff ? 'A loja precisa receber' : 'Precisamos receber'} até <b>${needBy}</b>.</p>` : ''}
     ${staff ? '' : storeDeliveryBox(store)}
+    ${message ? html`<p class="flash shopnote"><b>${staff ? 'Recado para os fornecedores' : 'Recado da loja'}:</b> ${message}</p>` : ''}
     ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}
     ${error ? html`<p class="error" role="alert">${error}</p>` : ''}
     ${closed === 'encerrada' ? html`<p class="error">Esta cotação foi encerrada e não aceita mais respostas.</p>` : ''}
@@ -831,6 +839,7 @@ function supplierForm({ invite, items: rawItems, prices, notes = {}, bonus = {} 
       ${staff || !open ? '' : html`<div class="counter" data-draft-box role="status" hidden><p>Você digitou preços neste aparelho e ainda não enviou.</p>
         <div class="acts"><button class="sm pri" type="button" data-draft-use>Usar o que digitei</button>
           <button class="sm ghost" type="button" data-draft-drop>Descartar</button></div></div>`}
+      ${Object.keys(last).length && open ? html`<div class="acts uselast" data-js hidden><button class="sm ghost" type="button" data-use-last>Preencher com os preços da última vez</button></div>` : ''}
       ${rows}
       <datalist id="prazos">${PRAZOS.map((p) => html`<option value="${p}">`)}</datalist>
       <datalist id="condicoes">${CONDICOES.map((p) => html`<option value="${p}">`)}</datalist>
@@ -853,6 +862,7 @@ function supplierForm({ invite, items: rawItems, prices, notes = {}, bonus = {} 
       <div class="tot"><span>Total da sua cotação</span><b data-tot>${R(total)}</b></div>
       ${open ? html`<button class="pri wide" type="submit">${staff ? 'Salvar a resposta' : invite.responded_at ? 'Atualizar cotação' : 'Enviar cotação'}</button>` : ''}
     </form>
+    ${!staff && !error && invite.responded_at && Object.keys(prices).length ? summaryBox({ invite, items, prices, lineTotal }) : ''}
     ${open && !staff && !invite.responded_at ? (invite.declined_at ? html`<p class="hint">Você avisou que não vai cotar desta vez. Se mudar de ideia, é só preencher os preços e enviar.</p>`
       : html`<details class="terms"><summary>Não vou cotar desta vez</summary>
       <form method="post" action="/c/${invite.token}/recusar" class="stackform">
@@ -898,7 +908,8 @@ function suppliersBook({ suppliers, ratings = new Map(), baseUrl = '', shop = ''
   const archived = suppliers.filter((s) => s.archived_at);
   return html`<div class="top"><div><h1>Fornecedores</h1><p class="mute">Os fornecedores que você já chamou ficam aqui para as próximas cotações.
     A avaliação vem dos pedidos que você conferiu: nota, entrega no prazo e itens que faltaram.</p></div>
-    <div class="acts end"><a class="btn sm ghost" href="/repetidos/fornecedores">Repetidos</a><a class="btn sm ghost" href="/grupos">Grupos</a><a class="btn sm ghost" href="/agenda-pedidos">Agenda de pedidos</a>
+    <div class="acts end">${canEdit ? html`<a class="btn sm ghost" href="/importar-fornecedores">Importar lista</a>` : ''}<a class="btn sm ghost" href="/fornecedores.csv">Baixar em planilha (CSV)</a>
+      <a class="btn sm ghost" href="/repetidos/fornecedores">Repetidos</a><a class="btn sm ghost" href="/grupos">Grupos</a><a class="btn sm ghost" href="/agenda-pedidos">Agenda de pedidos</a>
       <a class="btn sm ghost" href="/desempenho">Desempenho</a><a class="btn sm ghost" href="/vasilhames">Vasilhames</a>
       <a class="btn sm ghost" href="/acordos">Preço combinado</a><a class="btn sm ghost" href="/documentos-fornecedores">Documentos</a>
       <a class="btn sm ghost" href="/creditos">Créditos</a><a class="btn sm ghost" href="/visitas">Visitas</a>
@@ -1016,7 +1027,7 @@ function accountPage({ user, account, saved, mailOn = false, error = null }) {
   const owner = !user.owner_id;
   const perms = user.perms || { owner, seeLog: owner };
   return html`<div class="top"><div><h1>Conta</h1><p class="mute">${user.shop_name} · ${user.name} (${user.email})</p></div>
-    <div class="acts end"><a class="btn sm ghost" href="/conta/dados">Meus dados</a><a class="btn sm ghost" href="/ajuda">Ajuda</a></div></div>
+    <div class="acts end"><a class="btn sm ghost" href="/conta/dados">Meus dados</a><a class="btn sm ghost" href="/conta/letra">Tamanho da letra</a><a class="btn sm ghost" href="/ajuda">Ajuda</a></div></div>
   ${saved ? html`<p class="flash" role="status">${saved}</p>` : ''}
   ${error ? errorBox(error) : ''}
   <div class="grid2">
@@ -1355,7 +1366,7 @@ function mailStatus(mail) {
   return html`<b>Desligado.</b> Sem e-mail, ninguém recebe link de nova senha nem confirma o e-mail no cadastro.`;
 }
 
-function adminHome({ conf, shops, pro, quotes, paid, efi, mail, days = [], proShops = [], pixPaid = [], allPaid = { n: 0, total: 0 }, unconfirmed = 0, backup = null }) {
+function adminHome({ conf, shops, pro, quotes, paid, efi, mail, days = [], proShops = [], pixPaid = [], allPaid = { n: 0, total: 0 }, unconfirmed = 0, backup = null, extra = '' }) {
   const { gratis: g, pro: p } = conf.plans;
   const newIn30 = days.reduce((a, d) => a + d.n, 0);
   return html`<div class="top"><div><h1>Administração</h1><p class="mute">Visão geral do Cota Fácil neste servidor.</p></div></div>
@@ -1383,6 +1394,7 @@ function adminHome({ conf, shops, pro, quotes, paid, efi, mail, days = [], proSh
       ${backup ? html`<h2>Cópia de segurança</h2><p>${backupStatus(backup)}</p>
         ${offsiteStatus(backup.offsite)}` : ''}</aside>
   </div>
+  ${extra}
   ${days.length ? html`<div class="card"><h2>Contas novas por dia</h2>
     <p class="mute">${plural(newIn30, 'loja nova', 'lojas novas')} nos últimos 30 dias.</p>${signupChart(days)}</div>` : ''}
   <div class="grid2">

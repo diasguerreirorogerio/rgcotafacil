@@ -24,12 +24,13 @@ function registerConsultas(app, ctx) {
 
   // ---------- Fornecedores cadastrados ----------
 
+  const importedText = (n, all) => `${n === 1 ? '1 fornecedor novo cadastrado' : `${n} fornecedores novos cadastrados`}.${all > n ? ` ${all - n === 1 ? 'O outro já estava' : `Os outros ${all - n} já estavam`} na lista.` : ''}`;
   app.get('/fornecedores', needLogin, (req, res) => {
     const suppliers = db.prepare(`SELECT s.*, (SELECT COUNT(*) FROM invites i WHERE i.supplier_id = s.id) AS uses
       FROM suppliers s WHERE s.user_id = ? ORDER BY s.name`).all(req.user.account_id);
     send(res, {
       title: 'Fornecedores', user: req.user,
-      flash: { portal: 'Link do portal pronto. Copie e mande ao fornecedor.', portal_off: 'Portal desligado. O link antigo não abre mais.', repetido: 'Esse fornecedor já estava na lista, então não foi cadastrado de novo.' }[req.query.ok] || null,
+      flash: req.query.ok === 'importados' ? importedText(Number(req.query.n) || 0, Number(req.query.t) || 0) : { portal: 'Link do portal pronto. Copie e mande ao fornecedor.', portal_off: 'Portal desligado. O link antigo não abre mais.', repetido: 'Esse fornecedor já estava na lista, então não foi cadastrado de novo.' }[req.query.ok] || null,
       body: v.suppliersBook({
         suppliers, ratings: ratingsFor(db, req.user.account_id), baseUrl: baseUrl(req), shop: req.user.shop_name, canEdit: req.user.perms.edit,
       }),

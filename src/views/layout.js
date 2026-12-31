@@ -26,6 +26,7 @@ const ICONS = {
   relatorios: '<path d="M5 20V10M10 20V4M15 20v-7M20 20v-11"/>',
   contas: '<rect x="4" y="5" width="16" height="15" rx="1.5"/><path d="M4 9h16M8 3v4M16 3v4M8 13h3M8 16h6"/>',
   conta: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.5 3.6-5.5 7-5.5s6.2 2 7 5.5"/>',
+  busca: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   admin: '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3Z"/><path d="M9 12l2 2 4-4"/>',
 };
 const icon = (name) => raw(`<svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`);
@@ -34,7 +35,7 @@ const NAV = [
   ['hoje', '/hoje', 'Hoje', ['/hoje']],
   ['cotacoes', '/cotacoes', 'Cotações', ['/cotacoes', '/recorrencias', '/reposicao', '/aprovacoes', '/entregas', '/faltas', '/ocorrencias', '/modelos', '/lembretes']],
   ['produtos', '/produtos', 'Produtos', ['/produtos', '/precos-venda', '/etiquetas', '/perdas', '/contagem', '/repetidos/produtos']],
-  ['fornecedores', '/fornecedores', 'Fornecedores', ['/fornecedores', '/repetidos/fornecedores']],
+  ['fornecedores', '/fornecedores', 'Fornecedores', ['/fornecedores', '/repetidos/fornecedores', '/importar-fornecedores']],
   ['historico', '/historico', 'Histórico', ['/historico', '/notas', '/pedidos-sem-nota']],
   ['economia', '/economia', 'Economia', ['/economia']],
   ['relatorios', '/relatorios', 'Relatórios', ['/relatorios', '/orcamento', '/inflacao', '/curva-abc']],
@@ -49,7 +50,7 @@ function activeKey(current, isAdmin) {
   return hit ? hit[0] : '';
 }
 
-function page({ title, user, body, flash, bare = false, path: current = '', legal = false, deleteOn = null }) {
+function page({ title, user, body, flash, bare = false, path: current = '', legal = false, deleteOn = null, letter = 'normal', notice = null }) {
   const on = activeKey(current, user && user.isAdmin);
   const unseen = user && user.unseen ? user.unseen : 0;
   // Contas atrasadas ou que vencem hoje, nas lojas que a pessoa vê.
@@ -61,7 +62,7 @@ function page({ title, user, body, flash, bare = false, path: current = '', lega
   const stores = showNav && user.stores && user.stores.length > 1 ? user.stores : null;
   const readOnly = showNav && user.perms && user.perms.readOnly;
   return html`<!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR"${letter === 'normal' ? '' : html` class="letra-${letter}"`}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -88,7 +89,8 @@ function page({ title, user, body, flash, bare = false, path: current = '', lega
         <button class="sm ghost keep" type="submit">Trocar</button></form>`
         : html`<span class="whoami">${user.shop_name || user.name || ''}</span>`}
       ${!bare && user.perms ? html`<form method="get" action="/busca" class="topsearch" role="search"><label class="sr" for="busca-geral">Buscar</label>
-        <input id="busca-geral" name="q" maxlength="80" placeholder="Buscar" enterkeyhint="search"></form>` : ''}
+        <input id="busca-geral" name="q" maxlength="80" placeholder="Buscar" enterkeyhint="search"></form>
+        <a class="btn sm ghost searchlink" href="/busca" aria-label="Buscar">${icon('busca')}</a>` : ''}
       ${user.isAdmin && !bare ? html`<a class="btn secondary sm admin-link${on === 'admin' ? ' on' : ''}" href="/admin">${icon('admin')}<span>Admin</span></a>` : ''}
       <form method="post" action="/sair"><button class="sm ghost keep" type="submit">Sair</button></form>
     </div>` : bare ? '' : html`<div class="toolbar"><a class="small" href="/entrar">Entrar</a></div>`}
@@ -101,6 +103,7 @@ function page({ title, user, body, flash, bare = false, path: current = '', lega
     <a class="edit" href="/conta/menu" aria-label="Mudar os atalhos">Mudar</a></nav>` : ''}
 </header>
 <main class="wrap" id="conteudo" tabindex="-1">
+${notice ? html`<p class="sysnote" role="status"><b>Aviso:</b> ${notice.text}</p>` : ''}
 ${deleteOn ? html`<p class="error" role="status">Esta conta será excluída em ${deleteOn}.${user.owner_id ? '' : html` <a href="/conta/excluir">Ver ou desistir</a>`}</p>` : ''}
 ${readOnly ? html`<p class="hint ro-note">Seu acesso é só de leitura.</p>` : ''}
 ${flash ? html`<p class="flash" role="status">${flash}</p>` : ''}

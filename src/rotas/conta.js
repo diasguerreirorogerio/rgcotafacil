@@ -7,6 +7,7 @@ const { hashPassword, verifyPassword, verifyLogin, newToken } = require('../auth
 const { messages } = require('../mail');
 const { logActivity } = require('../activity');
 const { itemKey } = require('../core/history');
+const { passwordProblem } = require('../core/passwords');
 
 function registerConta(app, ctx) {
   const {
@@ -66,8 +67,8 @@ function registerConta(app, ctx) {
     let error = null;
     if (!values.name || !values.shop_name) error = 'Preencha seu nome e o nome da loja.';
     else if (!validEmail(values.email)) error = 'Confira o e-mail.';
-    else if (password.length < 8) error = 'A senha precisa ter pelo menos 8 caracteres.';
-    else if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(values.email)) error = 'Já existe uma conta com esse e-mail.';
+    else error = passwordProblem(password, [values.email, values.name, values.shop_name]);
+    if (!error && db.prepare('SELECT 1 FROM users WHERE email = ?').get(values.email)) error = 'Já existe uma conta com esse e-mail.';
     if (error) return send(res, { title: 'Criar conta', body: v.authPage({ mode: 'cadastro', error, values, legal: ctx.privacy.published() }) }, 400);
     if (signupLimiter.blocked(req.ip, values.email)) {
       return send(res, { title: 'Criar conta', body: v.authPage({ mode: 'cadastro', error: 'Muitas contas criadas deste lugar. Espere uma hora e tente de novo.', values }) }, 429);
@@ -193,9 +194,8 @@ function registerConta(app, ctx) {
     const r = resetRow(req.params.token);
     if (!r) return send(res, { title: 'Nova senha', body: v.resetPage({ valid: false }) }, 410);
     const password = String(req.body.password || '');
-    let error = null;
-    if (password.length < 8) error = 'A senha precisa ter pelo menos 8 caracteres.';
-    else if (password !== String(req.body.password2 || '')) error = 'As duas senhas não são iguais.';
+    let error = passwordProblem(password, [r.user.email, r.user.name, r.user.shop_name]);
+    if (!error && password !== String(req.body.password2 || '')) error = 'As duas senhas não são iguais.';
     if (error) return send(res, { title: 'Nova senha', body: v.resetPage({ valid: true, email: r.user.email, error }) }, 400);
     db.transaction(() => {
       db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(password), r.user.id);
@@ -232,10 +232,11 @@ function registerConta(app, ctx) {
       limiter.fail(req.ip, key);
       return passwordPage(req, res, { error: 'A senha atual não confere.' }, 400);
     }
-    let error = null;
-    if (password.length < 8) error = 'A senha nova precisa ter pelo menos 8 caracteres.';
-    else if (password !== String(req.body.password2 || '')) error = 'As duas senhas novas não são iguais.';
-    else if (password === String(req.body.current)) error = 'A senha nova precisa ser diferente da atual.';
+    let error = passwordProblem(password, [req.user.email, req.user.name, req.user.shop_name], { nova: true });
+    if (!error) {
+      if (password !== String(req.body.password2 || '')) error = 'As duas senhas novas não são iguais.';
+      else if (password === String(req.body.current)) error = 'A senha nova precisa ser diferente da atual.';
+    }
     if (error) return passwordPage(req, res, { error }, 400);
     limiter.reset(req.ip, key);
     db.transaction(() => {

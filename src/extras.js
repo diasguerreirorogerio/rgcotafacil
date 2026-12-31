@@ -26,6 +26,8 @@ const { nextBusinessDay } = require('./core/businessdays');
 const { averageConsumption, qtyForCover } = require('./core/consumption');
 const { holidaysOf } = require('./holidays');
 
+const { searchText, matches } = require('./core/paging');
+
 const HOUR = 60 * 60 * 1000;
 const inList = (ids) => ids.map(() => '?').join(',') || 'NULL';
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -165,7 +167,9 @@ function registerExtras(app, ctx) {
     const now = today();
     const current = spMonth(cfg.now());
     const month = isMonth(req.query.mes) ? req.query.mes : current;
-    const all = db.prepare(`${PAY_SELECT} WHERE ${payWhere(req.user)} ORDER BY p.due_on, p.id`).all(...payArgs(req.user));
+    const q = searchText(req.query.q);
+    const all = db.prepare(`${PAY_SELECT} WHERE ${payWhere(req.user)} ORDER BY p.due_on, p.id`).all(...payArgs(req.user))
+      .filter((p) => matches(`${p.supplier_name} ${p.description} ${p.note}`, q));
     const open = all.filter((p) => !p.paid_at);
     const week = addDays(now, 7);
     const paidFrom = toSqlUtc(new Date(cfg.now().getTime() - 30 * 24 * HOUR));
@@ -183,7 +187,7 @@ function registerExtras(app, ctx) {
     send(res, {
       title: 'Contas a pagar', user: req.user,
       body: views.payablesPage({
-        rowExtra: more.rowExtra,
+        rowExtra: more.rowExtra, q,
         month, prev: shiftMonth(month, -1), next: shiftMonth(month, 1), today: now, order, items,
         monthItems: all.filter((p) => p.due_on.startsWith(month)),
         overdue: open.filter((p) => p.due_on < now),
@@ -191,8 +195,8 @@ function registerExtras(app, ctx) {
         later: open.filter((p) => p.due_on > week),
         paid: all.filter((p) => p.paid_at && p.paid_at >= paidFrom).reverse(),
         canEdit: req.user.perms.edit, canDelete: req.user.perms.approve,
-        saved: PAY_OK[req.query.ok] || more.saved || (req.query.ok === 'dia_util_n' ? `Vencimento em dia útil ligado. ${Number(req.query.n) === 1 ? '1 conta em aberto mudou' : `${Number(req.query.n) || 0} contas em aberto mudaram`} de data.` : null),
-        error: error || more.error || (req.query.erro === 'pagamento' ? 'Confira o dia do pagamento: ele não pode ser no futuro.' : null), values,
+        saved: PAY_OK[req.query.ok] || (req.query.ok === 'varias' ? `${Number(req.query.n) === 1 ? '1 conta marcada como paga' : `${Number(req.query.n) || 0} contas marcadas como pagas`}.` : null) || more.saved || (req.query.ok === 'dia_util_n' ? `Vencimento em dia útil ligado. ${Number(req.query.n) === 1 ? '1 conta em aberto mudou' : `${Number(req.query.n) || 0} contas em aberto mudaram`} de data.` : null),
+        error: error || more.error || (req.query.erro === 'pagamento' ? 'Confira o dia do pagamento: ele não pode ser no futuro.' : req.query.erro === 'nenhuma' ? 'Marque pelo menos uma conta em aberto.' : null), values,
         extraBox: [comprasViews.businessDaysForm({ on: businessDaysOn(req.user.account_id), canEdit: req.user.perms.approve }), more.box],
       }),
     }, status);

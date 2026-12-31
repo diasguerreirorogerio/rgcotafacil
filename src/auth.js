@@ -140,5 +140,6 @@ function loginLimiter({ max = 10, ipMax = 50, windowMs = 15 * 60 * 1000, maxKeys
 }
 
 module.exports = {
+  parseCookies,
   hashPassword, verifyPassword, verifyLogin, newToken, parseCookies, sessionStore, sessionKey, loginLimiter, isPrivateIp,
 };
